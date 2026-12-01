@@ -3,7 +3,7 @@ import type { Metrics, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
 import { habitStats } from "./habits.ts";
-import { sprintStats } from "./sprint.ts";
+import { assignedTo, sprintStats } from "./sprint.ts";
 import { addDays, daysBetween, localNow, today } from "./time.ts";
 
 type Row = Record<string, any>;
@@ -14,11 +14,11 @@ function median(values: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-export function burndown(db: DB, todayDate = today()): Metrics["burndown"] {
+export function burndown(db: DB, todayDate = today(), userId?: number | null): Metrics["burndown"] {
   const active = getSprintByStatus(db, "active");
   if (!active) return [];
   const tasks = db
-    .prepare("SELECT points AS sp, status, done_at FROM tasks WHERE sprint_id = ? AND cancelled_at IS NULL")
+    .prepare(`SELECT points AS sp, status, done_at FROM tasks WHERE sprint_id = ? AND cancelled_at IS NULL${assignedTo("tasks.id", userId)}`)
     .all(active.id) as { sp: number | null; status: string; done_at: string | null }[];
   const planned = tasks.reduce((s, t) => s + (t.sp ?? 0), 0);
   const doneByDate = tasks
@@ -36,11 +36,17 @@ export function burndown(db: DB, todayDate = today()): Metrics["burndown"] {
   });
 }
 
-export function computeMetrics(db: DB, todayDate = today()): Metrics {
+/**
+ * All dashboard numbers. With userId: only that person's work (tasks they are assigned to, their recurring rules,
+ * their habit logs). A shared task counts for each of its people.
+ */
+export function computeMetrics(db: DB, todayDate = today(), userId: number | null = null): Metrics {
   const sprints = listSprints(db).filter((s) => s.status !== "planned");
-  const stats: SprintStats[] = sprints.map((s) => sprintStats(db, s));
+  const stats: SprintStats[] = sprints.map((s) => sprintStats(db, s, userId));
   const closed = stats.filter((s) => s.sprint.status === "closed");
-  const userIds = (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+  const allUsers = (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+  const userIds = userId ? allUsers.filter((u) => u === userId) : allUsers;
+  const mine = (col: string) => assignedTo(col, userId);
 
   const hitRate: Metrics["hitRate"] = [
     ...userIds.map((userId) => {
@@ -64,12 +70,12 @@ export function computeMetrics(db: DB, todayDate = today()): Metrics {
   const recentList = recent.length ? recent.join(",") : "NULL";
 
   const recurring: Metrics["recurring"] = listRules(db)
-    .filter((r) => r.active)
+    .filter((r) => r.active && (!userId || r.assigneeIds.includes(userId)))
     .map((rule) => {
       const occ = db
         .prepare(
           `SELECT status, occurrence_date, missed_at FROM tasks
-           WHERE recurring_rule_id = ? AND sprint_id IN (${recentList}) AND occurrence_date <= ?
+           WHERE recurring_rule_id = ? AND sprint_id IN (${recentList}) AND occurrence_date <= ?${mine("tasks.id")}
            ORDER BY occurrence_date DESC`,
         )
         .all(rule.id, todayDate) as { status: string; occurrence_date: string; missed_at: string | null }[];
@@ -95,13 +101,16 @@ export function computeMetrics(db: DB, todayDate = today()): Metrics {
     .prepare(
       `SELECT category_id, sum(coalesce(points, 0)) AS all_sp,
          sum(CASE WHEN sprint_id IN (${recentList}) THEN coalesce(points, 0) ELSE 0 END) AS recent_sp
-       FROM tasks WHERE status = 'done' AND sprint_id IS NOT NULL GROUP BY category_id`,
+       FROM tasks WHERE status = 'done' AND sprint_id IS NOT NULL${mine("tasks.id")} GROUP BY category_id`,
     )
     .all() as Row[];
   const categories = catRows.map((r) => ({ categoryId: r.category_id ?? null, recentSp: r.recent_sp, allSp: r.all_sp }));
 
   const timed = db
-    .prepare("SELECT points AS sp, started_at, done_at FROM tasks WHERE status = 'done' AND points IS NOT NULL AND started_at IS NOT NULL AND done_at IS NOT NULL")
+    .prepare(
+      `SELECT points AS sp, started_at, done_at FROM tasks
+       WHERE status = 'done' AND points IS NOT NULL AND started_at IS NOT NULL AND done_at IS NOT NULL${mine("tasks.id")}`,
+    )
     .all() as { sp: number; started_at: string; done_at: string }[];
   const estimateAccuracy = [0, 0.5, 1, 2, 3, 4, 5]
     .map((sp) => {
@@ -113,10 +122,10 @@ export function computeMetrics(db: DB, todayDate = today()): Metrics {
     })
     .filter((x) => x.count > 0);
 
-  const logDates = db.prepare("SELECT date FROM habit_logs WHERE habit_id = ? AND date <= ?");
+  const logDates = db.prepare(`SELECT date FROM habit_logs WHERE habit_id = ? AND date <= ?${userId ? ` AND user_id = ${Number(userId)}` : ""}`);
   const habits = listHabits(db)
     .filter((h) => !h.archived)
     .map((h) => habitStats(h, (logDates.all(h.id, todayDate) as { date: string }[]).map((r) => r.date), todayDate));
 
-  return { sprints: stats, burndown: burndown(db, todayDate), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
+  return { sprints: stats, burndown: burndown(db, todayDate, userId), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
 }

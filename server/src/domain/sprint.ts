@@ -216,10 +216,17 @@ export function setRecurringSp(db: DB, sprintId: number, ruleId: number, sp: num
   });
 }
 
-export function sprintStats(db: DB, sprint: Sprint): SprintStats {
+/** SQL condition: the task (id column `col`) has this person as an assignee. Empty without a person. */
+export function assignedTo(col: string, userId: number | null | undefined): string {
+  return userId ? ` AND EXISTS (SELECT 1 FROM task_assignees x WHERE x.task_id = ${col} AND x.user_id = ${Number(userId)})` : "";
+}
+
+/** Sprint numbers. With userId: only that person's tasks (a shared task counts for each of its people). */
+export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): SprintStats {
   const tasks = db
     .prepare(
-      "SELECT id, points AS sp, status, carried_from_sprint_id, recurring_rule_id, unplanned_at FROM tasks WHERE sprint_id = ? AND cancelled_at IS NULL",
+      `SELECT id, points AS sp, status, carried_from_sprint_id, recurring_rule_id, unplanned_at FROM tasks
+       WHERE sprint_id = ? AND cancelled_at IS NULL${assignedTo("tasks.id", userId)}`,
     )
     .all(sprint.id) as {
     id: number;
@@ -244,7 +251,7 @@ export function sprintStats(db: DB, sprint: Sprint): SprintStats {
     sprint,
     totalPlannedSp: tasks.reduce((s, t) => s + (t.sp ?? 0), 0),
     totalDoneSp: tasks.filter((t) => t.status === "done").reduce((s, t) => s + (t.sp ?? 0), 0),
-    perUser: sprint.members.map((m) => ({
+    perUser: sprint.members.filter((m) => !userId || m.userId === userId).map((m) => ({
       userId: m.userId,
       plannedSp: perMap.get(m.userId)?.planned ?? 0,
       doneSp: m.doneSpSnapshot ?? perMap.get(m.userId)?.done ?? 0,

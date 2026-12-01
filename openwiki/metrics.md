@@ -4,6 +4,14 @@ Code: `server/src/domain/metrics.ts`, `GET /api/metrics`, `web/src/components/ap
 
 All metrics use closed sprints plus the active sprint (marked "devam ediyor").
 
+## Person filter
+
+The dashboard has a selector "Toplam · <person> · <person>" (saved per device in `la.dashUser`). `GET /api/metrics?userId=` computes every metric from that person's work only:
+
+- Tasks count when the person is an assignee. A shared task counts for each of its people; in "Toplam" it counts once.
+- Hit rate: only that person's row. Recurring compliance: only rules the person is assigned to. Bad habits: only that person's logs.
+- Velocity shows one bar series: the total, or the chosen person.
+
 | Metric | Definition |
 |---|---|
 | Velocity | SP done per sprint: total and per person. Line for the target. |

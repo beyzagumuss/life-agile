@@ -45,7 +45,10 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
   };
 
   app.get("/sprints", (c) => c.json(listSprints(db).map((s) => sprintStats(db, s))));
-  app.get("/metrics", (c) => c.json(computeMetrics(db)));
+  app.get("/metrics", (c) => {
+    const u = Number(c.req.query("userId"));
+    return c.json(computeMetrics(db, undefined, Number.isInteger(u) && u > 0 ? u : null));
+  });
   app.get("/sprints/:id/tasks", (c) => c.json(listTasks(db, "t.sprint_id = ? ORDER BY t.id", idParam(c))));
 
   app.patch("/sprints/:id", async (c) => {

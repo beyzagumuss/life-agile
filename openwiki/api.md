@@ -123,7 +123,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path |
 |---|---|
-| GET | `/api/metrics` |
+| GET | `/api/metrics?userId=` |
 | POST | `/api/push/subscribe` |
 | POST | `/api/push/unsubscribe` |
 | POST | `/api/push/test` |

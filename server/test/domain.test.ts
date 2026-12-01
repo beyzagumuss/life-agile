@@ -278,3 +278,23 @@ test("N times a week: undated occurrences, rule changes, cancelled and done task
   assert.equal(getTask(db, cancelled)!.missedAt, null);
   assert.equal(sprintStats(db, getSprint(db, s1.id)!).totalPlannedSp, 2 + 0); // cancelled 3 SP not counted; Spor has no SP
 });
+
+test("metrics per person: a shared task counts for each person, the total once", async () => {
+  const { computeMetrics } = await import("../src/domain/metrics.ts");
+  const { db, alice, bob } = setup();
+  const s1 = startPlanning(db, "2026-11-15");
+  const shared = addTask(db, "Ortak", s1.id, [alice, bob], 2);
+  addTask(db, "Alice", s1.id, [alice], 3);
+  addTask(db, "Bob", s1.id, [bob], 1);
+  finishPlanning(db);
+  db.prepare("UPDATE tasks SET status = 'done', done_at = '2026-11-16T10:00:00Z' WHERE id = ?").run(shared);
+  const total = computeMetrics(db, "2026-11-17").sprints[0];
+  const a = computeMetrics(db, "2026-11-17", alice);
+  const b = computeMetrics(db, "2026-11-17", bob);
+  assert.deepEqual([total.totalPlannedSp, total.totalDoneSp, total.taskCount], [6, 2, 3]);
+  assert.deepEqual([a.sprints[0].totalPlannedSp, a.sprints[0].totalDoneSp, a.sprints[0].taskCount], [5, 2, 2]);
+  assert.deepEqual([b.sprints[0].totalPlannedSp, b.sprints[0].totalDoneSp, b.sprints[0].taskCount], [3, 2, 2]);
+  assert.deepEqual(a.sprints[0].perUser.map((p) => p.userId), [alice]);
+  assert.deepEqual(a.hitRate.map((h) => h.userId), [alice, null]);
+  assert.equal(b.burndown[0].remaining, 3 - 2); // the shared task was done on the first day
+});

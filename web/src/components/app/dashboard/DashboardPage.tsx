@@ -182,18 +182,66 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
   );
 }
 
+/** Whose numbers: null = all people (total), else one person. Saved on this device. */
+function usePerson(): [number | null, (id: number | null) => void] {
+  const [id, setId] = useState<number | null>(() => {
+    try {
+      const n = Number(localStorage.getItem("la.dashUser"));
+      return n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  });
+  const set = (next: number | null) => {
+    try {
+      localStorage.setItem("la.dashUser", next ? String(next) : "");
+    } catch {}
+    setId(next);
+  };
+  return [id, set];
+}
+
+function PersonPicker({ value, onChange }: { value: number | null; onChange: (id: number | null) => void }) {
+  const { state } = useStore();
+  const item = (active: boolean) =>
+    cn("flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition-colors", active ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground");
+  return (
+    <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Kimin metrikleri">
+      <button type="button" role="tab" aria-selected={value === null} className={item(value === null)} onClick={() => onChange(null)}>
+        Toplam
+      </button>
+      {state.users.map((u) => (
+        <button key={u.id} type="button" role="tab" aria-selected={value === u.id} className={item(value === u.id)} onClick={() => onChange(u.id)}>
+          <UserAvatar user={u} className="size-5" /> {u.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { state } = useStore();
   const [m, setM] = useState<Metrics | null>(null);
+  const [person, setPerson] = usePerson();
   const v = state.versions;
   useEffect(() => {
-    void api.get<Metrics>("/api/metrics").then(setM);
-  }, [v["task.upsert"], v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"], state.activeSprint?.id]);
+    void api.get<Metrics>(`/api/metrics${person ? `?userId=${person}` : ""}`).then(setM);
+  }, [person, v["task.upsert"], v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"], state.activeSprint?.id]);
+
+  const picker = (
+    <div className="flex flex-wrap items-center gap-2">
+      <PersonPicker value={person} onChange={setPerson} />
+      <p className="text-xs text-muted-foreground">
+        {person ? "Sadece bu kişinin işleri. Ortak görev iki kişiye de sayılır." : "Herkesin işleri; ortak görev bir kez sayılır."}
+      </p>
+    </div>
+  );
 
   if (!m) return <p className="text-sm text-muted-foreground">Yükleniyor…</p>;
   if (m.sprints.length === 0)
     return (
       <div className="space-y-4">
+        {picker}
         <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />
         <HabitsPanel habits={m.habits} />
       </div>
@@ -217,13 +265,14 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-4">
+      {picker}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Tile
           label="Bu sprint"
           value={current ? `${fmtSp(current.totalDoneSp)} SP` : "—"}
           sub={current ? `${fmtSp(current.totalPlannedSp)} SP planlandı` : "aktif sprint yok"}
         />
-        <Tile label="Ortalama velocity" value={avgVelocity != null ? `${avgVelocity} SP` : "—"} sub="son 3 sprint, toplam" />
+        <Tile label="Ortalama velocity" value={avgVelocity != null ? `${avgVelocity} SP` : "—"} sub={person ? "son 3 sprint" : "son 3 sprint, toplam"} />
         <Tile
           label="Hedef tutma"
           value={(() => {
@@ -244,7 +293,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Velocity" hint="Sprint başına tamamlanan SP. Ortak görev iki kişiye de sayılır.">
+        <Panel title="Velocity" hint="Sprint başına tamamlanan SP.">
           <div className="h-56">
             <ResponsiveContainer>
               <BarChart data={velocity} barGap={2} margin={{ left: -20, right: 4, top: 4 }}>
@@ -253,9 +302,13 @@ export default function DashboardPage() {
                 <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} />
                 <Tooltip {...TOOLTIP} />
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
-                {users.map((u) => (
-                  <Bar key={u.id} dataKey={`u${u.id}`} name={u.name} fill={u.color} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                ))}
+                {person ? (
+                  users
+                    .filter((u) => u.id === person)
+                    .map((u) => <Bar key={u.id} dataKey={`u${u.id}`} name={u.name} fill={u.color} radius={[4, 4, 0, 0]} maxBarSize={28} />)
+                ) : (
+                  <Bar dataKey="total" name="Toplam" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>
