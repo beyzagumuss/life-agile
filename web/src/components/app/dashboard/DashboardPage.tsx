@@ -1,6 +1,6 @@
 // Metrics dashboard. Definitions: openwiki/metrics.md.
-import type { Metrics, RetroItem, SprintStats } from "@shared/types.ts";
-import { ChevronDown, Flame } from "lucide-react";
+import type { HabitStats, Metrics, RetroItem, SprintStats } from "@shared/types.ts";
+import { ArrowDown, ArrowUp, ChevronDown, Flame, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Bar,
@@ -111,16 +111,95 @@ function SprintRow({ s }: { s: SprintStats }) {
   );
 }
 
+/** Bad habits: lower is better. Week change is green when it drops. Definitions: openwiki/habits.md. */
+function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: string }) {
+  const { state } = useStore();
+  return (
+    <Panel
+      className={className}
+      title="Kötü alışkanlıklar"
+      hint="Az olan iyidir. Çubuklar: son 8 hafta. Temiz: son kayıttan bu yana geçen gün."
+    >
+      {habits.length === 0 && (
+        <p className="text-sm text-muted-foreground">Henüz kötü alışkanlık yok. Takvimde "Ekle → Kötü alışkanlık" ile ekleyin.</p>
+      )}
+      <div className="space-y-4">
+        {habits.map((h) => {
+          const user = state.users.find((u) => u.id === h.userId);
+          const diff = h.thisWeek - h.lastWeek;
+          const max = Math.max(1, ...h.weekly.map((w) => w.count));
+          return (
+            <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex w-48 min-w-0 items-center gap-2">
+                <UserAvatar user={user} className="size-6" />
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
+                <span className="truncate text-sm font-medium">{h.name}</span>
+              </div>
+              <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
+                <div>
+                  <p>Bu hafta</p>
+                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
+                    {h.thisWeek}
+                    {diff !== 0 && (
+                      <span
+                        className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")}
+                        title={`Geçen hafta: ${h.lastWeek}`}
+                      >
+                        {diff < 0 ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
+                        {Math.abs(diff)}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <p>30 gün</p>
+                  <p className="text-base font-semibold text-foreground">{h.last30}</p>
+                </div>
+                <div title={`Son 90 günde en uzun temiz seri: ${h.longestClean90} gün`}>
+                  <p>Temiz</p>
+                  <p className="flex items-center gap-1 text-base font-semibold text-emerald-600">
+                    <Sparkles className="size-3.5" /> {h.cleanDays} g
+                  </p>
+                </div>
+                <div className="flex h-9 items-end gap-0.5" aria-label="Son 8 hafta">
+                  {h.weekly.map((w, i) => (
+                    <div
+                      key={w.weekStart}
+                      title={`${shortDate(w.weekStart)} haftası: ${w.count}`}
+                      className="w-2 rounded-sm"
+                      style={{
+                        height: `${Math.max(8, (w.count / max) * 100)}%`,
+                        backgroundColor: w.count ? h.color : "var(--muted)",
+                        opacity: w.count ? (i === h.weekly.length - 1 ? 1 : 0.55) : 1,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
 export default function DashboardPage() {
   const { state } = useStore();
   const [m, setM] = useState<Metrics | null>(null);
-  const taskVersion = state.versions["task.upsert"];
+  const v = state.versions;
   useEffect(() => {
     void api.get<Metrics>("/api/metrics").then(setM);
-  }, [taskVersion, state.activeSprint?.id]);
+  }, [v["task.upsert"], v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"], state.activeSprint?.id]);
 
   if (!m) return <p className="text-sm text-muted-foreground">Yükleniyor…</p>;
-  if (m.sprints.length === 0) return <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />;
+  if (m.sprints.length === 0)
+    return (
+      <div className="space-y-4">
+        <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />
+        <HabitsPanel habits={m.habits} />
+      </div>
+    );
 
   const users = state.users;
   const closed = m.sprints.filter((s) => s.sprint.status === "closed");
@@ -267,6 +346,8 @@ export default function DashboardPage() {
             ))}
           </div>
         </Panel>
+
+        <HabitsPanel habits={m.habits} className="lg:col-span-2" />
 
         <Panel title="Plan dışı işler" hint="Sprint başladıktan sonra eklenen işler (change request). Pay: tamamlanan SP içindeki oranı.">
           <table className="w-full text-sm">

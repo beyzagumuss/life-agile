@@ -151,3 +151,28 @@ test("epics: create, link tasks, counts, task list, delete keeps the tasks", asy
   const after = await (await call("GET", `/api/tasks/${a.id}`)).json();
   assert.equal(after.epicId, null);
 });
+
+test("bad habits: create, log on the calendar, stats, archive", async () => {
+  const { app, cookie } = setup();
+  const call = (method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  assert.equal((await call("POST", "/api/habits", { name: "" })).status, 400);
+  const h = await (await call("POST", "/api/habits", { name: "Sigara" })).json();
+  assert.equal(h.userId, 1);
+  assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id })).status, 400);
+  const log = await (await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-16", startTime: "21:00", endTime: "20:00" })).json();
+  assert.equal(log.endTime, null); // end before start is dropped
+  const moved = await (await call("PATCH", `/api/habit-logs/${log.id}`, { date: "2026-11-17", endTime: "21:30" })).json();
+  assert.deepEqual([moved.date, moved.startTime, moved.endTime], ["2026-11-17", "21:00", "21:30"]);
+  const list = await (await call("GET", "/api/habit-logs?from=2026-11-16&to=2026-11-22")).json();
+  assert.equal(list.length, 1);
+  const m = await (await call("GET", "/api/metrics")).json();
+  assert.equal(m.habits.length, 1);
+  assert.equal(m.habits[0].weekly.length, 8);
+  // A habit with logs is archived, not deleted; it leaves the stats but stays in bootstrap.
+  assert.equal((await (await call("DELETE", `/api/habits/${h.id}`)).json()).archived, true);
+  assert.equal((await (await call("GET", "/api/metrics")).json()).habits.length, 0);
+  assert.equal((await (await call("GET", "/api/bootstrap")).json()).habits[0].archived, true);
+  assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-18" })).status, 400);
+  assert.equal((await call("DELETE", `/api/habit-logs/${log.id}`)).status, 200);
+});

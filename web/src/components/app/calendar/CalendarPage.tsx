@@ -2,8 +2,8 @@
 // Desktop: drag on the grid to open the slot chooser, drag an item to move it, drag its bottom edge to resize,
 // drag a sprint task from the side list onto the grid to add a part.
 // Mobile: one day; tap a slot to open the slot chooser, tap an item to open it.
-import type { CalendarEvent, Task, TaskBlock, User } from "@shared/types.ts";
-import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus, X } from "lucide-react";
+import type { BadHabit, CalendarEvent, HabitLog, Task, TaskBlock, User } from "@shared/types.ts";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -20,6 +20,7 @@ import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
 import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "./CalendarDialogs";
 import { EventForm, type EventDraft } from "./EventDialog";
+import { HabitLogForm, type HabitLogDraft } from "./HabitLogForm";
 import { isUnmarked, kindMeta, nowMinutes } from "./eventMeta";
 
 const START_H = 0;
@@ -31,7 +32,13 @@ const DAY_END = 24 * 60 - 1;
 
 type Item =
   | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task }
-  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent };
+  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent }
+  // A bad habit log: a fact, never marked (status stays "planned" and it is left out of the unmarked list).
+  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: "planned"; log: HabitLog; habit: BadHabit };
+
+/** Bands and multi-day bars: only task parts and events (habit logs are never long or multi-day). */
+type LongItem = Exclude<Item, { kind: "habit" }>;
+const isLong = (i: Item): i is LongItem => i.kind !== "habit";
 
 type Drag =
   | { kind: "create"; day: number; from: number; to: number }
@@ -41,6 +48,7 @@ type Drag =
 type Panel =
   | { type: "slot"; slot: Slot }
   | { type: "event"; draft: EventDraft }
+  | { type: "habit"; draft: HabitLogDraft }
   | { type: "unmarked" };
 
 /**
@@ -48,7 +56,7 @@ type Panel =
  * a column item, so shorter items keep the full column width.
  */
 const BACKGROUND_MINUTES = 8 * 60;
-const isBackground = (i: Item) => !!i.startTime && !!i.endTime && itemEnd(i) - itemStart(i) >= BACKGROUND_MINUTES;
+const isBackground = (i: Item) => i.kind !== "habit" && !!i.startTime && !!i.endTime && itemEnd(i) - itemStart(i) >= BACKGROUND_MINUTES;
 
 const snap = (m: number) => Math.round(m / SNAP) * SNAP;
 const clampMin = (m: number) => Math.max(START_H * 60, Math.min(END_H * 60, m));
@@ -99,6 +107,7 @@ function layoutDay(items: Item[]): Map<string, { col: number; cols: number }> {
 
 /** The one person an item belongs to, or null for shared items. */
 const ownerOf = (i: Item): number | null => {
+  if (i.kind === "habit") return i.habit.userId;
   const ids = i.kind === "block" ? i.task.assigneeIds : i.event.attendeeIds;
   return ids.length === 1 ? ids[0] : null;
 };
@@ -169,17 +178,18 @@ function ItemBox({
   compact?: boolean;
 }) {
   const { state } = useStore();
-  const markKey = item.kind === "block" ? `task:${item.task.id}` : `event:${item.event.id}`;
+  const markKey = item.kind === "block" ? `task:${item.task.id}` : item.kind === "event" ? `event:${item.event.id}` : `habit:${item.log.id}`;
   const mark = usePartnerMark(markKey);
   const share = hoverProps(markKey);
   const isEvent = item.kind === "event";
+  const isHabit = item.kind === "habit";
   const meta = isEvent ? kindMeta(item.event.kind) : null;
-  const category = !isEvent ? state.categories.find((c) => c.id === item.task.categoryId) : null;
-  const color = meta?.color ?? category?.color ?? "#64748b";
-  const title = isEvent ? item.event.title : item.task.title;
-  const parts = !isEvent && item.task.blocks.length > 1 ? `${item.task.blocks.findIndex((b) => b.id === item.block.id) + 1}/${item.task.blocks.length}` : null;
-  const Icon = meta?.icon;
-  const people = (isEvent ? item.event.attendeeIds : item.task.assigneeIds)
+  const category = item.kind === "block" ? state.categories.find((c) => c.id === item.task.categoryId) : null;
+  const color = isHabit ? item.habit.color : (meta?.color ?? category?.color ?? "#64748b");
+  const title = isHabit ? item.habit.name : isEvent ? item.event.title : item.task.title;
+  const parts = item.kind === "block" && item.task.blocks.length > 1 ? `${item.task.blocks.findIndex((b) => b.id === item.block.id) + 1}/${item.task.blocks.length}` : null;
+  const Icon = isHabit ? TriangleAlert : meta?.icon;
+  const people = (isHabit ? [item.habit.userId] : isEvent ? item.event.attendeeIds : item.task.assigneeIds)
     .map((id) => state.users.find((u) => u.id === id))
     .filter((u): u is User => !!u);
   const height = typeof style?.height === "number" ? style.height : 40;
@@ -207,6 +217,8 @@ function ItemBox({
       style={{
         backgroundColor: isEvent ? undefined : `color-mix(in oklab, ${color} 18%, var(--background))`,
         ...(isEvent ? { ...hatch(color), backgroundColor: "var(--background)" } : {}),
+        // Bad habit: a dashed edge in its color, so it reads as "this happened", not as planned work.
+        ...(isHabit ? { borderLeft: `2px dashed ${color}`, backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))` } : {}),
         ...markStyle(mark),
         ...style,
       }}
@@ -215,8 +227,8 @@ function ItemBox({
       <p className={cn("flex items-center gap-1 truncate font-medium", item.status === "missed" && "text-red-600 line-through dark:text-red-400")}>
         {item.status === "done" && <Check className="size-3 shrink-0 text-emerald-600" />}
         {item.status === "missed" && <X className="size-3 shrink-0" />}
-        {Icon && <Icon className="size-3 shrink-0" />}
-        {!isEvent && category && <CategoryDot category={category} className="size-1.5" />}
+        {Icon && <Icon className="size-3 shrink-0" style={isHabit ? { color } : undefined} />}
+        {category && <CategoryDot category={category} className="size-1.5" />}
         <span className="truncate">{title}</span>
         {parts && <span className="shrink-0 font-normal text-muted-foreground">{parts}</span>}
       </p>
@@ -268,7 +280,7 @@ function LongBand({
   unmarked,
   onClick,
 }: {
-  item: Item;
+  item: LongItem;
   lane: React.CSSProperties;
   /** Minute of the day where the label sits (moved down when an item covers the band start). */
   labelAt: number;
@@ -335,7 +347,7 @@ function LongBand({
 }
 
 /** A multi-day task part or event as one bar across its days. */
-function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: Item; style: React.CSSProperties; cutStart: boolean; cutEnd: boolean; onClick: () => void }) {
+function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; style: React.CSSProperties; cutStart: boolean; cutEnd: boolean; onClick: () => void }) {
   const { state } = useStore();
   const isEvent = item.kind === "event";
   const meta = isEvent ? kindMeta(item.event.kind) : null;
@@ -388,6 +400,7 @@ export default function CalendarPage() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [fetchedTasks, setFetchedTasks] = useState<Task[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
   const [nowMin, setNowMin] = useState(nowMinutes);
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -454,6 +467,11 @@ export default function CalendarPage() {
   }, [week]);
   useEffect(loadEvents, [loadEvents, v["calendarEvent.upsert"], v["calendarEvent.delete"], v["eventRules.changed"]]);
 
+  const loadHabitLogs = useCallback(() => {
+    void api.get<HabitLog[]>(`/api/habit-logs?from=${dates[0]}&to=${dates[6]}`).then(setHabitLogs);
+  }, [week]);
+  useEffect(loadHabitLogs, [loadHabitLogs, v["habitLog.upsert"], v["habitLog.delete"]]);
+
   const tasksById = useMemo(() => {
     const m = new Map<number, Task>();
     for (const t of fetchedTasks) m.set(t.id, t);
@@ -474,10 +492,16 @@ export default function CalendarPage() {
       if (!eventMatchesView(e, state.view)) continue;
       out.push({ key: `e${e.id}`, kind: "event", date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime, status: e.status, event: e });
     }
+    const habits = new Map(state.habits.map((h) => [h.id, h]));
+    for (const l of habitLogs) {
+      const habit = habits.get(l.habitId);
+      if (!habit || (typeof state.view === "number" ? habit.userId !== state.view : state.view === "shared")) continue;
+      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime, status: "planned", log: l, habit });
+    }
     return out;
-  }, [tasksById, events, state.view, week]);
+  }, [tasksById, events, habitLogs, state.habits, state.view, week]);
 
-  const unmarked = useMemo(() => items.filter((i) => isUnmarked(i, state.today, nowMin)), [items, state.today, nowMin]);
+  const unmarked = useMemo(() => items.filter((i) => i.kind !== "habit" && isUnmarked(i, state.today, nowMin)), [items, state.today, nowMin]);
   const unmarkedKeys = useMemo(() => new Set(unmarked.map((i) => i.key)), [unmarked]);
 
   const sprintFor = (date: string): number | null => {
@@ -510,6 +534,7 @@ export default function CalendarPage() {
 
   const openItem = (it: Item) => {
     if (it.kind === "block") openTask(it.task.id, { blockId: it.block.id });
+    else if (it.kind === "habit") setPanel({ type: "habit", draft: { ...it.log } });
     else setPanel({ type: "event", draft: { ...it.event } });
   };
 
@@ -522,6 +547,9 @@ export default function CalendarPage() {
       if (state.tasks[t.id]) dispatch({ type: "task", task: { ...t, blocks } });
       else setFetchedTasks((list) => list.map((x) => (x.id === t.id ? { ...x, blocks } : x)));
       void api.patch(`/api/blocks/${it.block.id}`, patch);
+    } else if (it.kind === "habit") {
+      setHabitLogs((list) => list.map((l) => (l.id === it.log.id ? { ...l, ...patch } : l)));
+      void api.patch(`/api/habit-logs/${it.log.id}`, patch);
     } else {
       setEvents((list) => list.map((e) => (e.id === it.event.id ? { ...e, ...patch } : e)));
       void api.patch(`/api/calendar-events/${it.event.id}`, patch);
@@ -603,13 +631,14 @@ export default function CalendarPage() {
   const holidayOf = (d: string) => holidays.get(d);
   // Multi-day items: one bar across their days (week view) or on each day (day view).
   const spans = items
+    .filter(isLong)
     .filter((i) => i.endDate)
     .filter((i) => shownDays.some((k) => dates[k] >= i.date && dates[k] <= i.endDate!))
     .sort((a, b) => a.date.localeCompare(b.date) || b.endDate!.localeCompare(a.endDate!));
   const allDay = (d: string) =>
     items.filter((i) => i.date === d && !i.startTime && !i.endDate).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "event" ? -1 : 1));
   const timed = (d: string) => items.filter((i) => i.date === d && i.startTime && !isBackground(i));
-  const backgrounds = (d: string) => items.filter((i) => i.date === d && i.startTime && isBackground(i));
+  const backgrounds = (d: string) => items.filter(isLong).filter((i) => i.date === d && i.startTime && isBackground(i));
 
   return (
     // The page fits the screen; only the calendar body scrolls (day header stays on top).
@@ -941,9 +970,11 @@ export default function CalendarPage() {
                 openNew({ date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) });
               }}
               onNewEvent={() => setPanel({ type: "event", draft: { ...panel.slot } })}
+              onNewHabit={() => setPanel({ type: "habit", draft: { ...panel.slot } })}
             />
           )}
           {panel?.type === "event" && <EventForm draft={panel.draft} onClose={closePanel} />}
+          {panel?.type === "habit" && <HabitLogForm draft={panel.draft} onClose={closePanel} />}
           {panel?.type === "unmarked" && (
             <UnmarkedPanel items={unmarked as UnmarkedItem[]} onChanged={() => setNowMin(nowMinutes())} />
           )}

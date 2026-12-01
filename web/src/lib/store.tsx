@@ -1,6 +1,7 @@
 // Client store: bootstrap data patched by SSE events. See openwiki/realtime.md.
 import type {
   Activity,
+  BadHabit,
   Bootstrap,
   Category,
   Epic,
@@ -23,6 +24,7 @@ interface State {
   users: User[];
   categories: Category[];
   epics: Epic[];
+  habits: BadHabit[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Record<number, Task>;
@@ -46,6 +48,7 @@ type Action =
   | { type: "categories"; list: Category[] }
   | { type: "epic"; epic: Epic }
   | { type: "epicDelete"; id: number }
+  | { type: "habits"; list: BadHabit[] }
   | { type: "users"; list: User[] }
   | { type: "rules"; list: RecurringRule[] }
   | { type: "presence"; p: Presence }
@@ -60,6 +63,7 @@ const initial: State = {
   users: [],
   categories: [],
   epics: [],
+  habits: [],
   activeSprint: null,
   plannedSprint: null,
   tasks: {},
@@ -86,6 +90,7 @@ function reducer(s: State, a: Action): State {
         users: d.users,
         categories: d.categories,
         epics: d.epics,
+        habits: d.habits,
         activeSprint: d.activeSprint,
         plannedSprint: d.plannedSprint,
         tasks: Object.fromEntries(d.tasks.map((t) => [t.id, t])),
@@ -113,6 +118,8 @@ function reducer(s: State, a: Action): State {
       };
     case "epicDelete":
       return { ...s, epics: s.epics.filter((e) => e.id !== a.id) };
+    case "habits":
+      return { ...s, habits: a.list };
     case "users":
       return { ...s, users: a.list, me: a.list.find((u) => u.id === s.me?.id) ?? s.me };
     case "rules":
@@ -205,6 +212,9 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
           break;
         case "epic.delete":
           dispatch({ type: "epicDelete", id: ev.data.id });
+          break;
+        case "habit.changed":
+          if (Array.isArray(ev.data)) dispatch({ type: "habits", list: ev.data });
           break;
         case "category.changed":
           if (Array.isArray(ev.data)) dispatch({ type: "categories", list: ev.data });

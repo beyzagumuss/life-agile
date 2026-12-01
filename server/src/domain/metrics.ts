@@ -1,7 +1,8 @@
 // Dashboard metrics. Definitions: openwiki/metrics.md.
 import type { Metrics, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
-import { getSprintByStatus, listRules, listSprints } from "../db/repo.ts";
+import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
+import { habitStats } from "./habits.ts";
 import { sprintStats } from "./sprint.ts";
 import { addDays, daysBetween, localNow, today } from "./time.ts";
 
@@ -112,5 +113,10 @@ export function computeMetrics(db: DB, todayDate = today()): Metrics {
     })
     .filter((x) => x.count > 0);
 
-  return { sprints: stats, burndown: burndown(db, todayDate), hitRate, carryOver, recurring, categories, estimateAccuracy };
+  const logDates = db.prepare("SELECT date FROM habit_logs WHERE habit_id = ? AND date <= ?");
+  const habits = listHabits(db)
+    .filter((h) => !h.archived)
+    .map((h) => habitStats(h, (logDates.all(h.id, todayDate) as { date: string }[]).map((r) => r.date), todayDate));
+
+  return { sprints: stats, burndown: burndown(db, todayDate), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
 }

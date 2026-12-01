@@ -1,7 +1,7 @@
 // Calendar dialogs: an empty slot (new task / existing task / event), the list of unmarked past items,
 // and the shared done/missed buttons (also used by the task view).
 import type { CalendarEvent, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { CalendarHeart, Check, ListPlus, Plus, Search, X } from "lucide-react";
+import { CalendarHeart, Check, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -53,16 +53,18 @@ export interface Slot {
   endTime: string | null;
 }
 
-/** Empty slot chooser: new task, a part for an existing task, or an event. */
+/** Empty slot chooser: new task, a part for an existing task, an event, or a bad habit log. */
 export function SlotPanel({
   slot,
   onNewTask,
   onNewEvent,
+  onNewHabit,
   onClose,
 }: {
   slot: Slot;
   onNewTask: () => void;
   onNewEvent: () => void;
+  onNewHabit: () => void;
   onClose: () => void;
 }) {
   const { state } = useStore();
@@ -108,6 +110,13 @@ export function SlotPanel({
             <span className="text-left">
               <span className="block font-medium">Etkinlik</span>
               <span className="block text-xs text-muted-foreground">Buluşma, misafir, dışarıda, meşgul…</span>
+            </span>
+          </Button>
+          <Button variant="outline" className="h-auto justify-start py-3" onClick={onNewHabit}>
+            <TriangleAlert className="size-4 text-red-500" />
+            <span className="text-left">
+              <span className="block font-medium">Kötü alışkanlık</span>
+              <span className="block text-xs text-muted-foreground">Olan bir şeyi kaydet: sigara, gece atıştırma…</span>
             </span>
           </Button>
         </div>

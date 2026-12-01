@@ -14,6 +14,7 @@ All metrics use closed sprints plus the active sprint (marked "devam ediyor").
 | Category distribution | SP done per category, last 4 sprints and all time. |
 | Estimate accuracy | Per SP value (0, 0.5, 1–5): median hours from `started_at` to `done_at`. Only tasks with both values. |
 | Completion | Tasks done / tasks planned per sprint. |
+| Bad habits | Per habit: this week, last week, last 30 days, last 8 weeks, clean days, longest clean run in 90 days. See [habits.md](habits.md). Shown also when there is no sprint yet. |
 | Unplanned work | Per sprint: tasks with `unplanned_at`, their SP, done SP and the share of done SP that was unplanned. |
 
 The past sprint list shows goal, SP per person, target, and retro items.

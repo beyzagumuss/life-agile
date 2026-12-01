@@ -2,10 +2,12 @@
 import type {
   Activity,
   Availability,
+  BadHabit,
   Category,
   ChecklistItem,
   Comment,
   Epic,
+  HabitLog,
   NotificationPrefs,
   RecurringRule,
   RetroItem,
@@ -17,6 +19,7 @@ import type {
   User,
 } from "../../../shared/types.ts";
 import { computeProgress } from "../domain/blocks.ts";
+import { localNow } from "../domain/time.ts";
 import type { DB } from "./db.ts";
 
 type Row = Record<string, any>;
@@ -223,6 +226,38 @@ export function listEpics(db: DB): Epic[] {
 export function getEpic(db: DB, id: number): Epic | null {
   const r = db.prepare("SELECT * FROM epics WHERE id = ?").get(id) as Row | undefined;
   return r ? mapEpic(r) : null;
+}
+
+export function mapHabit(r: Row): BadHabit {
+  return {
+    id: r.id,
+    name: r.name,
+    color: r.color,
+    userId: r.user_id,
+    archived: !!r.archived_at,
+    createdDate: localNow(new Date(r.created_at)).date,
+  };
+}
+
+export function listHabits(db: DB): BadHabit[] {
+  return (db.prepare("SELECT * FROM bad_habits ORDER BY user_id, archived_at IS NOT NULL, id").all() as Row[]).map(mapHabit);
+}
+
+export function mapHabitLog(r: Row): HabitLog {
+  return {
+    id: r.id,
+    habitId: r.habit_id,
+    date: r.date,
+    startTime: r.start_time ?? null,
+    endTime: r.end_time ?? null,
+    note: r.note,
+    updatedAt: r.updated_at,
+  };
+}
+
+export function getHabitLog(db: DB, id: number): HabitLog | null {
+  const r = db.prepare("SELECT * FROM habit_logs WHERE id = ?").get(id) as Row | undefined;
+  return r ? mapHabitLog(r) : null;
 }
 
 export function mapRetro(r: Row): RetroItem {

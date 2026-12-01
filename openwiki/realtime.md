@@ -20,6 +20,8 @@ Code: `server/src/realtime/hub.ts`, `web/src/lib/sse.ts`.
 | `retro.upsert` / `retro.delete` | retro item / `{id}` |
 | `category.changed` | full category list |
 | `epic.upsert` / `epic.delete` | epic (without counts) / `{id}` |
+| `habit.changed` | full habit list |
+| `habitLog.upsert` / `habitLog.delete` | habit log / `{id}` |
 | `recurring.changed` | full rule list |
 | `availability.changed` | list for the affected user |
 | `presence` | `{userId, page, taskId, hover, online, at}` |

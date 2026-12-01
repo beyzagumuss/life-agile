@@ -192,6 +192,59 @@ function Categories() {
   );
 }
 
+/** Bad habits: each person sees and edits their own; a habit with logs is archived, not deleted. */
+function Habits() {
+  const { state } = useStore();
+  const [name, setName] = useState("");
+  const [color, setColor] = useState("#ef4444");
+  const mine = state.habits.filter((h) => h.userId === state.me?.id);
+  const add = async (e: { preventDefault(): void }) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await api.post("/api/habits", { name, color });
+    setName("");
+  };
+  return (
+    <Section title="Kötü alışkanlıklar" hint="Takvimde 'Ekle → Kötü alışkanlık' ile kayıt girin. Arşivlenen alışkanlık yeni kayıtta görünmez; geçmiş kayıtlar kalır.">
+      <div className="space-y-1.5">
+        {mine.length === 0 && <p className="text-sm text-muted-foreground">Henüz alışkanlık yok.</p>}
+        {mine.map((h) => (
+          <div key={h.id} className="flex items-center gap-2">
+            <input
+              type="color"
+              defaultValue={h.color}
+              onBlur={(e) => e.target.value !== h.color && void api.patch(`/api/habits/${h.id}`, { color: e.target.value })}
+              className="size-7 shrink-0 cursor-pointer rounded border bg-transparent"
+              aria-label="Renk"
+            />
+            <Input
+              defaultValue={h.name}
+              className={h.archived ? "h-8 opacity-50" : "h-8"}
+              onBlur={(e) => e.target.value.trim() && e.target.value !== h.name && void api.patch(`/api/habits/${h.id}`, { name: e.target.value })}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0"
+              onClick={() => void api.patch(`/api/habits/${h.id}`, { archived: !h.archived })}
+              aria-label={h.archived ? "Arşivden çıkar" : "Arşivle"}
+            >
+              {h.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+            </Button>
+          </div>
+        ))}
+      </div>
+      <form onSubmit={add} className="flex items-center gap-2 border-t pt-3">
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 shrink-0 rounded border bg-transparent" aria-label="Renk" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Yeni alışkanlık (ör. sigara)" className="h-8" />
+        <Button type="submit" size="sm" variant="secondary">
+          <Plus className="size-4" /> Ekle
+        </Button>
+      </form>
+    </Section>
+  );
+}
+
 export default function SettingsPage() {
   const { state } = useStore();
   const [theme, setTheme] = useState(() => {
@@ -245,6 +298,7 @@ export default function SettingsPage() {
       <PeopleSection />
       <Notifications />
       <Categories />
+      <Habits />
       <SourceLink />
     </div>
   );

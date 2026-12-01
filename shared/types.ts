@@ -52,6 +52,44 @@ export interface EventRule {
   attendeeIds: number[];
 }
 
+/** A bad habit of one person (for example smoking). Archived habits keep their logs and stats. */
+export interface BadHabit {
+  id: number;
+  name: string;
+  color: string;
+  userId: number;
+  archived: boolean;
+  /** Local date the habit was added (start of the clean-day count). */
+  createdDate: string;
+}
+
+/** One time a bad habit happened. A fact, not a plan: no done/missed mark. */
+export interface HabitLog {
+  id: number;
+  habitId: number;
+  date: string;
+  startTime: string | null;
+  endTime: string | null;
+  note: string;
+  updatedAt: string;
+}
+
+export interface HabitStats {
+  habitId: number;
+  userId: number;
+  name: string;
+  color: string;
+  thisWeek: number;
+  lastWeek: number;
+  last30: number;
+  /** Last 8 weeks, oldest first; the last one is the current week. */
+  weekly: { weekStart: string; count: number }[];
+  /** Days since the last log (0 = logged today). Without logs: days since the habit was added, plus one. */
+  cleanDays: number;
+  /** Longest run of days without a log in the last 90 days (from the day the habit was added). */
+  longestClean90: number;
+}
+
 export interface User {
   id: number;
   email: string;
@@ -254,6 +292,8 @@ export interface Bootstrap {
   users: User[];
   categories: Category[];
   epics: Epic[];
+  /** All bad habits, archived ones too (their logs still show). */
+  habits: BadHabit[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Task[];
@@ -290,6 +330,7 @@ export interface Metrics {
   recurring: { ruleId: number; title: string; done: number; missed: number; total: number; streak: number }[];
   categories: { categoryId: number | null; recentSp: number; allSp: number }[];
   estimateAccuracy: { sp: number; medianHours: number; count: number }[];
+  habits: HabitStats[];
 }
 
 export type ServerEventType =
@@ -302,6 +343,9 @@ export type ServerEventType =
   | "category.changed"
   | "epic.upsert"
   | "epic.delete"
+  | "habit.changed"
+  | "habitLog.upsert"
+  | "habitLog.delete"
   | "recurring.changed"
   | "availability.changed"
   | "presence"

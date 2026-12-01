@@ -13,7 +13,7 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 ## Adding items
 
-- A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, or an event.
+- A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, an event, or a bad habit log ([habits.md](habits.md)).
 - The "Ekle" button in the header opens the same chooser for the selected day (week view: today if shown, else Monday), without a time.
 
 ## Who

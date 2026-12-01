@@ -1,0 +1,149 @@
+// Bad habits and their logs. See openwiki/habits.md.
+import { Hono } from "hono";
+import type { AppEnv } from "../auth/auth.ts";
+import type { DB } from "../db/db.ts";
+import { nowIso } from "../db/db.ts";
+import { getHabitLog, listHabits, mapHabit, mapHabitLog } from "../db/repo.ts";
+import { addDays } from "../domain/time.ts";
+import { body, emit, HttpError, idParam, logActivity, v, type C } from "./common.ts";
+
+const DEFAULT_COLOR = "#ef4444";
+
+type Row = Record<string, any>;
+
+function getHabitRow(db: DB, id: number): Row {
+  const r = db.prepare("SELECT * FROM bad_habits WHERE id = ?").get(id) as Row | undefined;
+  if (!r) throw new HttpError(404, "habit not found");
+  return r;
+}
+
+/** Start and end time: end needs a start and must be after it (else it is dropped). */
+function times(b: Record<string, any>, prev?: { startTime: string | null; endTime: string | null }) {
+  const startTime = "startTime" in b ? v.time(b.startTime, "startTime") : (prev?.startTime ?? null);
+  let endTime = "endTime" in b ? v.time(b.endTime, "endTime") : (prev?.endTime ?? null);
+  if (!startTime || (endTime && endTime <= startTime)) endTime = null;
+  return { startTime, endTime };
+}
+
+function emitHabits(db: DB, c: C) {
+  emit(c, "habit.changed", listHabits(db));
+}
+
+export function habitRoutes(db: DB): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.get("/habits", (c) => c.json(listHabits(db)));
+
+  app.post("/habits", async (c) => {
+    const b = await body(c);
+    const name = v.str(b.name ?? "", "name", 60);
+    if (!name) throw new HttpError(400, "name required");
+    const color = v.str(b.color ?? DEFAULT_COLOR, "color", 20) || DEFAULT_COLOR;
+    const userId = v.int(b.userId ?? c.get("user").id, "userId", 1, 1e9, false)!;
+    if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) throw new HttpError(400, "userId invalid");
+    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id) VALUES (?, ?, ?)").run(name, color, userId);
+    const habit = mapHabit(getHabitRow(db, Number(res.lastInsertRowid)));
+    emitHabits(db, c);
+    return c.json(habit, 201);
+  });
+
+  app.patch("/habits/:id", async (c) => {
+    const id = idParam(c);
+    getHabitRow(db, id);
+    const b = await body(c);
+    if ("name" in b) {
+      const name = v.str(b.name, "name", 60);
+      if (!name) throw new HttpError(400, "name required");
+      db.prepare("UPDATE bad_habits SET name = ? WHERE id = ?").run(name, id);
+    }
+    if ("color" in b) db.prepare("UPDATE bad_habits SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20) || DEFAULT_COLOR, id);
+    if ("archived" in b) db.prepare("UPDATE bad_habits SET archived_at = ? WHERE id = ?").run(b.archived ? nowIso() : null, id);
+    emitHabits(db, c);
+    return c.json(mapHabit(getHabitRow(db, id)));
+  });
+
+  /** A habit with logs is archived (its stats stay); a habit without logs is deleted. */
+  app.delete("/habits/:id", (c) => {
+    const id = idParam(c);
+    getHabitRow(db, id);
+    const used = db.prepare("SELECT 1 FROM habit_logs WHERE habit_id = ? LIMIT 1").get(id);
+    if (used) db.prepare("UPDATE bad_habits SET archived_at = coalesce(archived_at, ?) WHERE id = ?").run(nowIso(), id);
+    else db.prepare("DELETE FROM bad_habits WHERE id = ?").run(id);
+    emitHabits(db, c);
+    return c.json({ ok: true, archived: !!used });
+  });
+
+  app.get("/habit-logs", (c) => {
+    const from = v.date(c.req.query("from"), "from");
+    const to = v.date(c.req.query("to"), "to");
+    if (!from || !to || to < from) throw new HttpError(400, "from and to required");
+    if (addDays(from, 62) < to) throw new HttpError(400, "range too long");
+    const rows = db
+      .prepare("SELECT * FROM habit_logs WHERE date >= ? AND date <= ? ORDER BY date, coalesce(start_time, ''), id")
+      .all(from, to) as Row[];
+    return c.json(rows.map(mapHabitLog));
+  });
+
+  app.post("/habit-logs", async (c) => {
+    const b = await body(c);
+    const habitId = v.int(b.habitId, "habitId", 1, 1e9, false)!;
+    const habit = getHabitRow(db, habitId);
+    if (habit.archived_at) throw new HttpError(400, "habit archived");
+    const date = v.date(b.date, "date");
+    if (!date) throw new HttpError(400, "date required");
+    const { startTime, endTime } = times(b);
+    const note = v.str(b.note ?? "", "note", 2000);
+    const res = db
+      .prepare("INSERT INTO habit_logs (habit_id, date, start_time, end_time, note, created_by) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(habitId, date, startTime, endTime, note, c.get("user").id);
+    const log = getHabitLog(db, Number(res.lastInsertRowid))!;
+    emit(c, "habitLog.upsert", log);
+    logActivity(db, c, "create", "habitLog", log.id, `"${habit.name}" kaydı ekledi`);
+    return c.json(log, 201);
+  });
+
+  app.patch("/habit-logs/:id", async (c) => {
+    const id = idParam(c);
+    const prev = getHabitLog(db, id);
+    if (!prev) throw new HttpError(404, "not found");
+    const b = await body(c);
+    let habitId = prev.habitId;
+    if ("habitId" in b) {
+      habitId = v.int(b.habitId, "habitId", 1, 1e9, false)!;
+      getHabitRow(db, habitId);
+    }
+    let date = prev.date;
+    if ("date" in b) {
+      const d = v.date(b.date, "date");
+      if (!d) throw new HttpError(400, "date required");
+      date = d;
+    }
+    const { startTime, endTime } = times(b, prev);
+    const note = "note" in b ? v.str(b.note ?? "", "note", 2000) : prev.note;
+    db.prepare("UPDATE habit_logs SET habit_id = ?, date = ?, start_time = ?, end_time = ?, note = ?, updated_at = ? WHERE id = ?").run(
+      habitId,
+      date,
+      startTime,
+      endTime,
+      note,
+      nowIso(),
+      id,
+    );
+    const log = getHabitLog(db, id)!;
+    emit(c, "habitLog.upsert", log);
+    return c.json(log);
+  });
+
+  app.delete("/habit-logs/:id", (c) => {
+    const id = idParam(c);
+    const log = getHabitLog(db, id);
+    if (!log) throw new HttpError(404, "not found");
+    db.prepare("DELETE FROM habit_logs WHERE id = ?").run(id);
+    emit(c, "habitLog.delete", { id });
+    const habit = getHabitRow(db, log.habitId);
+    logActivity(db, c, "delete", "habitLog", id, `"${habit.name}" kaydını sildi`);
+    return c.json({ ok: true });
+  });
+
+  return app;
+}

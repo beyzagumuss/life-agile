@@ -1,0 +1,208 @@
+// Create / edit a bad habit log: a fact that happened (no done/missed mark). See openwiki/habits.md.
+import type { BadHabit, HabitLog } from "@shared/types.ts";
+import { Plus, Trash2, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import { useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { UserAvatar } from "../common";
+import { useConfirm } from "../ConfirmDialog";
+import { DatePicker } from "../DatePicker";
+import { TimePicker } from "../TimePicker";
+
+export interface HabitLogDraft {
+  id?: number;
+  habitId?: number;
+  date: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  note?: string;
+}
+
+export const HABIT_COLORS = ["#ef4444", "#f97316", "#a855f7", "#64748b", "#0ea5e9", "#84cc16"];
+
+/** Small form to add a habit for the current user. */
+function NewHabit({ onCreated, onCancel }: { onCreated: (h: BadHabit) => void; onCancel?: () => void }) {
+  const [name, setName] = useState("");
+  const [color, setColor] = useState(HABIT_COLORS[0]);
+  const create = async () => {
+    if (!name.trim()) return;
+    onCreated(await api.post<BadHabit>("/api/habits", { name, color }));
+  };
+  return (
+    <div className="space-y-2 rounded-lg border p-2.5">
+      <Input
+        autoFocus
+        placeholder="Örnek: Sigara, gece atıştırma, fazla ekran"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void create();
+          }
+        }}
+      />
+      <div className="flex items-center gap-1.5">
+        {HABIT_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => setColor(c)}
+            className={cn("size-6 rounded-md ring-offset-2 ring-offset-background", color === c && "ring-2 ring-foreground")}
+            style={{ backgroundColor: c }}
+            aria-label={c}
+          />
+        ))}
+        <div className="ml-auto flex gap-1">
+          {onCancel && (
+            <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+              Vazgeç
+            </Button>
+          )}
+          <Button type="button" size="sm" disabled={!name.trim()} onClick={() => void create()}>
+            Ekle
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose: () => void }) {
+  const { state } = useStore();
+  const ask = useConfirm();
+  const me = state.me?.id;
+  const active = state.habits.filter((h) => !h.archived || h.id === draft.habitId);
+  const mine = active.filter((h) => h.userId === me);
+  const [d, setD] = useState({
+    habitId: draft.habitId ?? (mine.length === 1 ? mine[0].id : null),
+    date: draft.date,
+    startTime: draft.startTime ?? null,
+    endTime: draft.endTime ?? null,
+    note: draft.note ?? "",
+  });
+  const [adding, setAdding] = useState(active.length === 0);
+  const [busy, setBusy] = useState(false);
+  const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
+  const editing = !!draft.id;
+
+  // My habits first, then the other people's.
+  const owners = [...new Set([me, ...active.map((h) => h.userId)])].filter((u): u is number => u != null);
+  const groups = owners
+    .map((uid) => ({ user: state.users.find((u) => u.id === uid), list: active.filter((h) => h.userId === uid) }))
+    .filter((g) => g.list.length > 0);
+
+  const save = async (e: { preventDefault(): void }) => {
+    e.preventDefault();
+    if (!d.habitId || busy) return;
+    setBusy(true);
+    try {
+      const body = { habitId: d.habitId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note };
+      if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
+      else await api.post<HabitLog>("/api/habit-logs", body);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!(await ask({ title: "Kayıt silinsin mi?", destructive: true, confirmText: "Sil" }))) return;
+    await api.del(`/api/habit-logs/${draft.id}`);
+    onClose();
+  };
+
+  return (
+    <form onSubmit={save}>
+      <DialogHeader className="border-b p-4">
+        <DialogTitle className="flex items-center gap-2">
+          <TriangleAlert className="size-4 text-red-500" /> {editing ? "Kötü alışkanlık kaydı" : "Kötü alışkanlık ekle"}
+        </DialogTitle>
+        <DialogDescription>Olan bir şeyi kaydedin. Dashboard haftalık sayıyı ve temiz gün serisini gösterir.</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4 p-4">
+        <div className="space-y-2">
+          <Label>Alışkanlık</Label>
+          {groups.map((g) => (
+            <div key={g.user?.id ?? 0} className="space-y-1.5">
+              {groups.length > 1 && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <UserAvatar user={g.user} className="size-4" /> {g.user?.name}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {g.list.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => set({ habitId: h.id })}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm",
+                      d.habitId === h.id ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
+                    )}
+                  >
+                    <span className="size-2 rounded-full" style={{ backgroundColor: h.color }} />
+                    {h.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {adding ? (
+            <NewHabit
+              onCancel={active.length ? () => setAdding(false) : undefined}
+              onCreated={(h) => {
+                set({ habitId: h.id });
+                setAdding(false);
+              }}
+            />
+          ) : (
+            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAdding(true)}>
+              <Plus className="size-3.5" /> Yeni alışkanlık
+            </Button>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <Label>Gün</Label>
+          <DatePicker value={d.date} onChange={(date) => date && set({ date })} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Saat (isteğe bağlı)</Label>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+            <TimePicker
+              className="w-full"
+              value={d.startTime}
+              onChange={(startTime) => set({ startTime, endTime: startTime ? d.endTime : null })}
+              placeholder="Başlangıç"
+            />
+            <span className="text-muted-foreground">–</span>
+            <TimePicker className="w-full" value={d.endTime} near={d.startTime} disabled={!d.startTime} onChange={(endTime) => set({ endTime })} placeholder="Bitiş" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="habit-note">Not</Label>
+          <Textarea id="habit-note" rows={2} value={d.note} onChange={(e) => set({ note: e.target.value })} placeholder="Ne tetikledi? (isteğe bağlı)" />
+        </div>
+      </div>
+      <DialogFooter className="flex-row border-t p-4">
+        {editing && (
+          <Button type="button" variant="ghost" size="icon" className="mr-auto" onClick={() => void remove()} aria-label="Sil">
+            <Trash2 className="size-4" />
+          </Button>
+        )}
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Vazgeç
+        </Button>
+        <Button type="submit" disabled={!d.habitId || busy}>
+          Kaydet
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

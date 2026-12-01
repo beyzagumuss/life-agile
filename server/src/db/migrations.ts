@@ -290,4 +290,28 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tasks ADD COLUMN epic_id INTEGER REFERENCES epics(id) ON DELETE SET NULL;
   CREATE INDEX tasks_epic ON tasks(epic_id);
   `,
+  // 10: bad habits (one owner each) and their logs: facts that happened, shown on the calendar.
+  `
+  CREATE TABLE bad_habits (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    archived_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE TABLE habit_logs (
+    id INTEGER PRIMARY KEY,
+    habit_id INTEGER NOT NULL REFERENCES bad_habits(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    start_time TEXT,
+    end_time TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX habit_logs_date ON habit_logs(date);
+  CREATE INDEX habit_logs_habit ON habit_logs(habit_id, date);
+  `,
 ];

@@ -43,6 +43,12 @@
 - A one-off event without time can last several days (end date); it shows as one bar across the days.
 - The event form has the task view layout: title, then "kind · people · status" as plain text with pickers, then badges (day and time or several days, repeat, "only this occurrence / whole series") and a note.
 
+## Bad habits
+
+- A person can track bad habits (for example smoking). They are not tasks: no SP, no sprint, no done/missed mark.
+- A log is added on the calendar like an event (day, optional time) and shows there.
+- The dashboard shows per habit: this week vs last week, 30 days, clean days and the last 8 weeks. See [habits.md](habits.md).
+
 ## Task dialog
 
 Read-first view (`web/src/components/app/TaskView.tsx`). Values are shown as text; a click opens a small editor. Each value appears once.
