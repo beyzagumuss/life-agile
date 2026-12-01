@@ -127,3 +127,27 @@ test("multi-day events and task parts: end date, no times, overlap listing, limi
   const cal = (await call("GET", "/api/calendar?from=2026-11-24&to=2026-11-30")).data;
   assert.ok(cal.some((x: any) => x.id === t.id));
 });
+
+test("epics: create, link tasks, counts, task list, delete keeps the tasks", async () => {
+  const { app, cookie } = setup();
+  const call = (method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  assert.equal((await call("POST", "/api/epics", { title: " " })).status, 400);
+  const epic = await (await call("POST", "/api/epics", { title: "Ev taşıma", color: "#ff0000" })).json();
+  assert.equal(epic.status, "open");
+  assert.equal((await call("POST", "/api/tasks", { title: "X", assigneeIds: [1], epicId: 999 })).status, 400);
+  const a = await (await call("POST", "/api/tasks", { title: "Kutu al", sp: 2, assigneeIds: [1], epicId: epic.id })).json();
+  const b = await (await call("POST", "/api/tasks", { title: "Nakliye", sp: 3, assigneeIds: [1] })).json();
+  assert.equal(a.epicId, epic.id);
+  await call("PATCH", `/api/tasks/${b.id}`, { epicId: epic.id, status: "done" });
+  const [sum] = await (await call("GET", "/api/epics")).json();
+  assert.deepEqual([sum.taskCount, sum.doneCount, sum.totalSp, sum.doneSp], [2, 1, 5, 3]);
+  const tasks = await (await call("GET", `/api/epics/${epic.id}/tasks`)).json();
+  assert.deepEqual(tasks.map((t: { id: number }) => t.id), [a.id, b.id]);
+  const boot = await (await call("GET", "/api/bootstrap")).json();
+  assert.equal(boot.epics.length, 1);
+  assert.equal((await call("PATCH", `/api/epics/${epic.id}`, { status: "done" })).status, 200);
+  assert.equal((await call("DELETE", `/api/epics/${epic.id}`)).status, 200);
+  const after = await (await call("GET", `/api/tasks/${a.id}`)).json();
+  assert.equal(after.epicId, null);
+});

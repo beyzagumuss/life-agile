@@ -19,6 +19,7 @@ Code: `server/src/realtime/hub.ts`, `web/src/lib/sse.ts`.
 | `planning.changed` | planned sprint with step |
 | `retro.upsert` / `retro.delete` | retro item / `{id}` |
 | `category.changed` | full category list |
+| `epic.upsert` / `epic.delete` | epic (without counts) / `{id}` |
 | `recurring.changed` | full rule list |
 | `availability.changed` | list for the affected user |
 | `presence` | `{userId, page, taskId, hover, online, at}` |

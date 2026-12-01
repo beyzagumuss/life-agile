@@ -12,6 +12,7 @@ const FIELDS: (keyof Task)[] = [
   "sp",
   "priority",
   "categoryId",
+  "epicId",
   "sprintId",
   "dueDate",
   "assigneeIds",

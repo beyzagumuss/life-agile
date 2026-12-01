@@ -27,6 +27,7 @@ export const PAGE_LABEL: Record<string, string> = {
   calendar: "Takvim",
   backlog: "Backlog",
   recurring: "Tekrarlayanlar",
+  epics: "Epikler",
   planning: "Planlama",
   dashboard: "Dashboard",
   settings: "Ayarlar",

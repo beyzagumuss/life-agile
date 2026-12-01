@@ -11,6 +11,7 @@ Life Agile is a self-hosted agile board for a couple or a small group. It plans 
 | [data-model.md](data-model.md) | SQLite tables and rules |
 | [sprint-flow.md](sprint-flow.md) | Sprint lifecycle and the planning wizard |
 | [recurring.md](recurring.md) | Recurring task rules and occurrence generation |
+| [epics.md](epics.md) | Epics: big goals that group tasks |
 | [calendar.md](calendar.md) | Task parts, events, done/missed marks, progress |
 | [realtime.md](realtime.md) | SSE events, presence, activity feed |
 | [metrics.md](metrics.md) | Dashboard metric definitions |

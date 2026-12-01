@@ -1,5 +1,5 @@
 // Small shared UI pieces: avatars, person filter, SP and assignee pickers, category dot.
-import type { Category, Task, User } from "@shared/types.ts";
+import type { Category, Epic, Task, User } from "@shared/types.ts";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -108,6 +108,27 @@ export function AssigneePicker({ value, onChange }: { value: number[]; onChange:
         </button>
       ))}
     </div>
+  );
+}
+
+/** Epic mark: a small square in the epic color (a category is a round dot). */
+export function EpicMark({ epic, className }: { epic: Pick<Epic, "color">; className?: string }) {
+  return <span className={cn("inline-block size-2 shrink-0 rounded-[2px]", className)} style={{ backgroundColor: epic.color }} />;
+}
+
+/** Epic chip on task cards: a link to the epic on the Epikler page. */
+export function EpicTag({ epic }: { epic: Epic }) {
+  return (
+    <a
+      href={`/epikler?epic=${epic.id}`}
+      onClick={(e) => e.stopPropagation()}
+      className="flex max-w-36 items-center gap-1 rounded px-1 hover:bg-accent"
+      title={`Epik: ${epic.title}`}
+      style={{ backgroundColor: `${epic.color}1f` }}
+    >
+      <EpicMark epic={epic} />
+      <span className="truncate">{epic.title}</span>
+    </a>
   );
 }
 

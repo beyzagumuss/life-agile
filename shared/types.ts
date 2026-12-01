@@ -8,6 +8,7 @@ export type RetroKind = "good" | "bad" | "try";
 export type AvailabilityKind = "off" | "half";
 export type MarkStatus = "planned" | "done" | "missed";
 export type EventKind = "meet" | "guest" | "out" | "busy" | "other";
+export type EpicStatus = "open" | "done";
 
 /** One calendar part of a task. A task can have many parts. */
 export interface TaskBlock {
@@ -75,11 +76,32 @@ export interface Category {
   archived: boolean;
 }
 
+/** A big goal that groups tasks (any sprint or the backlog). */
+export interface Epic {
+  id: number;
+  title: string;
+  description: string;
+  color: string;
+  status: EpicStatus;
+  rank: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Epic with task counts over all its tasks (closed sprints too). Cancelled tasks are not counted. */
+export interface EpicSummary extends Epic {
+  taskCount: number;
+  doneCount: number;
+  totalSp: number;
+  doneSp: number;
+}
+
 export interface Task {
   id: number;
   title: string;
   description: string;
   categoryId: number | null;
+  epicId: number | null;
   sprintId: number | null;
   status: TaskStatus;
   sp: number | null;
@@ -231,6 +253,7 @@ export interface Bootstrap {
   me: User;
   users: User[];
   categories: Category[];
+  epics: Epic[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Task[];
@@ -277,6 +300,8 @@ export type ServerEventType =
   | "retro.upsert"
   | "retro.delete"
   | "category.changed"
+  | "epic.upsert"
+  | "epic.delete"
   | "recurring.changed"
   | "availability.changed"
   | "presence"

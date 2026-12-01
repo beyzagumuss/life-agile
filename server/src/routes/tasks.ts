@@ -22,6 +22,11 @@ function validUsers(db: DB, ids: number[]): number[] {
   return ids;
 }
 
+/** An epicId must point to an existing epic (else the foreign key would fail with 500). */
+function checkEpic(db: DB, cols: Record<string, unknown>): void {
+  if (cols.epic_id != null && !db.prepare("SELECT 1 FROM epics WHERE id = ?").get(cols.epic_id as number)) throw new HttpError(400, "epicId invalid");
+}
+
 function activeSprintId(db: DB): number | null {
   const r = db.prepare("SELECT id FROM sprints WHERE status = 'active' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;
   return r?.id ?? null;
@@ -44,6 +49,7 @@ function columnsFrom(b: Record<string, any>): Record<string, unknown> {
   }
   if ("description" in b) cols.description = v.str(b.description ?? "", "description", 20000);
   if ("categoryId" in b) cols.category_id = v.int(b.categoryId, "categoryId", 1, 1e9);
+  if ("epicId" in b) cols.epic_id = v.int(b.epicId, "epicId", 1, 1e9);
   if ("sprintId" in b) cols.sprint_id = v.int(b.sprintId, "sprintId", 1, 1e9);
   if ("status" in b) {
     if (!["todo", "in_progress", "done"].includes(b.status)) throw new HttpError(400, "bad status");
@@ -143,6 +149,7 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
     if (!("title" in b)) throw new HttpError(400, "title required");
     const cols = columnsFrom(b);
     const assignees = validUsers(db, v.ids(b.assigneeIds ?? [user.id], "assigneeIds"));
+    checkEpic(db, cols);
     const schedule = takeSchedule(cols);
     normalize(null, cols);
     if (!cols.sprint_id && !("backlog_rank" in cols)) cols.backlog_rank = nextBacklogRank(db);
@@ -182,6 +189,7 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
     if (!prev) throw new HttpError(404, "not found");
     const b = await body(c);
     const cols = columnsFrom(b);
+    checkEpic(db, cols);
     const schedule = takeSchedule(cols);
     if (schedule && prev.blocks.length > 1) throw new HttpError(409, "task has several calendar parts");
     normalize(prev, cols);

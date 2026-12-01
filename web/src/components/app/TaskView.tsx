@@ -28,7 +28,7 @@ import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { MarkButtons, timeLabel } from "./calendar/CalendarDialogs";
-import { CategoryDot, fmtSp, SpPicker, UserAvatar } from "./common";
+import { CategoryDot, EpicMark, fmtSp, SpPicker, UserAvatar } from "./common";
 import { useConfirm } from "./ConfirmDialog";
 import { RuleForm, type RuleDraft } from "./recurring/RecurringPage";
 import { TaskHistory } from "./TaskHistory";
@@ -210,7 +210,7 @@ function toRuleDraft(t: Task): RuleDraft {
   };
 }
 
-export type FieldTask = Pick<Task, "assigneeIds" | "status" | "sp" | "categoryId" | "priority" | "dueDate">;
+export type FieldTask = Pick<Task, "assigneeIds" | "status" | "sp" | "categoryId" | "priority" | "dueDate"> & { epicId?: number | null };
 export type StoreState = ReturnType<typeof useStore>["state"];
 
 /**
@@ -221,6 +221,7 @@ export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: 
   const users = state.users;
   const owners = t.assigneeIds.map((uid) => users.find((u) => u.id === uid)).filter((u) => !!u);
   const category = state.categories.find((c) => c.id === t.categoryId);
+  const epic = state.epics.find((e) => e.id === t.epicId);
   const overdue = t.dueDate && t.status !== "done" && t.dueDate < state.today;
   const ownerOptions = [
     ...users.map((u) => ({ key: String(u.id), value: [u.id], label: (<><UserAvatar user={u} className="size-5" /> {u.name}</>) })),
@@ -301,6 +302,20 @@ export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: 
         ]}
         onSelect={(categoryId) => update({ categoryId })}
         display={category ? <><CategoryDot category={category} /> {category.name}</> : <Muted>Kategori yok</Muted>}
+      />
+    ),
+    epic: (look: Look) => (
+      <Choice
+        look={look}
+        value={t.epicId ?? null}
+        options={[
+          { key: "none", value: null as number | null, label: <Muted>Yok</Muted> },
+          ...state.epics
+            .filter((e) => e.status === "open" || e.id === t.epicId)
+            .map((e) => ({ key: String(e.id), value: e.id as number | null, label: (<><EpicMark epic={e} /> {e.title}</>) })),
+        ]}
+        onSelect={(epicId) => update({ epicId })}
+        display={epic ? <><EpicMark epic={epic} /> {epic.title}</> : <Muted>Epik yok</Muted>}
       />
     ),
     priority: (look: Look) => (
@@ -589,6 +604,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
         {/* Other properties as badges, edited on click. */}
         <div className="flex flex-wrap gap-1.5">
           {f.category("pill")}
+          {f.epic("pill")}
           {f.priority("pill")}
           {f.due("pill")}
           {f.calendar("pill")}

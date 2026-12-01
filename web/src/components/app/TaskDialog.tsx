@@ -82,7 +82,15 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
   const [busy, setBusy] = useState(false);
   const set = (p: TaskDraft) => setTask((t) => ({ ...t, ...p }));
   const f = taskFields(
-    { assigneeIds: task.assigneeIds ?? [], status: task.status ?? "todo", sp: task.sp ?? null, categoryId: task.categoryId ?? null, priority: task.priority ?? 1, dueDate: task.dueDate ?? null },
+    {
+      assigneeIds: task.assigneeIds ?? [],
+      status: task.status ?? "todo",
+      sp: task.sp ?? null,
+      categoryId: task.categoryId ?? null,
+      epicId: task.epicId ?? null,
+      priority: task.priority ?? 1,
+      dueDate: task.dueDate ?? null,
+    },
     (p) => set(p as TaskDraft),
     state,
   );
@@ -126,6 +134,7 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
       <div className="space-y-4 p-4">
         <div className="flex flex-wrap gap-1.5">
           {f.category("pill")}
+          {f.epic("pill")}
           {f.priority("pill")}
           {f.due("pill")}
           <ScheduleBadge task={task} onChange={set} />

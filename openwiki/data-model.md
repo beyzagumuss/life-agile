@@ -29,6 +29,10 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 - `calendar_events.end_date`, `task_blocks.end_date`: inclusive last day of a multi-day item (times are NULL then). Range queries use overlap: `date <= to AND coalesce(end_date, date) >= from`.
 - `retro_items.task_id`: the task made from a retro action (`ON DELETE SET NULL`).
 
+### v9: epics
+`epics`: `id`, `title`, `description`, `color`, `status` (`open` | `done`), `rank`, `created_by`, `created_at`, `updated_at`.
+`tasks.epic_id`: the epic of the task (`ON DELETE SET NULL`, index `tasks_epic`). See [epics.md](epics.md).
+
 ### sprint_members
 `sprint_id`, `user_id`, `target_sp`, `done_sp_snapshot` (set on close). Primary key (`sprint_id`, `user_id`).
 

@@ -1,0 +1,116 @@
+// Epic routes: a big goal that groups tasks. See openwiki/epics.md.
+import { Hono } from "hono";
+import type { EpicSummary } from "../../../shared/types.ts";
+import type { AppEnv } from "../auth/auth.ts";
+import type { DB } from "../db/db.ts";
+import { nowIso, tx } from "../db/db.ts";
+import { getEpic, getTask, listEpics, listTasks } from "../db/repo.ts";
+import { body, emit, HttpError, idParam, logActivity, v } from "./common.ts";
+
+const DEFAULT_COLOR = "#6366f1";
+
+/** Epics with counts over all their tasks (all sprints and the backlog). Cancelled tasks are not counted. */
+export function listEpicSummaries(db: DB): EpicSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT epic_id,
+         count(*) AS task_count,
+         sum(status = 'done') AS done_count,
+         coalesce(sum(points), 0) AS total_sp,
+         coalesce(sum(CASE WHEN status = 'done' THEN points END), 0) AS done_sp
+       FROM tasks WHERE epic_id IS NOT NULL AND cancelled_at IS NULL GROUP BY epic_id`,
+    )
+    .all() as { epic_id: number; task_count: number; done_count: number; total_sp: number; done_sp: number }[];
+  const byId = new Map(rows.map((r) => [r.epic_id, r]));
+  return listEpics(db).map((e) => {
+    const r = byId.get(e.id);
+    return { ...e, taskCount: r?.task_count ?? 0, doneCount: r?.done_count ?? 0, totalSp: r?.total_sp ?? 0, doneSp: r?.done_sp ?? 0 };
+  });
+}
+
+function short(title: string): string {
+  return title.length > 40 ? `${title.slice(0, 39)}…` : title;
+}
+
+export function epicRoutes(db: DB): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.get("/epics", (c) => c.json(listEpicSummaries(db)));
+
+  app.get("/epics/:id/tasks", (c) => {
+    const id = idParam(c);
+    if (!getEpic(db, id)) throw new HttpError(404, "not found");
+    return c.json(listTasks(db, "t.epic_id = ? ORDER BY t.id", id));
+  });
+
+  app.post("/epics", async (c) => {
+    const b = await body(c);
+    const title = v.str(b.title ?? "", "title", 120);
+    if (!title) throw new HttpError(400, "title required");
+    const description = v.str(b.description ?? "", "description", 5000);
+    const color = v.str(b.color ?? DEFAULT_COLOR, "color", 20) || DEFAULT_COLOR;
+    const rank = (db.prepare("SELECT coalesce(max(rank), 0) + 1 AS r FROM epics").get() as { r: number }).r;
+    const res = db
+      .prepare("INSERT INTO epics (title, description, color, rank, created_by) VALUES (?, ?, ?, ?, ?)")
+      .run(title, description, color, rank, c.get("user").id);
+    const epic = getEpic(db, Number(res.lastInsertRowid))!;
+    emit(c, "epic.upsert", epic);
+    logActivity(db, c, "create", "epic", epic.id, `"${short(epic.title)}" epikini oluşturdu`);
+    return c.json(epic, 201);
+  });
+
+  app.patch("/epics/:id", async (c) => {
+    const id = idParam(c);
+    const prev = getEpic(db, id);
+    if (!prev) throw new HttpError(404, "not found");
+    const b = await body(c);
+    const cols: Record<string, unknown> = {};
+    if ("title" in b) {
+      const t = v.str(b.title, "title", 120);
+      if (!t) throw new HttpError(400, "title required");
+      cols.title = t;
+    }
+    if ("description" in b) cols.description = v.str(b.description ?? "", "description", 5000);
+    if ("color" in b) cols.color = v.str(b.color, "color", 20) || DEFAULT_COLOR;
+    if ("status" in b) {
+      if (b.status !== "open" && b.status !== "done") throw new HttpError(400, "bad status");
+      cols.status = b.status;
+    }
+    if ("rank" in b) {
+      if (typeof b.rank !== "number") throw new HttpError(400, "bad rank");
+      cols.rank = b.rank;
+    }
+    if (Object.keys(cols).length === 0) return c.json(prev);
+    cols.updated_at = nowIso();
+    db.prepare(`UPDATE epics SET ${Object.keys(cols).map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(
+      ...(Object.values(cols) as any[]),
+      id,
+    );
+    const epic = getEpic(db, id)!;
+    emit(c, "epic.upsert", epic);
+    if (cols.status && cols.status !== prev.status)
+      logActivity(db, c, "update", "epic", id, `"${short(epic.title)}" epikini ${epic.status === "done" ? "tamamladı" : "yeniden açtı"}`);
+    return c.json(epic);
+  });
+
+  app.delete("/epics/:id", (c) => {
+    const id = idParam(c);
+    const epic = getEpic(db, id);
+    if (!epic) throw new HttpError(404, "not found");
+    // The tasks stay; ON DELETE SET NULL clears their epic_id.
+    const taskIds = (db.prepare("SELECT id FROM tasks WHERE epic_id = ?").all(id) as { id: number }[]).map((r) => r.id);
+    tx(db, () => {
+      db.prepare("UPDATE tasks SET epic_id = NULL, updated_at = ? WHERE epic_id = ?").run(nowIso(), id);
+      db.prepare("DELETE FROM epics WHERE id = ?").run(id);
+    });
+    emit(c, "epic.delete", { id });
+    for (const tid of taskIds) {
+      const t = getTask(db, tid);
+      if (t) emit(c, "task.upsert", t);
+    }
+    logActivity(db, c, "delete", "epic", id, `"${short(epic.title)}" epikini sildi`);
+    return c.json({ ok: true });
+  });
+
+  return app;
+}

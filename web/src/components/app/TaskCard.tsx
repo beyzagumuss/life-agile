@@ -4,18 +4,20 @@ import { shortDate } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, SpBadge } from "./common";
+import { Assignees, CategoryDot, EpicTag, SpBadge } from "./common";
 
 /** Partner ring color when the partner points at or opens this task. */
 export function usePartnerFocus(taskId: number): string | null {
   return usePartnerMark(`task:${taskId}`)?.color ?? null;
 }
 
-export function TaskMeta({ task, showDate = true }: { task: Task; showDate?: boolean }) {
+export function TaskMeta({ task, showDate = true, showEpic = true }: { task: Task; showDate?: boolean; showEpic?: boolean }) {
   const { state } = useStore();
   const overdue = task.dueDate && task.status !== "done" && task.dueDate < state.today;
+  const epic = showEpic && task.epicId ? state.epics.find((e) => e.id === task.epicId) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+      {epic && <EpicTag epic={epic} />}
       {task.recurringRuleId && <Repeat className="size-3" aria-label="Tekrarlayan" />}
       {task.carriedFromSprintId && !task.recurringRuleId && <Undo2 className="size-3 text-amber-600" aria-label="Devreden" />}
       {task.priority >= 2 && <Flag className={cn("size-3", task.priority === 3 ? "text-red-500" : "text-amber-500")} />}
@@ -74,11 +76,14 @@ export function TaskCard({
   onClick,
   className,
   dragging,
+  showEpic = true,
 }: {
   task: Task;
   onClick?: () => void;
   className?: string;
   dragging?: boolean;
+  /** False on the Epikler page, where the epic is already known. */
+  showEpic?: boolean;
 }) {
   const { state } = useStore();
   const mark = usePartnerMark(`task:${task.id}`);
@@ -108,7 +113,7 @@ export function TaskCard({
         <SpBadge sp={task.sp} />
       </div>
       <div className="mt-1.5 flex items-end justify-between gap-2">
-        <TaskMeta task={task} />
+        <TaskMeta task={task} showEpic={showEpic} />
         <Assignees ids={task.assigneeIds} />
       </div>
       {task.progress > 0 && task.progress < 100 && <ProgressLine value={task.progress} />}

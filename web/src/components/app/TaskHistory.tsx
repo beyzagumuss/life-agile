@@ -31,6 +31,7 @@ function useDescribe() {
         : id === state.plannedSprint?.id
           ? `Sprint ${state.plannedSprint.number}`
           : "başka bir sprint";
+  const epic = (id: unknown) => (id == null ? "yok" : (state.epics.find((e) => e.id === id)?.title ?? "silinmiş epik"));
   const sp = (v: unknown) => (v == null ? "puansız" : `${fmtSp(v as number)} SP`);
   const arrow = (a: string, b: string) => (
     <>
@@ -56,6 +57,8 @@ function useDescribe() {
         return <>önceliği değiştirdi: {arrow(PRIORITY_LABEL[o ?? 0], PRIORITY_LABEL[n ?? 0])}</>;
       case "categoryId":
         return <>kategoriyi değiştirdi: {arrow(category(o), category(n))}</>;
+      case "epicId":
+        return <>epiki değiştirdi: {arrow(epic(o), epic(n))}</>;
       case "sprintId":
         return <>taşıdı: {arrow(sprint(o), sprint(n))}</>;
       case "dueDate":

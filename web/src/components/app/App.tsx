@@ -7,6 +7,7 @@ import BoardPage from "./board/BoardPage";
 import BacklogPage from "./backlog/BacklogPage";
 import CalendarPage from "./calendar/CalendarPage";
 import DashboardPage from "./dashboard/DashboardPage";
+import EpicsPage from "./epics/EpicsPage";
 import PlanningPage from "./planning/PlanningPage";
 import RecurringPage from "./recurring/RecurringPage";
 import SettingsPage from "./settings/SettingsPage";
@@ -16,6 +17,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   board: BoardPage,
   calendar: CalendarPage,
   backlog: BacklogPage,
+  epics: EpicsPage,
   recurring: RecurringPage,
   planning: PlanningPage,
   dashboard: DashboardPage,

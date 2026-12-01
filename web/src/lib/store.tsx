@@ -3,6 +3,7 @@ import type {
   Activity,
   Bootstrap,
   Category,
+  Epic,
   Presence,
   RecurringRule,
   ServerEvent,
@@ -21,6 +22,7 @@ interface State {
   me: User | null;
   users: User[];
   categories: Category[];
+  epics: Epic[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Record<number, Task>;
@@ -42,6 +44,8 @@ type Action =
   | { type: "task"; task: Task }
   | { type: "taskDelete"; id: number }
   | { type: "categories"; list: Category[] }
+  | { type: "epic"; epic: Epic }
+  | { type: "epicDelete"; id: number }
   | { type: "users"; list: User[] }
   | { type: "rules"; list: RecurringRule[] }
   | { type: "presence"; p: Presence }
@@ -55,6 +59,7 @@ const initial: State = {
   me: null,
   users: [],
   categories: [],
+  epics: [],
   activeSprint: null,
   plannedSprint: null,
   tasks: {},
@@ -80,6 +85,7 @@ function reducer(s: State, a: Action): State {
         me: d.me,
         users: d.users,
         categories: d.categories,
+        epics: d.epics,
         activeSprint: d.activeSprint,
         plannedSprint: d.plannedSprint,
         tasks: Object.fromEntries(d.tasks.map((t) => [t.id, t])),
@@ -100,6 +106,13 @@ function reducer(s: State, a: Action): State {
     }
     case "categories":
       return { ...s, categories: a.list };
+    case "epic":
+      return {
+        ...s,
+        epics: s.epics.some((e) => e.id === a.epic.id) ? s.epics.map((e) => (e.id === a.epic.id ? a.epic : e)) : [...s.epics, a.epic],
+      };
+    case "epicDelete":
+      return { ...s, epics: s.epics.filter((e) => e.id !== a.id) };
     case "users":
       return { ...s, users: a.list, me: a.list.find((u) => u.id === s.me?.id) ?? s.me };
     case "rules":
@@ -186,6 +199,12 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
           break;
         case "users.changed":
           if (Array.isArray(ev.data)) dispatch({ type: "users", list: ev.data });
+          break;
+        case "epic.upsert":
+          dispatch({ type: "epic", epic: ev.data });
+          break;
+        case "epic.delete":
+          dispatch({ type: "epicDelete", id: ev.data.id });
           break;
         case "category.changed":
           if (Array.isArray(ev.data)) dispatch({ type: "categories", list: ev.data });

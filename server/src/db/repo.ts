@@ -5,6 +5,7 @@ import type {
   Category,
   ChecklistItem,
   Comment,
+  Epic,
   NotificationPrefs,
   RecurringRule,
   RetroItem,
@@ -54,6 +55,7 @@ export function mapTask(r: Row): Task {
     title: r.title,
     description: r.description,
     categoryId: r.category_id ?? null,
+    epicId: r.epic_id ?? null,
     sprintId: r.sprint_id ?? null,
     status: r.status,
     sp: r.points ?? null,
@@ -199,6 +201,28 @@ export function listUsers(db: DB): User[] {
 
 export function listCategories(db: DB): Category[] {
   return (db.prepare("SELECT * FROM categories ORDER BY id").all() as Row[]).map(mapCategory);
+}
+
+export function mapEpic(r: Row): Epic {
+  return {
+    id: r.id,
+    title: r.title,
+    description: r.description,
+    color: r.color,
+    status: r.status,
+    rank: r.rank,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export function listEpics(db: DB): Epic[] {
+  return (db.prepare("SELECT * FROM epics ORDER BY status = 'done', rank, id").all() as Row[]).map(mapEpic);
+}
+
+export function getEpic(db: DB, id: number): Epic | null {
+  const r = db.prepare("SELECT * FROM epics WHERE id = ?").get(id) as Row | undefined;
+  return r ? mapEpic(r) : null;
 }
 
 export function mapRetro(r: Row): RetroItem {
