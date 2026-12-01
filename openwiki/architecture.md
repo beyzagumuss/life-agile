@@ -52,11 +52,31 @@ data/agile.db      persistent volume
 | `/takvim` | Calendar (old link, same page) |
 | `/board` | Board |
 | `/backlog` | Backlog |
+| `/epikler` | Epics |
 | `/tekrarlayan` | Recurring rules |
 | `/planlama` | Planning wizard |
 | `/dashboard` | Metrics |
 | `/ayarlar` | Settings |
 | `/giris` | Login |
+
+Any page takes `?task=<id>` or `?epic=<id>`: the task or epic opens in the detail panel (deep link).
+
+## Detail panel
+
+Tasks, the new-task form, event and habit-log forms and epics open in one detail panel (`web/src/components/app/DetailPanel.tsx`), not in a popup.
+
+| Width | Panel |
+|---|---|
+| ≥1280 px | A fixed column right of the page (28rem). The page shrinks and stays usable; a click on another item swaps the content. |
+| 768–1279 px | Slides over the page from the right with a dim background; a click on the background closes it. |
+| <768 px | Full screen with a back arrow. |
+
+- The page stays mounted under the panel, so closing returns to the same scroll place.
+- Opening adds one history entry and sets `?task=` / `?epic=`; swapping content replaces it. Close, Escape and the browser back button close the panel.
+- The panel is a stack: a task opened from an epic sits on top of it; the back arrow returns to the epic.
+- `useTaskDialog()` (`openTask`, `openNew`) is built on the panel; small choosers (calendar slot, İşaretlenmemiş, epic form, convert to recurring) stay dialogs.
+- Content uses `PanelHeader/PanelTitle/PanelDescription/PanelFooter` (Radix dialog titles need a dialog root).
+- Calendar: while the panel is open on wide screens, the "Sprint görevleri" list hides to leave room for the grid.
 
 ## State on the client
 

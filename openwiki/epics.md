@@ -18,7 +18,7 @@ An epic is a big goal that groups tasks, for example "Ev taşıma". Code: `serve
 
 ## UI
 
-- Page "Epikler" (`/epikler`): the epic list on the left (progress bar, "Tamamlananları göster"), the selected epic on the right. On mobile the list and the epic are two views.
-- A selected epic shows its tasks grouped Devam ediyor / Yapılacak / Tamamlandı / İptal. "Görev ekle" opens the new-task form with this epic. `?epic=<id>` in the URL selects an epic.
-- The task view and the new-task form have an "Epik" badge (picker). Task cards show an epic chip; a click opens the epic on the Epikler page.
+- Page "Epikler" (`/epikler`): epic cards in a grid (progress bar, "Tamamlananlar" switch). A click opens the epic in the detail panel (`epics/EpicDetail.tsx`).
+- The epic in the panel shows its tasks grouped Devam ediyor / Yapılacak / Tamamlandı / İptal. A task opens on top of the epic; the back arrow returns. "Görev ekle" opens the new-task form with this epic. `?epic=<id>` opens an epic on any page.
+- The task view and the new-task form have an "Epik" badge (picker). Task cards show an epic chip; a click opens the epic.
 - Bootstrap sends the epic list (without counts) for the pickers and chips. The Epikler page loads counts and tasks from the API and reloads them on task and epic events.

@@ -5,6 +5,7 @@ import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Assignees, CategoryDot, EpicTag, SpBadge } from "./common";
+import { usePanel } from "./DetailPanel";
 
 /** Partner ring color when the partner points at or opens this task. */
 export function usePartnerFocus(taskId: number): string | null {
@@ -88,6 +89,8 @@ export function TaskCard({
   const { state } = useStore();
   const mark = usePartnerMark(`task:${task.id}`);
   const category = state.categories.find((c) => c.id === task.categoryId);
+  const panel = usePanel();
+  const selected = panel.current?.kind === "task" && panel.current.id === task.id;
   return (
     <div
       {...hoverProps(`task:${task.id}`)}
@@ -100,6 +103,7 @@ export function TaskCard({
         (task.status === "done" || task.cancelledAt) && "opacity-60",
         dragging && "rotate-1 shadow-lg",
         mark && "ring-2",
+        selected && !mark && "ring-2 ring-primary/60",
         className,
       )}
       style={markStyle(mark)}

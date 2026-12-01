@@ -3,7 +3,10 @@ import type { Task } from "@shared/types.ts";
 import { CalendarDays, Layers3 } from "lucide-react";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { EventForm, type EventDraft } from "./calendar/EventDialog";
+import { HabitLogForm, type HabitLogDraft } from "./calendar/HabitLogForm";
+import { PanelProvider, PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle, usePanel, type PanelContent } from "./DetailPanel";
+import { EpicDetail } from "./epics/EpicDetail";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { shortDate } from "@/lib/dates";
@@ -29,40 +32,39 @@ export function useTaskDialog(): DialogApi {
 }
 
 export function TaskDialogProvider({ page, children }: { page: string; children: ReactNode }) {
-  const [state, setState] = useState<{ id: number | null; draft: TaskDraft; blockId?: number } | null>(null);
-  const openTask = useCallback(
-    (id: number, ctx?: { blockId?: number }) => {
-      setState({ id, draft: {}, blockId: ctx?.blockId });
-      focusTask(page, id);
-    },
-    [page],
-  );
-  const openNew = useCallback((draft: TaskDraft = {}) => setState({ id: null, draft }), []);
-  const close = () => {
-    if (state?.id) focusTask(page, null);
-    setState(null);
-  };
+  // Presence: the partner sees which task is open.
+  const onChange = useCallback((c: PanelContent | null) => focusTask(page, c?.kind === "task" ? c.id : null), [page]);
   return (
-    <Ctx.Provider value={{ openTask, openNew }}>
-      {children}
-      <Dialog open={!!state} onOpenChange={(o) => !o && close()}>
-        <DialogContent
-          className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-lg"
-          // Editing: focus nothing on open, so a stray key press cannot replace the selected title.
-          onOpenAutoFocus={(e) => {
-            if (state?.id) e.preventDefault();
-          }}
-        >
-          {state &&
-            (state.id ? (
-              <TaskView key={state.id} id={state.id} blockId={state.blockId} onClose={close} />
-            ) : (
-              <NewTask draft={state.draft} onClose={close} />
-            ))}
-        </DialogContent>
-      </Dialog>
-    </Ctx.Provider>
+    <PanelProvider onChange={onChange}>
+      <TaskApi>{children}</TaskApi>
+    </PanelProvider>
   );
+}
+
+/** openTask / openNew on top of the detail panel. From an epic, a task opens on top of it (back arrow returns). */
+function TaskApi({ children }: { children: ReactNode }) {
+  const panel = usePanel();
+  const fromEpic = panel.current?.kind === "epic";
+  const show = fromEpic ? panel.push : panel.open;
+  const openTask = useCallback((id: number, ctx?: { blockId?: number }) => show({ kind: "task", id, blockId: ctx?.blockId }), [show]);
+  const openNew = useCallback((draft: TaskDraft = {}) => show({ kind: "newTask", draft }), [show]);
+  return <Ctx.Provider value={{ openTask, openNew }}>{children}</Ctx.Provider>;
+}
+
+/** Content of the detail panel for each kind. */
+export function renderPanelContent(c: PanelContent, close: () => void): ReactNode {
+  switch (c.kind) {
+    case "task":
+      return <TaskView id={c.id} blockId={c.blockId} onClose={close} />;
+    case "newTask":
+      return <NewTask draft={c.draft as TaskDraft} onClose={close} />;
+    case "event":
+      return <EventForm draft={c.draft as EventDraft} onClose={close} />;
+    case "habit":
+      return <HabitLogForm draft={c.draft as HabitLogDraft} onClose={close} />;
+    case "epic":
+      return <EpicDetail id={c.id} onClose={close} />;
+  }
 }
 
 /** New task: the same layout as the task view (title, owner · status · points, badges), filled before it exists. */

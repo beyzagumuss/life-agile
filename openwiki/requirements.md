@@ -51,7 +51,7 @@
 
 ## Task dialog
 
-Read-first view (`web/src/components/app/TaskView.tsx`). Values are shown as text; a click opens a small editor. Each value appears once.
+Opens in the detail panel (side column on wide screens, slide-over on mid screens, full screen on phones; see [architecture.md](architecture.md#detail-panel)). Read-first view (`web/src/components/app/TaskView.tsx`). Values are shown as text; a click opens a small editor. Each value appears once.
 - Header: title (click to edit inline), badges (Plan dışı, Tekrarlayan, Devreden), "⋯" menu with only: plan dışı işaretle/kaldır, tekrarlayana çevir, görevi sil.
 - Opened from a calendar part that is still planned: a "Bu parça · date time" line with Yapıldı / Yapılmadı. It goes away after marking. The Takvim badge shows done parts green and missed parts red (soft tones).
 - Properties have no labels; a click on a value opens a popover. Under the title, one plain line: owner · status · story points (e.g. "Ada · Devam ediyor · 2 SP"). Below the header, one row of badges: Kategori, Öncelik, Son tarih, Takvim (parts list). Empty values show a muted "Kategori yok", "Öncelik yok", "Son tarih yok", "Takvimde yok". İlerleme is a full-width bar (slider, %25/50/75, Görevi tamamla for split tasks).
@@ -66,7 +66,8 @@ Read-first view (`web/src/components/app/TaskView.tsx`). Values are shown as tex
 ## Layout
 
 - Desktop sidebar collapses to icons (toggle next to the logo, Ctrl/⌘+B, remembered on the device).
-- Calendar toolbar: row 1 navigation (‹ Bugün/Bu sprint ›, Gün/Hafta, date, İşaretlenmemiş); row 2 person filter, "+ Etkinlik" and the "Sprint görevleri" panel toggle (default open from 1280 px, remembered on the device).
+- Details open in a side panel like Linear, not a popup ([architecture.md](architecture.md#detail-panel)).
+- Calendar toolbar: row 1 navigation (‹ Bugün/Bu sprint ›, Gün/Hafta, date, İşaretlenmemiş); row 2 person filter, "+ Ekle" and the "Sprint görevleri" panel toggle (default open from 1280 px, remembered on the device).
 
 ## Profile photo
 

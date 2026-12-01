@@ -19,8 +19,7 @@ import { hoverProps, markStyle, usePartnerMark } from "@/lib/hover";
 import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
 import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "./CalendarDialogs";
-import { EventForm, type EventDraft } from "./EventDialog";
-import { HabitLogForm, type HabitLogDraft } from "./HabitLogForm";
+import { usePanel } from "../DetailPanel";
 import { isUnmarked, kindMeta, nowMinutes } from "./eventMeta";
 
 const START_H = 0;
@@ -45,11 +44,8 @@ type Drag =
   | { kind: "move"; item: Item; day: number; start: number; dur: number; grab: number; moved: boolean }
   | { kind: "resize"; item: Item; day: number; start: number; end: number };
 
-type Panel =
-  | { type: "slot"; slot: Slot }
-  | { type: "event"; draft: EventDraft }
-  | { type: "habit"; draft: HabitLogDraft }
-  | { type: "unmarked" };
+/** Small dialogs of the page. Task, event and habit details open in the detail panel. */
+type Panel = { type: "slot"; slot: Slot } | { type: "unmarked" };
 
 /**
  * Events and task parts of 8 hours or more (e.g. a work day) are drawn as a day background instead of
@@ -390,6 +386,7 @@ function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; s
 export default function CalendarPage() {
   const { state, dispatch } = useStore();
   const { openTask, openNew } = useTaskDialog();
+  const detail = usePanel();
   const mobile = useIsMobile();
   // Day or week view. Default by screen width (wide: week, narrow: day); the toggle changes it for this visit.
   const [dayView, setDayView] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
@@ -534,8 +531,8 @@ export default function CalendarPage() {
 
   const openItem = (it: Item) => {
     if (it.kind === "block") openTask(it.task.id, { blockId: it.block.id });
-    else if (it.kind === "habit") setPanel({ type: "habit", draft: { ...it.log } });
-    else setPanel({ type: "event", draft: { ...it.event } });
+    else if (it.kind === "habit") detail.open({ kind: "habit", draft: { ...it.log } });
+    else detail.open({ kind: "event", draft: { ...it.event } });
   };
 
   // Local updates so a drag result shows at once; the server answer (SSE) follows.
@@ -917,7 +914,7 @@ export default function CalendarPage() {
         </div>
 
         {/* Sprint tasks: drag onto the grid to add a part (desktop). */}
-        {!mobile && sidePanel && (
+        {!mobile && sidePanel && !detail.current && (
           <aside className="hidden min-h-0 w-60 shrink-0 flex-col gap-2 lg:flex">
             <h3 className="text-sm font-medium">Sprint görevleri</h3>
             <p className="text-xs text-muted-foreground">Takvime sürükleyerek bir parça ekleyin. Bir görev birden çok parçaya bölünebilir.</p>
@@ -969,12 +966,18 @@ export default function CalendarPage() {
                 closePanel();
                 openNew({ date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) });
               }}
-              onNewEvent={() => setPanel({ type: "event", draft: { ...panel.slot } })}
-              onNewHabit={() => setPanel({ type: "habit", draft: { ...panel.slot } })}
+              onNewEvent={() => {
+                const s = panel.slot;
+                closePanel();
+                detail.open({ kind: "event", draft: { ...s } });
+              }}
+              onNewHabit={() => {
+                const s = panel.slot;
+                closePanel();
+                detail.open({ kind: "habit", draft: { ...s } });
+              }}
             />
           )}
-          {panel?.type === "event" && <EventForm draft={panel.draft} onClose={closePanel} />}
-          {panel?.type === "habit" && <HabitLogForm draft={panel.draft} onClose={closePanel} />}
           {panel?.type === "unmarked" && (
             <UnmarkedPanel items={unmarked as UnmarkedItem[]} onChanged={() => setNowMin(nowMinutes())} />
           )}

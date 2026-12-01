@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { PanelDescription as DialogDescription, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "./DetailPanel";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -475,7 +476,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
   return (
     <div>
       {/* Header: title (click to edit) and the more menu. */}
-      <DialogHeader className="border-b p-4 pr-20">
+      <DialogHeader className="border-b p-4 pr-12">
         <DialogTitle className="sr-only">{t.title}</DialogTitle>
         <DialogDescription className="sr-only">Görev ayrıntıları</DialogDescription>
         {editTitle ? (
@@ -542,7 +543,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
       </DialogHeader>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="absolute top-3 right-11 size-8" aria-label="Diğer seçenekler">
+          <Button variant="ghost" size="icon" className="absolute top-3 right-3 size-8" aria-label="Diğer seçenekler">
             <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenuTrigger>

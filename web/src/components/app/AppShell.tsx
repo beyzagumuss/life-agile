@@ -33,6 +33,8 @@ import { PAGE_LABEL, STEP_LABEL } from "@/lib/strings";
 import { usePartner, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { UserAvatar } from "./common";
+import { DetailPanel } from "./DetailPanel";
+import { renderPanelContent } from "./TaskDialog";
 
 const NAV = [
   { page: "calendar", href: "/", icon: CalendarDays },
@@ -369,6 +371,9 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
           </Sheet>
         </nav>
       </div>
+
+      {/* Task, form or epic details: a column on wide screens, over the page on smaller ones. */}
+      <DetailPanel render={renderPanelContent} />
     </div>
   );
 }
