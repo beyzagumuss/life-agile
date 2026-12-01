@@ -107,7 +107,7 @@ function layoutDay(items: Item[]): Map<string, { col: number; cols: number }> {
 
 /** The one person an item belongs to, or null for shared items. */
 const ownerOf = (i: Item): number | null => {
-  if (i.kind === "habit") return i.habit.userId;
+  if (i.kind === "habit") return i.log.userId;
   const ids = i.kind === "block" ? i.task.assigneeIds : i.event.attendeeIds;
   return ids.length === 1 ? ids[0] : null;
 };
@@ -189,7 +189,7 @@ function ItemBox({
   const title = isHabit ? item.habit.name : isEvent ? item.event.title : item.task.title;
   const parts = item.kind === "block" && item.task.blocks.length > 1 ? `${item.task.blocks.findIndex((b) => b.id === item.block.id) + 1}/${item.task.blocks.length}` : null;
   const Icon = isHabit ? TriangleAlert : meta?.icon;
-  const people = (isHabit ? [item.habit.userId] : isEvent ? item.event.attendeeIds : item.task.assigneeIds)
+  const people = (isHabit ? [item.log.userId] : isEvent ? item.event.attendeeIds : item.task.assigneeIds)
     .map((id) => state.users.find((u) => u.id === id))
     .filter((u): u is User => !!u);
   const height = typeof style?.height === "number" ? style.height : 40;
@@ -495,7 +495,7 @@ export default function CalendarPage() {
     const habits = new Map(state.habits.map((h) => [h.id, h]));
     for (const l of habitLogs) {
       const habit = habits.get(l.habitId);
-      if (!habit || (typeof state.view === "number" ? habit.userId !== state.view : state.view === "shared")) continue;
+      if (!habit || (typeof state.view === "number" ? l.userId !== state.view : state.view === "shared")) continue;
       out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime, status: "planned", log: l, habit });
     }
     return out;

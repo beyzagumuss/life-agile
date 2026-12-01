@@ -35,7 +35,6 @@ export function habitStats(habit: BadHabit, logDates: string[], todayDate: strin
 
   return {
     habitId: habit.id,
-    userId: habit.userId,
     name: habit.name,
     color: habit.color,
     thisWeek: count(thisWeekStart, todayDate),

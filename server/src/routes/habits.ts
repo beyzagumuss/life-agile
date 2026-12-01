@@ -25,6 +25,13 @@ function times(b: Record<string, any>, prev?: { startTime: string | null; endTim
   return { startTime, endTime };
 }
 
+/** Who did it: a known user id, default the current user. */
+function logUser(db: DB, c: C, x: unknown): number {
+  const id = v.int(x ?? c.get("user").id, "userId", 1, 1e9, false)!;
+  if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(id)) throw new HttpError(400, "userId invalid");
+  return id;
+}
+
 function emitHabits(db: DB, c: C) {
   emit(c, "habit.changed", listHabits(db));
 }
@@ -39,9 +46,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const name = v.str(b.name ?? "", "name", 60);
     if (!name) throw new HttpError(400, "name required");
     const color = v.str(b.color ?? DEFAULT_COLOR, "color", 20) || DEFAULT_COLOR;
-    const userId = v.int(b.userId ?? c.get("user").id, "userId", 1, 1e9, false)!;
-    if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) throw new HttpError(400, "userId invalid");
-    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id) VALUES (?, ?, ?)").run(name, color, userId);
+    // Shared habit: user_id only records who created it.
+    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id) VALUES (?, ?, ?)").run(name, color, c.get("user").id);
     const habit = mapHabit(getHabitRow(db, Number(res.lastInsertRowid)));
     emitHabits(db, c);
     return c.json(habit, 201);
@@ -93,9 +99,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if (!date) throw new HttpError(400, "date required");
     const { startTime, endTime } = times(b);
     const note = v.str(b.note ?? "", "note", 2000);
+    const userId = logUser(db, c, b.userId);
     const res = db
-      .prepare("INSERT INTO habit_logs (habit_id, date, start_time, end_time, note, created_by) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(habitId, date, startTime, endTime, note, c.get("user").id);
+      .prepare("INSERT INTO habit_logs (habit_id, user_id, date, start_time, end_time, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(habitId, userId, date, startTime, endTime, note, c.get("user").id);
     const log = getHabitLog(db, Number(res.lastInsertRowid))!;
     emit(c, "habitLog.upsert", log);
     logActivity(db, c, "create", "habitLog", log.id, `"${habit.name}" kaydı ekledi`);
@@ -120,8 +127,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     }
     const { startTime, endTime } = times(b, prev);
     const note = "note" in b ? v.str(b.note ?? "", "note", 2000) : prev.note;
-    db.prepare("UPDATE habit_logs SET habit_id = ?, date = ?, start_time = ?, end_time = ?, note = ?, updated_at = ? WHERE id = ?").run(
+    const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
+    db.prepare("UPDATE habit_logs SET habit_id = ?, user_id = ?, date = ?, start_time = ?, end_time = ?, note = ?, updated_at = ? WHERE id = ?").run(
       habitId,
+      userId,
       date,
       startTime,
       endTime,

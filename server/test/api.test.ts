@@ -158,7 +158,13 @@ test("bad habits: create, log on the calendar, stats, archive", async () => {
     app.request(path, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   assert.equal((await call("POST", "/api/habits", { name: "" })).status, 400);
   const h = await (await call("POST", "/api/habits", { name: "Sigara" })).json();
-  assert.equal(h.userId, 1);
+  assert.equal(h.userId, undefined); // shared habit
+  assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-16", userId: 99 })).status, 400);
+  const bobs = await (await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-18", userId: 2 })).json();
+  assert.equal(bobs.userId, 2);
+  const mine = await (await call("PATCH", `/api/habit-logs/${bobs.id}`, { userId: 1 })).json();
+  assert.equal(mine.userId, 1);
+  await call("DELETE", `/api/habit-logs/${bobs.id}`);
   assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id })).status, 400);
   const log = await (await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-16", startTime: "21:00", endTime: "20:00" })).json();
   assert.equal(log.endTime, null); // end before start is dropped

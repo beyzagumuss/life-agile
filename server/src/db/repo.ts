@@ -233,20 +233,20 @@ export function mapHabit(r: Row): BadHabit {
     id: r.id,
     name: r.name,
     color: r.color,
-    userId: r.user_id,
     archived: !!r.archived_at,
     createdDate: localNow(new Date(r.created_at)).date,
   };
 }
 
 export function listHabits(db: DB): BadHabit[] {
-  return (db.prepare("SELECT * FROM bad_habits ORDER BY user_id, archived_at IS NOT NULL, id").all() as Row[]).map(mapHabit);
+  return (db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all() as Row[]).map(mapHabit);
 }
 
 export function mapHabitLog(r: Row): HabitLog {
   return {
     id: r.id,
     habitId: r.habit_id,
+    userId: r.user_id ?? r.created_by,
     date: r.date,
     startTime: r.start_time ?? null,
     endTime: r.end_time ?? null,

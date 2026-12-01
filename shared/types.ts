@@ -52,12 +52,11 @@ export interface EventRule {
   attendeeIds: number[];
 }
 
-/** A bad habit of one person (for example smoking). Archived habits keep their logs and stats. */
+/** A shared bad habit (for example smoking). Each log says who did it. Archived habits keep their logs and stats. */
 export interface BadHabit {
   id: number;
   name: string;
   color: string;
-  userId: number;
   archived: boolean;
   /** Local date the habit was added (start of the clean-day count). */
   createdDate: string;
@@ -67,6 +66,8 @@ export interface BadHabit {
 export interface HabitLog {
   id: number;
   habitId: number;
+  /** Who did it. */
+  userId: number;
   date: string;
   startTime: string | null;
   endTime: string | null;
@@ -76,7 +77,6 @@ export interface HabitLog {
 
 export interface HabitStats {
   habitId: number;
-  userId: number;
   name: string;
   color: string;
   thisWeek: number;

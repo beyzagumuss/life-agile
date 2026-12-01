@@ -18,6 +18,7 @@ import { TimePicker } from "../TimePicker";
 export interface HabitLogDraft {
   id?: number;
   habitId?: number;
+  userId?: number;
   date: string;
   startTime?: string | null;
   endTime?: string | null;
@@ -79,9 +80,9 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
   const ask = useConfirm();
   const me = state.me?.id;
   const active = state.habits.filter((h) => !h.archived || h.id === draft.habitId);
-  const mine = active.filter((h) => h.userId === me);
   const [d, setD] = useState({
-    habitId: draft.habitId ?? (mine.length === 1 ? mine[0].id : null),
+    habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
+    userId: draft.userId ?? me ?? null,
     date: draft.date,
     startTime: draft.startTime ?? null,
     endTime: draft.endTime ?? null,
@@ -92,18 +93,13 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
   const editing = !!draft.id;
 
-  // My habits first, then the other people's.
-  const owners = [...new Set([me, ...active.map((h) => h.userId)])].filter((u): u is number => u != null);
-  const groups = owners
-    .map((uid) => ({ user: state.users.find((u) => u.id === uid), list: active.filter((h) => h.userId === uid) }))
-    .filter((g) => g.list.length > 0);
 
   const save = async (e: { preventDefault(): void }) => {
     e.preventDefault();
-    if (!d.habitId || busy) return;
+    if (!d.habitId || !d.userId || busy) return;
     setBusy(true);
     try {
-      const body = { habitId: d.habitId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note };
+      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note };
       if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
       else await api.post<HabitLog>("/api/habit-logs", body);
       onClose();
@@ -129,15 +125,8 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
       <div className="space-y-4 p-4">
         <div className="space-y-2">
           <Label>Alışkanlık</Label>
-          {groups.map((g) => (
-            <div key={g.user?.id ?? 0} className="space-y-1.5">
-              {groups.length > 1 && (
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <UserAvatar user={g.user} className="size-4" /> {g.user?.name}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-1.5">
-                {g.list.map((h) => (
+          <div className="flex flex-wrap gap-1.5">
+                {active.map((h) => (
                   <button
                     key={h.id}
                     type="button"
@@ -151,9 +140,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
                     {h.name}
                   </button>
                 ))}
-              </div>
-            </div>
-          ))}
+          </div>
           {adding ? (
             <NewHabit
               onCancel={active.length ? () => setAdding(false) : undefined}
@@ -167,6 +154,24 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
               <Plus className="size-3.5" /> Yeni alışkanlık
             </Button>
           )}
+        </div>
+        <div className="space-y-1.5">
+          <Label>Kim</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {state.users.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => set({ userId: u.id })}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm",
+                  d.userId === u.id ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
+                )}
+              >
+                <UserAvatar user={u} className="size-5" /> {u.name}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="space-y-1.5">
           <Label>Gün</Label>
@@ -199,7 +204,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
         <Button type="button" variant="ghost" onClick={onClose}>
           Vazgeç
         </Button>
-        <Button type="submit" disabled={!d.habitId || busy}>
+        <Button type="submit" disabled={!d.habitId || !d.userId || busy}>
           Kaydet
         </Button>
       </DialogFooter>

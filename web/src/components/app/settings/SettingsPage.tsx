@@ -197,7 +197,7 @@ function Habits() {
   const { state } = useStore();
   const [name, setName] = useState("");
   const [color, setColor] = useState("#ef4444");
-  const mine = state.habits.filter((h) => h.userId === state.me?.id);
+  const mine = state.habits;
   const add = async (e: { preventDefault(): void }) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -205,7 +205,7 @@ function Habits() {
     setName("");
   };
   return (
-    <Section title="Kötü alışkanlıklar" hint="Takvimde 'Ekle → Kötü alışkanlık' ile kayıt girin. Arşivlenen alışkanlık yeni kayıtta görünmez; geçmiş kayıtlar kalır.">
+    <Section title="Kötü alışkanlıklar" hint="Alışkanlıklar ortaktır; her kayıtta kimin yaptığı seçilir. Takvimde 'Ekle → Kötü alışkanlık' ile kayıt girin. Arşivlenen alışkanlık yeni kayıtta görünmez; geçmiş kayıtlar kalır.">
       <div className="space-y-1.5">
         {mine.length === 0 && <p className="text-sm text-muted-foreground">Henüz alışkanlık yok.</p>}
         {mine.map((h) => (

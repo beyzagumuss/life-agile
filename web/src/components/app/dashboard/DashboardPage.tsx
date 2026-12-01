@@ -125,13 +125,11 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
       )}
       <div className="space-y-4">
         {habits.map((h) => {
-          const user = state.users.find((u) => u.id === h.userId);
           const diff = h.thisWeek - h.lastWeek;
           const max = Math.max(1, ...h.weekly.map((w) => w.count));
           return (
             <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex w-48 min-w-0 items-center gap-2">
-                <UserAvatar user={user} className="size-6" />
                 <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
                 <span className="truncate text-sm font-medium">{h.name}</span>
               </div>

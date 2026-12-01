@@ -314,4 +314,9 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX habit_logs_date ON habit_logs(date);
   CREATE INDEX habit_logs_habit ON habit_logs(habit_id, date);
   `,
+  // 11: bad habits are shared; each log keeps who did it. bad_habits.user_id now only means "created by".
+  `
+  ALTER TABLE habit_logs ADD COLUMN user_id INTEGER REFERENCES users(id);
+  UPDATE habit_logs SET user_id = (SELECT b.user_id FROM bad_habits b WHERE b.id = habit_logs.habit_id);
+  `,
 ];

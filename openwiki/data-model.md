@@ -37,6 +37,9 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 `bad_habits`: `id`, `name`, `color`, `user_id` (owner), `archived_at`, `created_at`.
 `habit_logs`: `id`, `habit_id` (cascade delete), `date`, `start_time`, `end_time`, `note`, `created_by`, `created_at`, `updated_at`. Indexes on `date` and (`habit_id`, `date`). See [habits.md](habits.md).
 
+### v11: shared bad habits
+`habit_logs.user_id`: who did it (filled from `bad_habits.user_id` for old logs). Habits are shared; `bad_habits.user_id` now only means "created by".
+
 ### sprint_members
 `sprint_id`, `user_id`, `target_sp`, `done_sp_snapshot` (set on close). Primary key (`sprint_id`, `user_id`).
 

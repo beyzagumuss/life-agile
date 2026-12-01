@@ -68,12 +68,12 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/habits` | `{name, color?, userId?}` (default owner: own user) ([habits.md](habits.md)) |
+| GET/POST | `/api/habits` | `{name, color?}`. Habits are shared ([habits.md](habits.md)) |
 | PATCH | `/api/habits/:id` | `{name?, color?, archived?}` |
 | DELETE | `/api/habits/:id` | Archives a habit with logs, deletes one without logs. Returns `{ok, archived}` |
 | GET | `/api/habit-logs?from=&to=` | Logs in the range (max 63 days) |
-| POST | `/api/habit-logs` | `{habitId, date, startTime?, endTime?, note?}`. 400 for an archived habit |
-| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, date?, startTime?, endTime?, note?}` |
+| POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?}` (`userId`: who did it, default own user). 400 for an archived habit |
+| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, userId?, date?, startTime?, endTime?, note?}` |
 
 ## Categories, recurring, availability
 
