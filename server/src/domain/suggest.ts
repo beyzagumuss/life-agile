@@ -23,7 +23,8 @@ export interface Suggestion {
   /** A category that does not exist yet; the user may create it (Gemini only). */
   newCategory: string | null;
   sp: number | null;
-  source: "local" | "gemini" | "none";
+  /** history: copied from a near-identical past task (no Gemini call). */
+  source: "local" | "gemini" | "history" | "none";
   /** Titles of the most similar past tasks the suggestion is based on (max 3). */
   basedOn: string[];
 }

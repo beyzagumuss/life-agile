@@ -2,9 +2,11 @@
 // Vectors are stored normalized in task_embeddings; search is a dot product over all rows (fast for a few thousand tasks).
 import { createHash } from "node:crypto";
 import type { DB } from "../db/db.ts";
+import { available, rateLimited, take } from "./quota.ts";
 
 export const EMBED_DIMS = 256;
-const BATCH = 100;
+/** Texts per batch request. Google counts each text as one request (100 per minute on the free tier). */
+const BATCH = 90;
 const TIMEOUT_MS = 8000;
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -44,6 +46,7 @@ export const fromBlob = (b: Uint8Array) => new Float32Array(b.buffer.slice(b.byt
 /** Embeds texts with one batch request. Null on any error (the caller falls back). */
 export async function embedTexts(cfg: EmbedConfig, texts: string[]): Promise<Float32Array[] | null> {
   if (!cfg.geminiApiKey || texts.length === 0) return texts.length ? null : [];
+  if (!take("embed", texts.length)) return null; // over our minute or day limit: the caller falls back
   const model = `models/${cfg.embedModel}`;
   try {
     const res = await fetch(`${BASE}/${encodeURIComponent(cfg.embedModel)}:batchEmbedContents`, {
@@ -60,6 +63,7 @@ export async function embedTexts(cfg: EmbedConfig, texts: string[]): Promise<Flo
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
+      if (res.status === 429) rateLimited("embed");
       console.warn(`[embed] HTTP ${res.status}`);
       return null;
     }
@@ -97,8 +101,12 @@ export async function syncEmbeddings(db: DB, cfg: EmbedConfig, max = 1000): Prom
        ON CONFLICT(task_id) DO UPDATE SET model = excluded.model, text_hash = excluded.text_hash, vector = excluded.vector, updated_at = excluded.updated_at`,
     );
     let done = 0;
-    for (let i = 0; i < todo.length; i += BATCH) {
-      const chunk = todo.slice(i, i + BATCH);
+    // As many as the quota allows now; the rest waits for the next run (every 2 minutes).
+    for (let i = 0; i < todo.length; ) {
+      const size = Math.min(BATCH, available("embed"), todo.length - i);
+      if (size <= 0) break;
+      const chunk = todo.slice(i, i + size);
+      i += size;
       const vecs = await embedTexts(cfg, chunk.map((x) => x.text));
       if (!vecs) break;
       chunk.forEach((x, j) => {
@@ -114,6 +122,14 @@ export async function syncEmbeddings(db: DB, cfg: EmbedConfig, max = 1000): Prom
   } finally {
     syncing = false;
   }
+}
+
+/** The stored vector of a task, when it still matches the given text (no embedding call needed). */
+export function storedVector(db: DB, taskId: number, model: string, text: string): Float32Array | null {
+  const r = db
+    .prepare("SELECT vector FROM task_embeddings WHERE task_id = ? AND model = ? AND text_hash = ?")
+    .get(taskId, model, textHash(text)) as { vector: Uint8Array } | undefined;
+  return r ? fromBlob(r.vector) : null;
 }
 
 export interface SimilarTask {

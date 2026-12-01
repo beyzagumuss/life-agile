@@ -9,6 +9,7 @@ import { authRoutes, requireUser, SESSION_COOKIE, userFromSession } from "./auth
 import type { Config } from "./config.ts";
 import type { DB } from "./db/db.ts";
 import { setTimeZone } from "./domain/time.ts";
+import { setQuotaDb } from "./domain/quota.ts";
 import { addClient } from "./realtime/hub.ts";
 import { accountRoutes } from "./routes/admin.ts";
 import { calendarRoutes } from "./routes/calendar.ts";
@@ -39,6 +40,7 @@ const PUBLIC_PREFIXES = ["/_astro/", "/icons/", "/giris", "/kurulum", "/davet"];
 const PUBLIC_FILES = new Set(["/manifest.webmanifest", "/sw.js", "/favicon.svg", "/favicon.ico", "/robots.txt"]);
 
 export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => void): Hono<AppEnv> {
+  setQuotaDb(db);
   setTimeZone(cfg.timeZone);
   const app = new Hono<AppEnv>();
 

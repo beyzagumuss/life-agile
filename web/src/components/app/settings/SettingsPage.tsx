@@ -218,6 +218,10 @@ function CategoryIdeas() {
     }
   };
   const drop = (name: string) => setIdeas((list) => list?.filter((i) => i.name !== name) ?? null);
+  const [use, setUse] = useState<{ enabled: boolean; text: { used: number; limit: number }; embed: { used: number; limit: number } } | null>(null);
+  useEffect(() => {
+    void api.get<typeof use>("/api/suggest/usage").then(setUse).catch(() => {});
+  }, [ideas]);
   const add = async (idea: CategoryIdea, move: boolean) => {
     const color = IDEA_COLORS[idea.name.length % IDEA_COLORS.length];
     const list = await api.post<{ id: number; name: string }[]>("/api/categories", { name: idea.name, color });
@@ -234,6 +238,11 @@ function CategoryIdeas() {
         </Button>
         <span className="text-xs text-muted-foreground">Görevlerinize bakar, eksik olabilecek kategorileri önerir.</span>
       </div>
+      {use?.enabled && (
+        <p className="text-xs text-muted-foreground" title="Google ücretsiz katman günlük sınırının altında kalır; sınıra gelince öneriler yerel yöntemle devam eder.">
+          Gemini bugün: öneri {use.text.used}/{use.text.limit} · benzerlik {use.embed.used}/{use.embed.limit}
+        </p>
+      )}
       {error && <p className="text-xs text-muted-foreground">{error}</p>}
       {ideas?.length === 0 && <p className="text-xs text-muted-foreground">Şu anki kategoriler yeterli görünüyor.</p>}
       {ideas?.map((idea) => (

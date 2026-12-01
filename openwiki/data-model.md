@@ -43,6 +43,9 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### v12: task_embeddings
 `task_id` (PK, cascade delete), `model`, `text_hash` (SHA-1 of the embedded text), `vector` (256 float32, normalized), `updated_at`. Rebuilt when the text or the model changes. See [suggest.md](suggest.md).
 
+### v13: api_usage
+`day` (Pacific date, like Google's quota reset), `kind` (`text` | `embed`), `count`. Gemini calls per day for the quota guard; rows older than 31 days are removed. See [suggest.md](suggest.md).
+
 ### sprint_members
 `sprint_id`, `user_id`, `target_sp`, `done_sp_snapshot` (set on close). Primary key (`sprint_id`, `user_id`).
 

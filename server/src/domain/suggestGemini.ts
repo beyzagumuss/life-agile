@@ -1,5 +1,6 @@
 // Gemini step of the suggestion: the 5 most similar past tasks as examples, answer limited to existing
 // categories and the allowed SP values (enum schema), plus an optional more specific new category name. See openwiki/suggest.md.
+import { rateLimited, take } from "./quota.ts";
 import { findCategory, SP_STEPS, type CategoryRef, type Suggestion } from "./suggest.ts";
 
 const TIMEOUT_MS = 5000;
@@ -68,6 +69,7 @@ export function fromAnswer(a: { category?: string; newCategory?: string | null; 
 }
 
 export async function geminiJson<T>(apiKey: string, model: string, body: unknown, timeoutMs = TIMEOUT_MS): Promise<T | null> {
+  if (!take("text")) return null; // over our minute or day limit: the caller falls back
   try {
     const res = await fetch(`${BASE}/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
@@ -76,6 +78,7 @@ export async function geminiJson<T>(apiKey: string, model: string, body: unknown
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
+      if (res.status === 429) rateLimited("text");
       console.warn(`[gemini] HTTP ${res.status}`);
       return null;
     }

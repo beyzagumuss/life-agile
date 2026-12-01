@@ -34,7 +34,23 @@ Similar past tasks by shared word stems (Turkish folding, first 5 letters, IDF w
 - Ideas that already exist or match fewer than 2 real tasks are dropped. Each idea shows a reason and its tasks with "Ekle", "Ekle ve N görevi taşı" and "Yok say". Nothing is added by itself.
 - Needs `GEMINI_API_KEY` (409 without it).
 
+## Using few Gemini calls
+
+Google counts every embedded text as one request, also inside one batch request (a batch of 100 texts = 100 requests). A single `embedContent` with several texts returns one shared vector, and the async Batch API is not on the free tier, so the app sends fewer texts instead:
+
+1. **Stored vector:** the task view uses the task's vector from `task_embeddings` when its text has not changed (no embedding call).
+2. **Cache:** answers are kept in memory for 24 h (max 500), keyed by the word stems (any order), the task id, and a data version (tasks with a category or SP, and the categories). A correction or a new category changes the version, so it is seen at once. Fallback answers are not cached.
+3. **Typing:** the form waits 1 s after the last change (2 s while there is only one word). The task view asks once when it opens.
+4. **Same task:** when the most similar past task has cosine ≥ 0.95, its category and SP are used directly (`source: "history"`), with no Flash Lite call.
+5. **Background vectors:** batches of at most 90 texts and only as many as the quota allows; the rest waits for the next run (every 2 minutes).
+6. **Quota guard** (`server/src/domain/quota.ts`): our own limits under the free tier: Flash Lite 12/min and 450/day, embeddings 90/min and 900/day. Day counts are stored per Pacific day (Google resets then) in `api_usage`, so a restart does not reset them. After an HTTP 429 that kind pauses for 65 s. Over a limit, suggestions use the local method.
+
+Settings → Kategoriler shows today's use: "Gemini bugün: öneri 21/450 · benzerlik 173/900" (`GET /api/suggest/usage`).
+
+Expected use for a couple (15–20 new tasks a day): well under 100 Flash Lite and 100 embedding calls a day.
+
 ## Privacy and cost
 
+- On the free tier Google may use the sent text to improve its products. A billing account (for example with the monthly Google AI Pro developer credit) moves the project to the paid tier, where it does not.
 - With a key, every task's title and description go to Google for the vectors, and the new task plus 5 similar titles go with each suggestion. Without a key nothing leaves the server.
 - Per suggestion: one embedding call and one flash-lite call (about 300 tokens). Logs show only HTTP status or error name, never the key or task text.

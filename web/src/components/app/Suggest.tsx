@@ -11,24 +11,33 @@ export interface SuggestResult {
   /** A category that does not exist yet. */
   newCategory: string | null;
   sp: number | null;
-  source: "local" | "gemini" | "none";
+  /** history: copied from a near-identical past task. */
+  source: "local" | "gemini" | "history" | "none";
   /** Titles of the most similar past tasks. */
   basedOn: string[];
 }
 
-/** The newest suggestion for the text, 600 ms after it stops changing. Null until the first answer. */
+/** Words of 3+ letters (what the server can use). */
+const wordCount = (text: string) => text.split(/\s+/).filter((w) => w.replace(/[^\p{L}]/gu, "").length >= 3).length;
+
+/**
+ * The newest suggestion for the text. While typing it waits 1 s after the last change, or 2 s when there is only
+ * one word (a title is often longer), so a task costs few Gemini calls. Null until the first answer.
+ */
 export function useSuggestion(title: string, description: string, taskId: number | null, enabled = true): SuggestResult | null {
   const [result, setResult] = useState<SuggestResult | null>(null);
   const seq = useRef(0);
   useEffect(() => {
-    if (!enabled || `${title} ${description}`.trim().length < 3) return;
+    const n = wordCount(`${title} ${description}`);
+    if (!enabled || n === 0) return;
+    const wait = taskId ? 0 : n >= 2 ? 1000 : 2000;
     const id = ++seq.current;
     const timer = setTimeout(async () => {
       try {
         const s = await api.quietPost<SuggestResult>("/api/suggest", { title, description, taskId });
         if (id === seq.current) setResult(s);
       } catch {}
-    }, 600);
+    }, wait);
     return () => clearTimeout(timer);
   }, [title, description, taskId, enabled]);
   return result;

@@ -72,3 +72,20 @@ test("embeddings: normalize, dot product and blob round trip", async () => {
   assert.deepEqual([...fromBlob(toBlob(a))], [...a]);
   assert.equal(taskText(" Başlık ", ""), "Başlık");
 });
+
+test("quota guard: minute and day limits, 429 cooldown, Pacific day", async () => {
+  const q = await import("../src/domain/quota.ts");
+  q.setQuotaDb(null);
+  q.resetQuota();
+  const t0 = Date.parse("2026-12-01T12:00:00Z");
+  assert.equal(q.take("embed", 90, t0), true);
+  assert.equal(q.take("embed", 1, t0 + 1000), false); // minute full
+  assert.equal(q.available("embed", t0 + 61_000), 90); // next minute
+  for (let i = 0; i < 12; i++) assert.equal(q.take("text", 1, t0 + i), true);
+  assert.equal(q.take("text", 1, t0 + 20), false);
+  q.rateLimited("text", t0 + 70_000);
+  assert.equal(q.available("text", t0 + 80_000), 0); // cooling down after a 429
+  assert.ok(q.available("text", t0 + 140_000) > 0);
+  assert.equal(q.quotaDay(new Date("2026-12-02T07:30:00Z")), "2026-12-01"); // still Dec 1 in California
+  q.resetQuota();
+});

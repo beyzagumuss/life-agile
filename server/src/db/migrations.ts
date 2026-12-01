@@ -329,4 +329,13 @@ export const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  // 13: Gemini calls per day (Pacific day, like Google's quota), so the quota guard survives a restart.
+  `
+  CREATE TABLE api_usage (
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, kind)
+  );
+  `,
 ];

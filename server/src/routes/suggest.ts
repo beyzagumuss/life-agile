@@ -4,8 +4,10 @@ import type { AppEnv } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import { listCategories } from "../db/repo.ts";
-import { embedTexts, nearestTasks, syncEmbeddings, taskText } from "../domain/embeddings.ts";
-import { EMPTY, findCategory, fold, suggestLocal, words, type HistoryItem } from "../domain/suggest.ts";
+import { createHash } from "node:crypto";
+import { embedTexts, nearestTasks, storedVector, syncEmbeddings, taskText } from "../domain/embeddings.ts";
+import { usage } from "../domain/quota.ts";
+import { EMPTY, findCategory, fold, stems, suggestLocal, words, type HistoryItem, type Suggestion } from "../domain/suggest.ts";
 import { geminiJson, suggestGemini, type Example } from "../domain/suggestGemini.ts";
 import { body, HttpError, v } from "./common.ts";
 
@@ -28,8 +30,38 @@ export interface CategoryIdea {
   tasks: { id: number; title: string; categoryId: number | null }[];
 }
 
+/** A past task this similar (cosine) is "the same task": its values are used without asking Gemini. */
+export const SAME_TASK = 0.95;
+
+const CACHE_MAX = 500;
+const CACHE_MS = 24 * 3600_000;
+
+/**
+ * Answers for the same words (stems, any order) on the same data. The data part changes when a task with a
+ * category or SP, or a category, changes, so a correction is seen at once.
+ */
+function cacheKey(db: DB, title: string, description: string, taskId: number | null): string {
+  const data = db
+    .prepare(
+      `SELECT (SELECT count(*) || ':' || coalesce(max(updated_at), '') FROM tasks WHERE category_id IS NOT NULL OR points IS NOT NULL)
+         || '|' || (SELECT group_concat(id || name || archived, ',') FROM categories) AS v`,
+    )
+    .get() as { v: string };
+  const words = stems(`${title} ${description}`).sort().join(" ");
+  return createHash("sha1").update(`${taskId ?? ""}|${words}|${data.v}`).digest("hex");
+}
+
 export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+  const cache = new Map<string, { at: number; value: Suggestion }>();
+  const remember = (key: string, value: Suggestion) => {
+    cache.delete(key);
+    cache.set(key, { at: Date.now(), value });
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+    return value;
+  };
+
+  app.get("/suggest/usage", (c) => c.json({ enabled: !!cfg.geminiApiKey, ...usage() }));
 
   app.post("/suggest", async (c) => {
     const b = await body(c);
@@ -42,17 +74,32 @@ export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     const local = suggestLocal(title, description, history(db, taskId), categories);
     if (!cfg.geminiApiKey) return c.json(local);
 
+    const key = cacheKey(db, title, description, taskId);
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_MS) return c.json(hit.value);
+
     // Catch up on new or edited tasks in the background (no wait).
     void syncEmbeddings(db, cfg, 200).catch(() => {});
-    // 1. The 5 most similar past tasks (vector search). 2. Gemini picks from the existing lists.
-    const [query] = (await embedTexts(cfg, [taskText(title, description)])) ?? [];
+    // 1. The 5 most similar past tasks (vector search). A saved task uses its stored vector.
+    const text = taskText(title, description);
+    const query = (taskId ? storedVector(db, taskId, cfg.embedModel, text) : null) ?? ((await embedTexts(cfg, [text])) ?? [])[0];
+    const near = query ? nearestTasks(db, query, cfg.embedModel, 5, taskId) : [];
+    // 2. Nearly the same task as before: use its values, no Gemini call.
+    const same = near[0];
+    if (same && same.score >= SAME_TASK) {
+      const cat = categories.find((x) => x.id === same.categoryId && !x.archived);
+      if (cat || same.sp != null)
+        return c.json(remember(key, { categoryId: cat?.id ?? null, newCategory: null, sp: same.sp, source: "history", basedOn: [same.title] }));
+    }
+    // 3. Gemini picks from the existing lists, with the similar tasks as examples.
     const examples: Example[] = query
-      ? nearestTasks(db, query, cfg.embedModel, 5, taskId)
+      ? near
       : local.basedOn.length
         ? history(db, taskId).filter((h) => local.basedOn.includes(h.title))
         : [];
     const remote = await suggestGemini(cfg.geminiApiKey, cfg.geminiModel, title, description, categories, examples);
-    return c.json(remote ?? local);
+    // Only Gemini answers are kept; a fallback is tried again next time.
+    return c.json(remote ? remember(key, remote) : local);
   });
 
   /** New categories that would group several existing tasks. Needs Gemini. */
