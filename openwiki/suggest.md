@@ -1,26 +1,34 @@
 # Category and SP suggestion
 
-The new-task form guesses the category and story points from the title and description. Code: `server/src/domain/suggest.ts` (local), `server/src/domain/suggestGemini.ts` (optional), `server/src/routes/suggest.ts`, `useSuggestion` in `web/src/components/app/TaskDialog.tsx`.
+The new-task form fills the category and story points from the title and description. Settings can suggest new categories. Code: `server/src/domain/embeddings.ts`, `server/src/domain/suggestGemini.ts`, `server/src/domain/suggest.ts` (local fallback), `server/src/routes/suggest.ts`, `useSuggestion` in `web/src/components/app/TaskDialog.tsx`, `CategoryIdeas` in `web/src/components/app/settings/SettingsPage.tsx`.
 
-## Flow
+## Form flow
 
-1. The user types; 600 ms after the last change of the title or description the form calls `POST /api/suggest`. Only the newest answer is used.
-2. The answer fills `categoryId` and `sp` only when the field is empty, or still holds an earlier suggestion. A value the user picked in this form is never replaced.
-3. A line "✨ Öneri: Sağlık · 1 SP" shows what was filled. A suggested category that does not exist yet shows as "+ <ad> kategorisi oluştur"; a click creates it and selects it. Nothing is created by itself.
+1. 600 ms after the last change of the title or description the form calls `POST /api/suggest`. Only the newest answer is used.
+2. The answer fills `categoryId` and `sp` only when the field is empty or still holds an earlier suggestion. A value the user picked in this form is never replaced.
+3. A line "✨ Öneri: Ev · 1 SP · benzer: “Market alışverişi”" shows what was filled and the past tasks behind it.
+4. Only existing categories are suggested in the form.
 
-## Local suggester (default, no network)
+## With GEMINI_API_KEY (normal case)
 
-- Text: Turkish lower case, Turkish letters folded to ASCII, stopwords removed, words of 3+ letters. Stem = the first 5 letters.
-- History: up to 600 recent tasks that are not cancelled and have a category or SP; one per distinct title (recurring copies do not dominate).
-- Neighbours: the 5 past tasks with the highest sum of IDF weights of shared stems.
-- Category: weighted vote of the neighbours; used when the winner has at least 60 % of the weight. Archived categories are skipped.
-- SP: weighted median of the neighbours' SP, snapped to 0, 0.5, 1, 2, 3, 4, 5. No neighbours with SP → no SP.
-- Keyword fallback (only when history did not decide the category): built-in word lists per category name (Ev, İş, Sağlık, Finans, Sosyal, Kişisel, and Evcil hayvan, Araba, Seyahat). A 3-letter hint must match the whole word. An existing category with that name (folded compare) is used; else the name is a `newCategory` suggestion.
+1. **Vectors.** Each task's text (title, then the start of the description) has a 256-number vector from `GEMINI_EMBED_MODEL` (default `gemini-embedding-2`, task type `SEMANTIC_SIMILARITY`), stored normalized in `task_embeddings` with a hash of the text. A background job embeds missing or changed tasks shortly after start and every 2 minutes; each suggestion also starts a catch-up run.
+2. **Similar tasks.** The text of the new task is embedded (one call) and compared by dot product with all stored vectors of tasks that have a category or SP (not cancelled). The 5 best, one per title, are the examples.
+3. **Choice.** `GEMINI_MODEL` (default `gemini-flash-lite-latest`) gets the new task and the 5 examples ("title → category, SP"). The JSON schema has enums: the category is one existing (not archived) category name or `YOK`, SP is one of 0, 0.5, 1, 2, 3, 4, 5. The model cannot answer outside these lists.
+4. **Consistency.** There is no separate learning. A corrected task is saved with the corrected values, so it becomes an example for the next similar task.
 
-## Gemini (optional)
+Any error or timeout (5 s) → the local answer below.
 
-- On when `GEMINI_API_KEY` is set; model `GEMINI_MODEL` (default `gemini-flash-lite-latest`, about 120 tokens per call, ~1 s).
-- The prompt has the category names, the SP scale (1 SP ≈ 1 hour), and the 5 local neighbours as examples, so the SP scale follows the couple's own habits. JSON schema output `{category, newCategory, sp}`.
-- Unknown category names become `newCategory`; SP outside 0–5 is dropped. An empty SP falls back to the local SP. Any error or 4 s timeout → the local answer.
-- Privacy: with a key, the title, the description and the titles of up to 5 similar past tasks go to Google. Without a key nothing leaves the server.
-- Logs show only the HTTP status or error name, never the key or the text.
+## Without a key (local fallback)
+
+Similar past tasks by shared word stems (Turkish folding, first 5 letters, IDF weights): weighted category vote (≥ 60 %) and weighted SP median. When history does not decide, a small keyword list maps words to an existing category. Nothing leaves the server.
+
+## Category ideas (Settings → Kategoriler → "Kategori öner")
+
+- `POST /api/categories/suggest` sends the existing categories and up to 200 recent task titles with their categories to Gemini and asks for 0–5 new categories that would each group at least 3 tasks.
+- Ideas that already exist or match fewer than 2 real tasks are dropped. Each idea shows a reason and its tasks with "Ekle", "Ekle ve N görevi taşı" and "Yok say". Nothing is added by itself.
+- Needs `GEMINI_API_KEY` (409 without it).
+
+## Privacy and cost
+
+- With a key, every task's title and description go to Google for the vectors, and the new task plus 5 similar titles go with each suggestion. Without a key nothing leaves the server.
+- Per suggestion: one embedding call and one flash-lite call (about 300 tokens). Logs show only HTTP status or error name, never the key or task text.

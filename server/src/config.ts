@@ -29,6 +29,8 @@ export interface Config {
   /** Optional Gemini key for task suggestions (openwiki/suggest.md). Empty: local suggestions only. */
   geminiApiKey: string;
   geminiModel: string;
+  /** Embedding model for the similar-task search. */
+  embedModel: string;
 }
 
 function parseAllowed(raw: string): AllowedUser[] {
@@ -84,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vapidSubject: env.VAPID_SUBJECT || "mailto:admin@localhost",
     geminiApiKey: env.GEMINI_API_KEY ?? "",
     geminiModel: env.GEMINI_MODEL || "gemini-flash-lite-latest",
+    embedModel: env.GEMINI_EMBED_MODEL || "gemini-embedding-2",
   };
 }

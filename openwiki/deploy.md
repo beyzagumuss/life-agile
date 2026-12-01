@@ -27,6 +27,7 @@ All values are optional. Put them in `.env` (see `.env.example`). Docker Compose
 | `HOLIDAYS` | `TR` | Public holidays on the calendars and in capacity: `TR` (Turkey) or `none` |
 | `GEMINI_API_KEY` | empty (off) | Optional: better category/SP suggestions in the new-task form. The task text goes to Google ([suggest.md](suggest.md)) |
 | `GEMINI_MODEL` | `gemini-flash-lite-latest` | Gemini model for suggestions |
+| `GEMINI_EMBED_MODEL` | `gemini-embedding-2` | Embedding model for the similar-task search |
 | `DB_PATH` | `data/agile.db` | SQLite file |
 | `DEV_LOGIN` | off | `1` only for local development (refused in production) |
 

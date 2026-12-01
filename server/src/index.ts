@@ -8,6 +8,7 @@ import { openDb } from "./db/db.ts";
 import { hooks } from "./hooks.ts";
 import { initPush, loadVapidKeys, sendToUser } from "./jobs/push.ts";
 import { startScheduler } from "./jobs/scheduler.ts";
+import { startEmbeddingSync } from "./domain/embeddings.ts";
 import { getPrefs, listUsers } from "./db/repo.ts";
 
 const cfg = loadConfig();
@@ -21,6 +22,7 @@ const app = createApp(db, cfg);
 
 initPush(cfg);
 const stopScheduler = startScheduler(db, cfg.dbPath);
+const stopEmbeddings = startEmbeddingSync(db, cfg);
 
 // Tell a user when the partner assigns a task to them.
 hooks.onAssigned = (task, byUserId, userIds) => {
@@ -43,6 +45,7 @@ serve({ fetch: app.fetch, port: cfg.port }, (info) => {
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     stopScheduler();
+    stopEmbeddings();
     db.close();
     process.exit(0);
   });

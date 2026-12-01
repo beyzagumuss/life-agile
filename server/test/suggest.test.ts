@@ -30,14 +30,15 @@ test("suggest: similar past tasks vote for the category and give the SP median",
   const near = neighbours("Market listesi çıkar", history);
   assert.equal(near.length, 3);
   const s = suggestLocal("Market listesi çıkar", "", history, cats);
-  assert.deepEqual(s, { categoryId: 1, newCategory: null, sp: 1, source: "local" });
+  assert.deepEqual([s.categoryId, s.sp, s.source], [1, 1, "local"]);
+  assert.equal(s.basedOn.length, 3);
 });
 
-test("suggest: keyword fallback to an existing or a new category", () => {
+test("suggest: keyword fallback only to an existing category", () => {
   assert.equal(keywordCategory("Doktor randevusu al"), "Sağlık");
   assert.equal(keywordCategory("Dışarı çık"), null); // "dis" must match the whole word
-  const s = suggestLocal("Kediye mama al", "", [], cats);
-  assert.deepEqual(s, { categoryId: null, newCategory: "Evcil hayvan", sp: null, source: "local" });
+  const s = suggestLocal("Kediye mama al", "", [], cats); // "Evcil hayvan" does not exist: no suggestion
+  assert.equal(s.source, "none");
   const t = suggestLocal("Diş hekimine git", "", [], cats);
   assert.equal(t.categoryId, 3);
 });
@@ -49,9 +50,22 @@ test("suggest: empty or unknown text gives nothing; archived categories are skip
   assert.equal(s.categoryId, null);
 });
 
-test("suggest: Gemini answer mapping", async () => {
-  const { fromGemini } = await import("../src/domain/suggestGemini.ts");
-  assert.deepEqual(fromGemini({ category: "sağlık", newCategory: null, sp: 1.2 }, cats), { categoryId: 3, newCategory: null, sp: 1, source: "gemini" });
-  assert.deepEqual(fromGemini({ category: null, newCategory: "Evcil hayvan", sp: 9 }, cats), { categoryId: null, newCategory: "Evcil hayvan", sp: null, source: "gemini" });
-  assert.equal(fromGemini({ category: null, newCategory: "ev", sp: null }, cats).categoryId, 1); // "new" name that exists
+test("suggest: Gemini request uses enums of existing categories and SP; answer mapping", async () => {
+  const { fromAnswer, suggestRequest } = await import("../src/domain/suggestGemini.ts");
+  const ex = [{ title: "Market alışverişi", categoryId: 1, sp: 1 }];
+  const req = suggestRequest("Haftalık market", "", [...cats, { id: 9, name: "Eski", archived: true }], ex);
+  const props = req.generationConfig.responseSchema.properties;
+  assert.deepEqual(props.category.enum, ["Ev", "İş", "Sağlık", "Finans", "YOK"]);
+  assert.deepEqual(props.sp.enum, ["0", "0.5", "1", "2", "3", "4", "5"]);
+  assert.match(req.contents[0].parts[0].text, /"Market alışverişi" → Ev, 1 SP/);
+  assert.deepEqual(fromAnswer({ category: "sağlık", sp: "0.5" }, cats, ex), { categoryId: 3, sp: 0.5, source: "gemini", basedOn: ["Market alışverişi"] });
+  assert.deepEqual(fromAnswer({ category: "YOK", sp: "7" }, cats, []), { categoryId: null, sp: null, source: "gemini", basedOn: [] });
+});
+
+test("embeddings: normalize, dot product and blob round trip", async () => {
+  const { dot, fromBlob, normalize, taskText, toBlob } = await import("../src/domain/embeddings.ts");
+  const a = normalize([3, 4]);
+  assert.ok(Math.abs(dot(a, a) - 1) < 1e-6);
+  assert.deepEqual([...fromBlob(toBlob(a))], [...a]);
+  assert.equal(taskText(" Başlık ", ""), "Başlık");
 });

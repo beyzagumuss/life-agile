@@ -1,7 +1,7 @@
 // Category and story point suggestion for a new task (pure, local, no network). See openwiki/suggest.md.
 // 1. Similar past tasks (shared word stems, IDF weighted) vote for a category and give an SP median.
-// 2. When history does not decide the category, a small keyword list maps words to a category name,
-//    which can be a category that does not exist yet ("newCategory").
+// 2. When history does not decide the category, a small keyword list maps words to an existing category.
+// Only existing categories are suggested; new categories come from the category suggestion in Settings.
 
 export const SP_STEPS = [0, 0.5, 1, 2, 3, 4, 5];
 
@@ -20,12 +20,13 @@ export interface CategoryRef {
 
 export interface Suggestion {
   categoryId: number | null;
-  newCategory: string | null;
   sp: number | null;
   source: "local" | "gemini" | "none";
+  /** Titles of the most similar past tasks the suggestion is based on (max 3). */
+  basedOn: string[];
 }
 
-export const EMPTY: Suggestion = { categoryId: null, newCategory: null, sp: null, source: "none" };
+export const EMPTY: Suggestion = { categoryId: null, sp: null, source: "none", basedOn: [] };
 
 const FOLD: Record<string, string> = { ı: "i", İ: "i", ş: "s", ğ: "g", ü: "u", ö: "o", ç: "c", â: "a", î: "i", û: "u" };
 
@@ -143,19 +144,15 @@ export function suggestLocal(title: string, description: string, history: Histor
   const top = [...votes].sort((a, b) => b[1] - a[1])[0];
   if (top && top[1] / total >= MIN_SHARE) categoryId = top[0];
 
-  let newCategory: string | null = null;
   if (categoryId == null) {
     const name = keywordCategory(text);
-    if (name) {
-      const existing = findCategory(name, categories);
-      if (existing) categoryId = existing.id;
-      else newCategory = name;
-    }
+    const existing = name ? findCategory(name, categories) : undefined;
+    if (existing) categoryId = existing.id;
   }
 
   const median = weightedMedian(near.filter((n) => n.item.sp != null).map((n) => [n.item.sp!, n.score]));
   const sp = median == null ? null : snapSp(median);
 
-  if (categoryId == null && newCategory == null && sp == null) return EMPTY;
-  return { categoryId, newCategory, sp, source: "local" };
+  if (categoryId == null && sp == null) return EMPTY;
+  return { categoryId, sp, source: "local", basedOn: near.slice(0, 3).map((n) => n.item.title) };
 }

@@ -160,10 +160,7 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
             }
           />
         </div>
-        <SuggestionLine sug={sug} categoryName={state.categories.find((c) => c.id === task.categoryId)?.name} sp={task.sp ?? null} onPick={(categoryId) => {
-          sug.touch({ categoryId });
-          set({ categoryId });
-        }} />
+        <SuggestionLine sug={sug} categoryName={state.categories.find((c) => c.id === task.categoryId)?.name} sp={task.sp ?? null} />
         <Textarea
           placeholder="Açıklama ekle…"
           rows={2}
@@ -241,9 +238,10 @@ function ScheduleBadge({ task, onChange }: { task: TaskDraft; onChange: (patch: 
 
 interface SuggestResult {
   categoryId: number | null;
-  newCategory: string | null;
   sp: number | null;
   source: "local" | "gemini" | "none";
+  /** Titles of the most similar past tasks. */
+  basedOn: string[];
 }
 
 /**
@@ -253,7 +251,7 @@ interface SuggestResult {
 function useSuggestion(title: string, task: TaskDraft, set: (p: TaskDraft) => void, draft: TaskDraft) {
   const touched = useRef(new Set<string>([...(draft.categoryId != null ? ["categoryId"] : []), ...(draft.sp != null ? ["sp"] : [])]));
   const [filled, setFilled] = useState<{ categoryId: boolean; sp: boolean }>({ categoryId: false, sp: false });
-  const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [basedOn, setBasedOn] = useState<string[]>([]);
   const seq = useRef(0);
   const taskRef = useRef(task);
   taskRef.current = task;
@@ -285,7 +283,7 @@ function useSuggestion(title: string, task: TaskDraft, set: (p: TaskDraft) => vo
         patch.sp = s.sp;
         next.sp = s.sp != null;
       }
-      setNewCategory(s.newCategory && !touched.current.has("categoryId") ? s.newCategory : null);
+      setBasedOn(s.basedOn ?? []);
       setFilled(next);
       if (Object.keys(patch).length) set(patch);
     }, 600);
@@ -298,56 +296,21 @@ function useSuggestion(title: string, task: TaskDraft, set: (p: TaskDraft) => vo
       if (k in p) {
         touched.current.add(k);
         setFilled((f) => ({ ...f, [k]: false }));
-        if (k === "categoryId") setNewCategory(null);
       }
     }
   };
-  return { filled, newCategory, touch };
+  return { filled, basedOn, touch };
 }
 
-const NEW_CATEGORY_COLORS = ["#0ea5e9", "#f97316", "#a855f7", "#14b8a6", "#eab308", "#ec4899"];
-
-function SuggestionLine({
-  sug,
-  categoryName,
-  sp,
-  onPick,
-}: {
-  sug: ReturnType<typeof useSuggestion>;
-  categoryName: string | undefined;
-  sp: number | null;
-  onPick: (categoryId: number) => void;
-}) {
-  const [creating, setCreating] = useState(false);
+/** "✨ Öneri: Ev · 1 SP" with the similar past tasks it is based on. */
+function SuggestionLine({ sug, categoryName, sp }: { sug: ReturnType<typeof useSuggestion>; categoryName: string | undefined; sp: number | null }) {
   const parts = [sug.filled.categoryId && categoryName, sug.filled.sp && sp != null && `${fmtSp(sp)} SP`].filter(Boolean);
-  if (parts.length === 0 && !sug.newCategory) return null;
-  const create = async () => {
-    if (!sug.newCategory || creating) return;
-    setCreating(true);
-    try {
-      const name = sug.newCategory;
-      const color = NEW_CATEGORY_COLORS[name.length % NEW_CATEGORY_COLORS.length];
-      const list = await api.post<{ id: number; name: string }[]>("/api/categories", { name, color });
-      const made = list.find((c) => c.name === name);
-      if (made) onPick(made.id);
-    } finally {
-      setCreating(false);
-    }
-  };
+  if (parts.length === 0) return null;
   return (
-    <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" title="Öneri — değiştirebilirsiniz">
       <Sparkles className="size-3.5 text-amber-500" />
-      {parts.length > 0 && <span title="Öneri — değiştirebilirsiniz">Öneri: {parts.join(" · ")}</span>}
-      {sug.newCategory && (
-        <button
-          type="button"
-          onClick={() => void create()}
-          disabled={creating}
-          className="rounded-full border border-dashed px-2 py-0.5 text-foreground hover:bg-accent"
-        >
-          + {sug.newCategory} kategorisi oluştur
-        </button>
-      )}
-    </div>
+      <span>Öneri: {parts.join(" · ")}</span>
+      {sug.basedOn.length > 0 && <span className="truncate">· benzer: {sug.basedOn.slice(0, 2).map((t) => `“${t}”`).join(", ")}</span>}
+    </p>
   );
 }

@@ -79,7 +79,8 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path |
 |---|---|
-| POST | `/api/suggest` `{title, description}` → `{categoryId, newCategory, sp, source: 'local'|'gemini'|'none'}` ([suggest.md](suggest.md)) |
+| POST | `/api/suggest` `{title, description}` → `{categoryId, sp, source: 'local'|'gemini'|'none', basedOn: string[]}` ([suggest.md](suggest.md)) |
+| POST | `/api/categories/suggest` → `[{name, reason, tasks: [{id, title, categoryId}]}]`; 409 without `GEMINI_API_KEY` |
 | GET/POST | `/api/categories` |
 | PATCH | `/api/categories/:id` |
 | GET/POST | `/api/recurring` |

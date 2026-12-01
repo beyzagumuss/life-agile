@@ -1,27 +1,31 @@
-// Optional Gemini suggestion (GEMINI_API_KEY). Falls back to the local result on any error. See openwiki/suggest.md.
-import { findCategory, snapSp, SP_STEPS, type CategoryRef, type Neighbour, type Suggestion } from "./suggest.ts";
+// Gemini step of the suggestion: the 5 most similar past tasks as examples, answer limited to existing
+// categories and the allowed SP values (enum schema). See openwiki/suggest.md.
+import { findCategory, SP_STEPS, type CategoryRef, type Suggestion } from "./suggest.ts";
 
-const TIMEOUT_MS = 4000;
+const TIMEOUT_MS = 5000;
+const NONE = "YOK";
+const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
-interface GeminiAnswer {
-  category?: string | null;
-  newCategory?: string | null;
-  sp?: number | null;
+export interface Example {
+  title: string;
+  categoryId: number | null;
+  sp: number | null;
 }
 
-/** Builds the request body: category names, SP scale, a few of the couple's own similar tasks as examples. */
-export function geminiRequest(title: string, description: string, categories: CategoryRef[], examples: Neighbour[], names: Map<number, string>) {
-  const live = categories.filter((c) => !c.archived).map((c) => c.name);
+/** Request body. The schema enums make the model pick only an existing category (or YOK) and an allowed SP. */
+export function suggestRequest(title: string, description: string, categories: CategoryRef[], examples: Example[]) {
+  const live = categories.filter((c) => !c.archived);
+  const names = new Map(categories.map((c) => [c.id, c.name]));
   const system = [
-    "You classify a personal or household task of a couple. Answer only with the JSON object.",
-    `Existing categories: ${live.join(", ")}.`,
-    "category: one existing category name exactly as written, or null when none fits well.",
-    "newCategory: when category is null, a short Turkish category name (1-2 words, e.g. \"Evcil hayvan\"); else null.",
-    `sp: story points, one of ${SP_STEPS.join(", ")}. About 1 SP = 1 hour of work; 0 or 0.5 for a few minutes; 5 for a full day.`,
-    "Follow the scale of the example tasks when they are similar.",
+    "You pick the category and story points (SP) of a personal or household task of a couple.",
+    "Copy the choices of the similar past tasks when they fit: they show this couple's own categories and SP scale.",
+    `Pick the category only from the list; use ${NONE} when no category fits.`,
+    "SP: about 1 SP = 1 hour of work, 0 or 0.5 = a few minutes, 5 = a full day.",
   ].join("\n");
-  const lines = examples.map((n) => `- "${n.item.title}" → ${n.item.categoryId != null ? (names.get(n.item.categoryId) ?? "?") : "-"}, ${n.item.sp ?? "?"} SP`);
-  const user = `Task title: ${title}\nDescription: ${description || "-"}${lines.length ? `\n\nSimilar past tasks:\n${lines.join("\n")}` : ""}`;
+  const lines = examples.map(
+    (e) => `- "${e.title}" → ${e.categoryId != null ? (names.get(e.categoryId) ?? NONE) : NONE}, ${e.sp ?? "?"} SP`,
+  );
+  const user = `New task: ${title}\nDescription: ${description || "-"}\n\nMost similar past tasks:\n${lines.join("\n") || "(none)"}`;
   return {
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: user }] }],
@@ -31,31 +35,46 @@ export function geminiRequest(title: string, description: string, categories: Ca
       responseSchema: {
         type: "OBJECT",
         properties: {
-          category: { type: "STRING", nullable: true },
-          newCategory: { type: "STRING", nullable: true },
-          sp: { type: "NUMBER", nullable: true },
+          category: { type: "STRING", enum: [...live.map((c) => c.name), NONE] },
+          sp: { type: "STRING", enum: SP_STEPS.map(String) },
         },
-        required: ["category", "newCategory", "sp"],
+        required: ["category", "sp"],
       },
     },
   };
 }
 
-/** Maps the model answer to a suggestion; unknown names and SP values are dropped. */
-export function fromGemini(a: GeminiAnswer, categories: CategoryRef[]): Suggestion {
-  const existing = a.category ? findCategory(a.category, categories) : undefined;
-  let newCategory: string | null = null;
-  if (!existing) {
-    const name = (a.newCategory ?? a.category ?? "").trim().slice(0, 30);
-    if (name) newCategory = findCategory(name, categories) ? null : name;
-  }
-  const sp = typeof a.sp === "number" && a.sp >= 0 && a.sp <= 5 ? snapSp(a.sp) : null;
+/** Maps the answer to a suggestion; anything outside the lists is dropped. */
+export function fromAnswer(a: { category?: string; sp?: string }, categories: CategoryRef[], examples: Example[]): Suggestion {
+  const cat = a.category && a.category !== NONE ? findCategory(a.category, categories) : undefined;
+  const sp = Number(a.sp);
   return {
-    categoryId: existing?.id ?? (newCategory ? null : (findCategory(a.newCategory ?? "", categories)?.id ?? null)),
-    newCategory,
-    sp,
+    categoryId: cat?.id ?? null,
+    sp: a.sp != null && SP_STEPS.includes(sp) ? sp : null,
     source: "gemini",
+    basedOn: examples.slice(0, 3).map((e) => e.title),
   };
+}
+
+export async function geminiJson<T>(apiKey: string, model: string, body: unknown, timeoutMs = TIMEOUT_MS): Promise<T | null> {
+  try {
+    const res = await fetch(`${BASE}/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      console.warn(`[gemini] HTTP ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    return text ? (JSON.parse(text) as T) : null;
+  } catch (e) {
+    console.warn(`[gemini] failed: ${(e as Error).name}`);
+    return null;
+  }
 }
 
 export async function suggestGemini(
@@ -64,26 +83,8 @@ export async function suggestGemini(
   title: string,
   description: string,
   categories: CategoryRef[],
-  examples: Neighbour[],
+  examples: Example[],
 ): Promise<Suggestion | null> {
-  const names = new Map(categories.map((c) => [c.id, c.name]));
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify(geminiRequest(title, description, categories, examples, names)),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      console.warn(`[suggest] gemini HTTP ${res.status}`);
-      return null;
-    }
-    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) return null;
-    return fromGemini(JSON.parse(text) as GeminiAnswer, categories);
-  } catch (e) {
-    console.warn(`[suggest] gemini failed: ${(e as Error).name}`);
-    return null;
-  }
+  const a = await geminiJson<{ category?: string; sp?: string }>(apiKey, model, suggestRequest(title, description, categories, examples));
+  return a ? fromAnswer(a, categories, examples) : null;
 }

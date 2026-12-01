@@ -1,0 +1,159 @@
+// Task text vectors (Gemini embeddings) for "similar tasks" search. See openwiki/suggest.md.
+// Vectors are stored normalized in task_embeddings; search is a dot product over all rows (fast for a few thousand tasks).
+import { createHash } from "node:crypto";
+import type { DB } from "../db/db.ts";
+
+export const EMBED_DIMS = 256;
+const BATCH = 100;
+const TIMEOUT_MS = 8000;
+const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+
+export interface EmbedConfig {
+  geminiApiKey: string;
+  embedModel: string;
+}
+
+/** The text of a task that is embedded: title, then the start of the description. */
+export function taskText(title: string, description: string): string {
+  return `${title.trim()}\n${(description ?? "").trim()}`.trim().slice(0, 1000);
+}
+
+export function textHash(text: string): string {
+  return createHash("sha1").update(text).digest("hex");
+}
+
+/** Unit-length copy, so cosine similarity is a dot product. */
+export function normalize(v: ArrayLike<number>): Float32Array {
+  let n = 0;
+  for (let i = 0; i < v.length; i++) n += v[i] * v[i];
+  const out = new Float32Array(v.length);
+  const s = n > 0 ? 1 / Math.sqrt(n) : 0;
+  for (let i = 0; i < v.length; i++) out[i] = v[i] * s;
+  return out;
+}
+
+export function dot(a: Float32Array, b: Float32Array): number {
+  let s = 0;
+  for (let i = 0; i < a.length && i < b.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+export const toBlob = (v: Float32Array) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+export const fromBlob = (b: Uint8Array) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+
+/** Embeds texts with one batch request. Null on any error (the caller falls back). */
+export async function embedTexts(cfg: EmbedConfig, texts: string[]): Promise<Float32Array[] | null> {
+  if (!cfg.geminiApiKey || texts.length === 0) return texts.length ? null : [];
+  const model = `models/${cfg.embedModel}`;
+  try {
+    const res = await fetch(`${BASE}/${encodeURIComponent(cfg.embedModel)}:batchEmbedContents`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": cfg.geminiApiKey },
+      body: JSON.stringify({
+        requests: texts.map((text) => ({
+          model,
+          content: { parts: [{ text }] },
+          outputDimensionality: EMBED_DIMS,
+          taskType: "SEMANTIC_SIMILARITY",
+        })),
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn(`[embed] HTTP ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { embeddings?: { values?: number[] }[] };
+    const out = (data.embeddings ?? []).map((e) => normalize(e.values ?? []));
+    return out.length === texts.length && out.every((v) => v.length > 0) ? out : null;
+  } catch (e) {
+    console.warn(`[embed] failed: ${(e as Error).name}`);
+    return null;
+  }
+}
+
+let syncing = false;
+
+/**
+ * Embeds tasks whose vector is missing or stale (text or model changed). Runs in batches; one run at a time.
+ * Returns the number of tasks embedded.
+ */
+export async function syncEmbeddings(db: DB, cfg: EmbedConfig, max = 1000): Promise<number> {
+  if (!cfg.geminiApiKey || syncing) return 0;
+  syncing = true;
+  try {
+    const rows = db
+      .prepare(
+        `SELECT t.id, t.title, t.description, e.text_hash, e.model FROM tasks t
+         LEFT JOIN task_embeddings e ON e.task_id = t.id ORDER BY t.id DESC`,
+      )
+      .all() as { id: number; title: string; description: string | null; text_hash: string | null; model: string | null }[];
+    const todo = rows
+      .map((r) => ({ id: r.id, text: taskText(r.title, r.description ?? ""), r }))
+      .filter((x) => x.r.model !== cfg.embedModel || x.r.text_hash !== textHash(x.text))
+      .slice(0, max);
+    const put = db.prepare(
+      `INSERT INTO task_embeddings (task_id, model, text_hash, vector, updated_at) VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+       ON CONFLICT(task_id) DO UPDATE SET model = excluded.model, text_hash = excluded.text_hash, vector = excluded.vector, updated_at = excluded.updated_at`,
+    );
+    let done = 0;
+    for (let i = 0; i < todo.length; i += BATCH) {
+      const chunk = todo.slice(i, i + BATCH);
+      const vecs = await embedTexts(cfg, chunk.map((x) => x.text));
+      if (!vecs) break;
+      chunk.forEach((x, j) => {
+        // The task may be gone by now (cascade); ignore that row.
+        try {
+          put.run(x.id, cfg.embedModel, textHash(x.text), toBlob(vecs[j]));
+          done++;
+        } catch {}
+      });
+    }
+    if (done) console.log(`[embed] ${done} task vector(s) updated`);
+    return done;
+  } finally {
+    syncing = false;
+  }
+}
+
+export interface SimilarTask {
+  id: number;
+  title: string;
+  categoryId: number | null;
+  sp: number | null;
+  score: number;
+}
+
+/** The k most similar tasks that have a category or SP (not cancelled), best first. */
+export function nearestTasks(db: DB, query: Float32Array, model: string, k = 5): SimilarTask[] {
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.title, t.category_id, t.points, e.vector FROM task_embeddings e JOIN tasks t ON t.id = e.task_id
+       WHERE e.model = ? AND t.cancelled_at IS NULL AND (t.category_id IS NOT NULL OR t.points IS NOT NULL)`,
+    )
+    .all(model) as { id: number; title: string; category_id: number | null; points: number | null; vector: Uint8Array }[];
+  const seen = new Set<string>();
+  return rows
+    .map((r) => ({ id: r.id, title: r.title, categoryId: r.category_id, sp: r.points, score: dot(query, fromBlob(r.vector)) }))
+    .sort((a, b) => b.score - a.score || b.id - a.id)
+    .filter((t) => {
+      // One example per title (recurring copies would fill all five places).
+      const key = t.title.trim().toLocaleLowerCase("tr");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, k);
+}
+
+/** Embeds missing vectors now and then (every 2 minutes; first run shortly after start). */
+export function startEmbeddingSync(db: DB, cfg: EmbedConfig): () => void {
+  if (!cfg.geminiApiKey) return () => {};
+  const run = () => void syncEmbeddings(db, cfg).catch((e) => console.warn(`[embed] sync error: ${(e as Error).name}`));
+  const first = setTimeout(run, 5_000);
+  const timer = setInterval(run, 120_000);
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
+}

@@ -319,4 +319,14 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE habit_logs ADD COLUMN user_id INTEGER REFERENCES users(id);
   UPDATE habit_logs SET user_id = (SELECT b.user_id FROM bad_habits b WHERE b.id = habit_logs.habit_id);
   `,
+  // 12: task text vectors (Gemini embeddings) for the similar-task search of suggestions.
+  `
+  CREATE TABLE task_embeddings (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    text_hash TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `,
 ];

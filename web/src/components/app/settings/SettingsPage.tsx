@@ -1,13 +1,13 @@
 // Settings: account (photo, password, theme), people and invites, notifications (Web Push), categories, source link.
 import type { NotificationPrefs } from "@shared/types.ts";
-import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { PasswordForm, PeopleSection, SourceLink } from "./AccountSections";
 import { AvatarEditor } from "./AvatarEditor";
@@ -188,7 +188,80 @@ function Categories() {
           <Plus className="size-4" /> Ekle
         </Button>
       </form>
+      <CategoryIdeas />
     </Section>
+  );
+}
+
+interface CategoryIdea {
+  name: string;
+  reason: string;
+  tasks: { id: number; title: string; categoryId: number | null }[];
+}
+
+const IDEA_COLORS = ["#0ea5e9", "#f97316", "#a855f7", "#14b8a6", "#eab308", "#ec4899"];
+
+/** Gemini looks at the tasks and suggests categories that do not exist yet (openwiki/suggest.md). Nothing is added by itself. */
+function CategoryIdeas() {
+  const [ideas, setIdeas] = useState<CategoryIdea[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setIdeas(await api.quietPost<CategoryIdea[]>("/api/categories/suggest", {}));
+    } catch (e) {
+      setError(e instanceof ApiError && e.message.includes("GEMINI_API_KEY") ? "Bu özellik için sunucuda Gemini anahtarı gerekli." : "Öneri alınamadı. Biraz sonra tekrar deneyin.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const drop = (name: string) => setIdeas((list) => list?.filter((i) => i.name !== name) ?? null);
+  const add = async (idea: CategoryIdea, move: boolean) => {
+    const color = IDEA_COLORS[idea.name.length % IDEA_COLORS.length];
+    const list = await api.post<{ id: number; name: string }[]>("/api/categories", { name: idea.name, color });
+    const made = list.find((c) => c.name === idea.name);
+    if (made && move) for (const t of idea.tasks) await api.patch(`/api/tasks/${t.id}`, { categoryId: made.id });
+    toast.success(move ? `"${idea.name}" eklendi, ${idea.tasks.length} görev taşındı.` : `"${idea.name}" eklendi.`);
+    drop(idea.name);
+  };
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
+          <Sparkles className="size-4 text-amber-500" /> {busy ? "Görevlere bakılıyor…" : "Kategori öner"}
+        </Button>
+        <span className="text-xs text-muted-foreground">Görevlerinize bakar, eksik olabilecek kategorileri önerir.</span>
+      </div>
+      {error && <p className="text-xs text-muted-foreground">{error}</p>}
+      {ideas?.length === 0 && <p className="text-xs text-muted-foreground">Şu anki kategoriler yeterli görünüyor.</p>}
+      {ideas?.map((idea) => (
+        <div key={idea.name} className="space-y-1.5 rounded-lg border p-2.5">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">{idea.name}</p>
+              <p className="text-xs text-muted-foreground">{idea.reason}</p>
+            </div>
+            <Button type="button" variant="ghost" size="icon" className="size-7" onClick={() => drop(idea.name)} aria-label="Yok say">
+              <X className="size-4" />
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {idea.tasks.slice(0, 4).map((t) => `“${t.title}”`).join(", ")}
+            {idea.tasks.length > 4 && ` ve ${idea.tasks.length - 4} görev daha`}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button type="button" size="sm" variant="secondary" onClick={() => void add(idea, false)}>
+              <Plus className="size-4" /> Ekle
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => void add(idea, true)}>
+              Ekle ve {idea.tasks.length} görevi taşı
+            </Button>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
