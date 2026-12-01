@@ -79,6 +79,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path |
 |---|---|
+| POST | `/api/suggest` `{title, description}` → `{categoryId, newCategory, sp, source: 'local'|'gemini'|'none'}` ([suggest.md](suggest.md)) |
 | GET/POST | `/api/categories` |
 | PATCH | `/api/categories/:id` |
 | GET/POST | `/api/recurring` |

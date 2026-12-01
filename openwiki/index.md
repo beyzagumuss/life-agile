@@ -13,6 +13,7 @@ Life Agile is a self-hosted agile board for a couple or a small group. It plans 
 | [recurring.md](recurring.md) | Recurring task rules and occurrence generation |
 | [epics.md](epics.md) | Epics: big goals that group tasks |
 | [habits.md](habits.md) | Bad habits: logs on the calendar, dashboard stats |
+| [suggest.md](suggest.md) | Category and SP suggestion in the new-task form (local, optional Gemini) |
 | [calendar.md](calendar.md) | Task parts, events, done/missed marks, progress |
 | [realtime.md](realtime.md) | SSE events, presence, activity feed |
 | [metrics.md](metrics.md) | Dashboard metric definitions |

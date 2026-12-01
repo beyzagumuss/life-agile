@@ -26,6 +26,9 @@ export interface Config {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   vapidSubject: string;
+  /** Optional Gemini key for task suggestions (openwiki/suggest.md). Empty: local suggestions only. */
+  geminiApiKey: string;
+  geminiModel: string;
 }
 
 function parseAllowed(raw: string): AllowedUser[] {
@@ -79,5 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vapidPublicKey: env.VAPID_PUBLIC_KEY ?? "",
     vapidPrivateKey: env.VAPID_PRIVATE_KEY ?? "",
     vapidSubject: env.VAPID_SUBJECT || "mailto:admin@localhost",
+    geminiApiKey: env.GEMINI_API_KEY ?? "",
+    geminiModel: env.GEMINI_MODEL || "gemini-flash-lite-latest",
   };
 }

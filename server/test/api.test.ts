@@ -182,3 +182,13 @@ test("bad habits: create, log on the calendar, stats, archive", async () => {
   assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-18" })).status, 400);
   assert.equal((await call("DELETE", `/api/habit-logs/${log.id}`)).status, 200);
 });
+
+test("suggest: local suggestion without a Gemini key", async () => {
+  const { app, cookie } = setup();
+  const post = (path: string, body: unknown) =>
+    app.request(path, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  await post("/api/tasks", { title: "Market alışverişi", categoryId: 1, sp: 2, assigneeIds: [1] });
+  const s = await (await post("/api/suggest", { title: "Haftalık market" })).json();
+  assert.deepEqual(s, { categoryId: 1, newCategory: null, sp: 2, source: "local" });
+  assert.equal((await (await post("/api/suggest", { title: "" })).json()).source, "none");
+});

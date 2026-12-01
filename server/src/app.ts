@@ -14,6 +14,7 @@ import { accountRoutes } from "./routes/admin.ts";
 import { calendarRoutes } from "./routes/calendar.ts";
 import { epicRoutes } from "./routes/epics.ts";
 import { habitRoutes } from "./routes/habits.ts";
+import { suggestRoutes } from "./routes/suggest.ts";
 import { HttpError } from "./routes/common.ts";
 import { miscRoutes } from "./routes/misc.ts";
 import { planningRoutes } from "./routes/planning.ts";
@@ -82,6 +83,7 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
   api.route("/", calendarRoutes(db));
   api.route("/", epicRoutes(db));
   api.route("/", habitRoutes(db));
+  api.route("/", suggestRoutes(db, cfg));
   api.route("/", profileRoutes(db));
   api.route("/", accountRoutes(db, cfg));
   extra?.(api);
