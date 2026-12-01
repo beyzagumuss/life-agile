@@ -11,6 +11,11 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 - Recurring occurrences always have exactly one part.
 - Schema v2 migration created one part for every task that had a date (status `done` for done tasks).
 
+## Adding items
+
+- A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, or an event.
+- The "Ekle" button in the header opens the same chooser for the selected day (week view: today if shown, else Monday), without a time.
+
 ## Who
 
 - Every calendar item shows its people with one soft person-color strip on the right edge (two colors for shared items). The category is the small dot before the title (no category border).

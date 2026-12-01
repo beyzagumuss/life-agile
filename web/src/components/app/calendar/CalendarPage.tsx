@@ -656,9 +656,14 @@ export default function CalendarPage() {
             variant="outline"
             size="sm"
             className="h-8"
-            onClick={() => setPanel({ type: "event", draft: { date: dayView ? dates[day] : dates.includes(state.today) ? state.today : dates[0] } })}
+            onClick={() =>
+              setPanel({
+                type: "slot",
+                slot: { date: dayView ? dates[day] : dates.includes(state.today) ? state.today : dates[0], startTime: null, endTime: null },
+              })
+            }
           >
-            <Plus className="size-4" /> Etkinlik
+            <Plus className="size-4" /> Ekle
           </Button>
           {!mobile && (
             <Button
