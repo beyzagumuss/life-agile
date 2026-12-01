@@ -20,13 +20,15 @@ export interface CategoryRef {
 
 export interface Suggestion {
   categoryId: number | null;
+  /** A category that does not exist yet; the user may create it (Gemini only). */
+  newCategory: string | null;
   sp: number | null;
   source: "local" | "gemini" | "none";
   /** Titles of the most similar past tasks the suggestion is based on (max 3). */
   basedOn: string[];
 }
 
-export const EMPTY: Suggestion = { categoryId: null, sp: null, source: "none", basedOn: [] };
+export const EMPTY: Suggestion = { categoryId: null, newCategory: null, sp: null, source: "none", basedOn: [] };
 
 const FOLD: Record<string, string> = { ı: "i", İ: "i", ş: "s", ğ: "g", ü: "u", ö: "o", ç: "c", â: "a", î: "i", û: "u" };
 
@@ -154,5 +156,5 @@ export function suggestLocal(title: string, description: string, history: Histor
   const sp = median == null ? null : snapSp(median);
 
   if (categoryId == null && sp == null) return EMPTY;
-  return { categoryId, sp, source: "local", basedOn: near.slice(0, 3).map((n) => n.item.title) };
+  return { categoryId, newCategory: null, sp, source: "local", basedOn: near.slice(0, 3).map((n) => n.item.title) };
 }

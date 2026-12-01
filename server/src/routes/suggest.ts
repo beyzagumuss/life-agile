@@ -10,15 +10,15 @@ import { geminiJson, suggestGemini, type Example } from "../domain/suggestGemini
 import { body, HttpError, v } from "./common.ts";
 
 /** Recent tasks with a category or points; one row per title so recurring copies do not dominate. */
-function history(db: DB): HistoryItem[] {
+function history(db: DB, excludeId: number | null = null): HistoryItem[] {
   const rows = db
     .prepare(
       `SELECT title, description, category_id, points FROM tasks
-       WHERE cancelled_at IS NULL AND (category_id IS NOT NULL OR points IS NOT NULL)
+       WHERE cancelled_at IS NULL AND (category_id IS NOT NULL OR points IS NOT NULL) AND id != ?
        AND id IN (SELECT max(id) FROM tasks GROUP BY lower(title))
        ORDER BY id DESC LIMIT 600`,
     )
-    .all() as { title: string; description: string; category_id: number | null; points: number | null }[];
+    .all(excludeId ?? 0) as { title: string; description: string; category_id: number | null; points: number | null }[];
   return rows.map((r) => ({ title: r.title, description: r.description ?? "", categoryId: r.category_id, sp: r.points }));
 }
 
@@ -35,9 +35,11 @@ export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     const b = await body(c);
     const title = v.str(b.title ?? "", "title", 200);
     const description = v.str(b.description ?? "", "description", 2000);
+    // An existing task (task view) must not be its own example.
+    const taskId = v.int(b.taskId ?? null, "taskId", 1, 1e9);
     if (words(`${title} ${description}`).length === 0) return c.json(EMPTY);
     const categories = listCategories(db);
-    const local = suggestLocal(title, description, history(db), categories);
+    const local = suggestLocal(title, description, history(db, taskId), categories);
     if (!cfg.geminiApiKey) return c.json(local);
 
     // Catch up on new or edited tasks in the background (no wait).
@@ -45,9 +47,9 @@ export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     // 1. The 5 most similar past tasks (vector search). 2. Gemini picks from the existing lists.
     const [query] = (await embedTexts(cfg, [taskText(title, description)])) ?? [];
     const examples: Example[] = query
-      ? nearestTasks(db, query, cfg.embedModel, 5)
+      ? nearestTasks(db, query, cfg.embedModel, 5, taskId)
       : local.basedOn.length
-        ? history(db).filter((h) => local.basedOn.includes(h.title))
+        ? history(db, taskId).filter((h) => local.basedOn.includes(h.title))
         : [];
     const remote = await suggestGemini(cfg.geminiApiKey, cfg.geminiModel, title, description, categories, examples);
     return c.json(remote ?? local);

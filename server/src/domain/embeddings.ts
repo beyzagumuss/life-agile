@@ -125,13 +125,13 @@ export interface SimilarTask {
 }
 
 /** The k most similar tasks that have a category or SP (not cancelled), best first. */
-export function nearestTasks(db: DB, query: Float32Array, model: string, k = 5): SimilarTask[] {
+export function nearestTasks(db: DB, query: Float32Array, model: string, k = 5, excludeId?: number | null): SimilarTask[] {
   const rows = db
     .prepare(
       `SELECT t.id, t.title, t.category_id, t.points, e.vector FROM task_embeddings e JOIN tasks t ON t.id = e.task_id
-       WHERE e.model = ? AND t.cancelled_at IS NULL AND (t.category_id IS NOT NULL OR t.points IS NOT NULL)`,
+       WHERE e.model = ? AND t.cancelled_at IS NULL AND (t.category_id IS NOT NULL OR t.points IS NOT NULL) AND t.id != ?`,
     )
-    .all(model) as { id: number; title: string; category_id: number | null; points: number | null; vector: Uint8Array }[];
+    .all(model, excludeId ?? 0) as { id: number; title: string; category_id: number | null; points: number | null; vector: Uint8Array }[];
   const seen = new Set<string>();
   return rows
     .map((r) => ({ id: r.id, title: r.title, categoryId: r.category_id, sp: r.points, score: dot(query, fromBlob(r.vector)) }))

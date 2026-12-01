@@ -2,9 +2,7 @@
 import type { Task } from "@shared/types.ts";
 import { CalendarDays, Layers3 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
-import { fmtSp } from "./common";
+import { createCategory, spLabel, SuggestLine, useSuggestion } from "./Suggest";
 import { Button } from "@/components/ui/button";
 import { EventForm, type EventDraft } from "./calendar/EventDialog";
 import { HabitLogForm, type HabitLogDraft } from "./calendar/HabitLogForm";
@@ -86,7 +84,7 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
   const [title, setTitle] = useState(draft.title ?? "");
   const [busy, setBusy] = useState(false);
   const set = (p: TaskDraft) => setTask((t) => ({ ...t, ...p }));
-  const sug = useSuggestion(title, task, set, draft);
+  const sug = useAutoFill(title, task, set, draft);
   const f = taskFields(
     {
       assigneeIds: task.assigneeIds ?? [],
@@ -160,7 +158,31 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
             }
           />
         </div>
-        <SuggestionLine sug={sug} categoryName={state.categories.find((c) => c.id === task.categoryId)?.name} sp={task.sp ?? null} />
+        <SuggestLine
+          applied={[
+            ...(sug.filled.categoryId ? [state.categories.find((c) => c.id === task.categoryId)?.name ?? ""] : []),
+            ...(sug.filled.sp && task.sp != null ? [spLabel(task.sp)] : []),
+          ].filter(Boolean)}
+          chips={
+            sug.newCategory
+              ? [
+                  {
+                    key: "new",
+                    label: sug.newCategory,
+                    isNew: true,
+                    onClick: async () => {
+                      const id = await createCategory(sug.newCategory!);
+                      if (id) {
+                        sug.touch({ categoryId: id });
+                        set({ categoryId: id });
+                      }
+                    },
+                  },
+                ]
+              : []
+          }
+          basedOn={sug.basedOn}
+        />
         <Textarea
           placeholder="Açıklama ekle…"
           rows={2}
@@ -236,59 +258,36 @@ function ScheduleBadge({ task, onChange }: { task: TaskDraft; onChange: (patch: 
   );
 }
 
-interface SuggestResult {
-  categoryId: number | null;
-  sp: number | null;
-  source: "local" | "gemini" | "none";
-  /** Titles of the most similar past tasks. */
-  basedOn: string[];
-}
-
 /**
- * Category and SP suggestion while the user types (openwiki/suggest.md). It fills a field only when it is empty
- * and the user has not picked a value in this form; a later suggestion may replace an earlier one.
+ * New-task form: the suggestion fills a field only when it is empty and the user has not picked a value in this form;
+ * a later suggestion may replace an earlier one (openwiki/suggest.md).
  */
-function useSuggestion(title: string, task: TaskDraft, set: (p: TaskDraft) => void, draft: TaskDraft) {
+function useAutoFill(title: string, task: TaskDraft, set: (p: TaskDraft) => void, draft: TaskDraft) {
   const touched = useRef(new Set<string>([...(draft.categoryId != null ? ["categoryId"] : []), ...(draft.sp != null ? ["sp"] : [])]));
   const [filled, setFilled] = useState<{ categoryId: boolean; sp: boolean }>({ categoryId: false, sp: false });
-  const [basedOn, setBasedOn] = useState<string[]>([]);
-  const seq = useRef(0);
+  const s = useSuggestion(title, task.description ?? "", null);
   const taskRef = useRef(task);
   taskRef.current = task;
   const filledRef = useRef(filled);
   filledRef.current = filled;
-  const description = task.description ?? "";
 
   useEffect(() => {
-    const text = `${title} ${description}`.trim();
-    if (text.length < 3) return;
-    const id = ++seq.current;
-    const timer = setTimeout(async () => {
-      let s: SuggestResult;
-      try {
-        s = await api.post<SuggestResult>("/api/suggest", { title, description });
-      } catch {
-        return;
-      }
-      if (id !== seq.current) return; // an older answer
-      const t = taskRef.current;
-      const was = filledRef.current;
-      const patch: TaskDraft = {};
-      const next = { ...was };
-      if (!touched.current.has("categoryId") && (t.categoryId == null || was.categoryId)) {
-        patch.categoryId = s.categoryId;
-        next.categoryId = s.categoryId != null;
-      }
-      if (!touched.current.has("sp") && (t.sp == null || was.sp)) {
-        patch.sp = s.sp;
-        next.sp = s.sp != null;
-      }
-      setBasedOn(s.basedOn ?? []);
-      setFilled(next);
-      if (Object.keys(patch).length) set(patch);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [title, description]);
+    if (!s) return;
+    const t = taskRef.current;
+    const was = filledRef.current;
+    const patch: TaskDraft = {};
+    const next = { ...was };
+    if (!touched.current.has("categoryId") && (t.categoryId == null || was.categoryId)) {
+      patch.categoryId = s.categoryId;
+      next.categoryId = s.categoryId != null;
+    }
+    if (!touched.current.has("sp") && (t.sp == null || was.sp)) {
+      patch.sp = s.sp;
+      next.sp = s.sp != null;
+    }
+    setFilled(next);
+    if (Object.keys(patch).length) set(patch);
+  }, [s]);
 
   /** The user picked a value: never overwrite it, and drop its ✨ mark. */
   const touch = (p: TaskDraft) => {
@@ -299,18 +298,7 @@ function useSuggestion(title: string, task: TaskDraft, set: (p: TaskDraft) => vo
       }
     }
   };
-  return { filled, basedOn, touch };
-}
-
-/** "✨ Öneri: Ev · 1 SP" with the similar past tasks it is based on. */
-function SuggestionLine({ sug, categoryName, sp }: { sug: ReturnType<typeof useSuggestion>; categoryName: string | undefined; sp: number | null }) {
-  const parts = [sug.filled.categoryId && categoryName, sug.filled.sp && sp != null && `${fmtSp(sp)} SP`].filter(Boolean);
-  if (parts.length === 0) return null;
-  return (
-    <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" title="Öneri — değiştirebilirsiniz">
-      <Sparkles className="size-3.5 text-amber-500" />
-      <span>Öneri: {parts.join(" · ")}</span>
-      {sug.basedOn.length > 0 && <span className="truncate">· benzer: {sug.basedOn.slice(0, 2).map((t) => `“${t}”`).join(", ")}</span>}
-    </p>
-  );
+  // A new category is offered only while the category is free for the suggestion.
+  const newCategory = s?.newCategory && !touched.current.has("categoryId") && !filled.categoryId ? s.newCategory : null;
+  return { filled, basedOn: s?.basedOn ?? [], newCategory, touch };
 }

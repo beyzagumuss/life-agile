@@ -189,7 +189,10 @@ test("suggest: local suggestion without a Gemini key", async () => {
     app.request(path, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
   await post("/api/tasks", { title: "Market alışverişi", categoryId: 1, sp: 2, assigneeIds: [1] });
   const s = await (await post("/api/suggest", { title: "Haftalık market" })).json();
-  assert.deepEqual(s, { categoryId: 1, sp: 2, source: "local", basedOn: ["Market alışverişi"] });
+  assert.deepEqual(s, { categoryId: 1, newCategory: null, sp: 2, source: "local", basedOn: ["Market alışverişi"] });
+  // An existing task is not its own example.
+  const own = await (await post("/api/suggest", { title: "Market alışverişi", taskId: 1 })).json();
+  assert.equal(own.basedOn.length, 0);
   assert.equal((await post("/api/categories/suggest", {})).status, 409); // needs a Gemini key
   assert.equal((await (await post("/api/suggest", { title: "" })).json()).source, "none");
 });

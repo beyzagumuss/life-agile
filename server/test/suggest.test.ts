@@ -58,8 +58,11 @@ test("suggest: Gemini request uses enums of existing categories and SP; answer m
   assert.deepEqual(props.category.enum, ["Ev", "İş", "Sağlık", "Finans", "YOK"]);
   assert.deepEqual(props.sp.enum, ["0", "0.5", "1", "2", "3", "4", "5"]);
   assert.match(req.contents[0].parts[0].text, /"Market alışverişi" → Ev, 1 SP/);
-  assert.deepEqual(fromAnswer({ category: "sağlık", sp: "0.5" }, cats, ex), { categoryId: 3, sp: 0.5, source: "gemini", basedOn: ["Market alışverişi"] });
-  assert.deepEqual(fromAnswer({ category: "YOK", sp: "7" }, cats, []), { categoryId: null, sp: null, source: "gemini", basedOn: [] });
+  assert.deepEqual(fromAnswer({ category: "sağlık", sp: "0.5" }, cats, ex), { categoryId: 3, newCategory: null, sp: 0.5, source: "gemini", basedOn: ["Market alışverişi"] });
+  assert.deepEqual(fromAnswer({ category: "YOK", sp: "7" }, cats, []), { categoryId: null, newCategory: null, sp: null, source: "gemini", basedOn: [] });
+  const both = fromAnswer({ category: "Ev", newCategory: "evcil hayvan", sp: "1" }, cats, []);
+  assert.deepEqual([both.categoryId, both.newCategory], [1, "Evcil hayvan"]); // a pick and a more specific new option
+  assert.equal(fromAnswer({ category: "YOK", newCategory: "SAĞLIK", sp: "1" }, cats, []).categoryId, 3); // "new" name that exists
 });
 
 test("embeddings: normalize, dot product and blob round trip", async () => {

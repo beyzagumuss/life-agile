@@ -1,5 +1,5 @@
 // Gemini step of the suggestion: the 5 most similar past tasks as examples, answer limited to existing
-// categories and the allowed SP values (enum schema). See openwiki/suggest.md.
+// categories and the allowed SP values (enum schema), plus an optional more specific new category name. See openwiki/suggest.md.
 import { findCategory, SP_STEPS, type CategoryRef, type Suggestion } from "./suggest.ts";
 
 const TIMEOUT_MS = 5000;
@@ -19,7 +19,8 @@ export function suggestRequest(title: string, description: string, categories: C
   const system = [
     "You pick the category and story points (SP) of a personal or household task of a couple.",
     "Copy the choices of the similar past tasks when they fit: they show this couple's own categories and SP scale.",
-    `Pick the category only from the list; use ${NONE} when no category fits.`,
+    `category: the best category from the list (${NONE} only when nothing fits at all).`,
+    "newCategory: when the chosen category is only a broad or loose fit, a short Turkish name (1-2 words) for a more specific NEW category that would group this kind of task (e.g. Seyahat, Bahçe, Evcil hayvan). Not a name from the list. null when the chosen category fits well.",
     "SP: about 1 SP = 1 hour of work, 0 or 0.5 = a few minutes, 5 = a full day.",
   ].join("\n");
   const lines = examples.map(
@@ -36,6 +37,7 @@ export function suggestRequest(title: string, description: string, categories: C
         type: "OBJECT",
         properties: {
           category: { type: "STRING", enum: [...live.map((c) => c.name), NONE] },
+          newCategory: { type: "STRING", nullable: true },
           sp: { type: "STRING", enum: SP_STEPS.map(String) },
         },
         required: ["category", "sp"],
@@ -45,11 +47,20 @@ export function suggestRequest(title: string, description: string, categories: C
 }
 
 /** Maps the answer to a suggestion; anything outside the lists is dropped. */
-export function fromAnswer(a: { category?: string; sp?: string }, categories: CategoryRef[], examples: Example[]): Suggestion {
-  const cat = a.category && a.category !== NONE ? findCategory(a.category, categories) : undefined;
+export function fromAnswer(a: { category?: string; newCategory?: string | null; sp?: string }, categories: CategoryRef[], examples: Example[]): Suggestion {
+  let cat = a.category && a.category !== NONE ? findCategory(a.category, categories) : undefined;
+  let newCategory: string | null = null;
+  const name = a.newCategory?.trim().slice(0, 40);
+  if (name) {
+    // A "new" name that already exists (any case or Turkish letters) is that category; use it when nothing was picked.
+    const existing = findCategory(name, categories);
+    if (!existing) newCategory = name.charAt(0).toLocaleUpperCase("tr") + name.slice(1);
+    else if (!cat) cat = existing;
+  }
   const sp = Number(a.sp);
   return {
     categoryId: cat?.id ?? null,
+    newCategory,
     sp: a.sp != null && SP_STEPS.includes(sp) ? sp : null,
     source: "gemini",
     basedOn: examples.slice(0, 3).map((e) => e.title),
@@ -85,6 +96,6 @@ export async function suggestGemini(
   categories: CategoryRef[],
   examples: Example[],
 ): Promise<Suggestion | null> {
-  const a = await geminiJson<{ category?: string; sp?: string }>(apiKey, model, suggestRequest(title, description, categories, examples));
+  const a = await geminiJson<{ category?: string; newCategory?: string | null; sp?: string }>(apiKey, model, suggestRequest(title, description, categories, examples));
   return a ? fromAnswer(a, categories, examples) : null;
 }

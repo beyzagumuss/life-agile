@@ -33,6 +33,7 @@ import { CategoryDot, EpicMark, fmtSp, SpPicker, UserAvatar } from "./common";
 import { useConfirm } from "./ConfirmDialog";
 import { RuleForm, type RuleDraft } from "./recurring/RecurringPage";
 import { TaskHistory } from "./TaskHistory";
+import { createCategory, spLabel, SuggestLine, useSuggestion, type Chip } from "./Suggest";
 import { PartsSection, ProgressControl } from "./TaskParts";
 
 export type Patch = Partial<Task> & { assigneeIds?: number[]; unplanned?: boolean; cancelled?: boolean };
@@ -610,6 +611,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
           {f.due("pill")}
           {f.calendar("pill")}
         </div>
+        <ViewSuggestion task={t} onApply={update} />
 
         {/* Progress: full-width bar; a click opens the editor. */}
         <ProgressRow task={t} onComplete={() => update({ status: "done" })} />
@@ -725,4 +727,34 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
       </Dialog>
     </div>
   );
+}
+
+/**
+ * Task view: a task without a category or SP gets a suggestion as chips; a click applies it (openwiki/suggest.md).
+ * Nothing changes by itself on a saved task.
+ */
+function ViewSuggestion({ task, onApply }: { task: Task; onApply: (patch: Patch) => void }) {
+  const { state } = useStore();
+  const open = (task.categoryId == null || task.sp == null) && !task.cancelledAt;
+  const s = useSuggestion(task.title, task.description, task.id, open);
+  if (!open || !s) return null;
+  const chips: Chip[] = [];
+  if (task.categoryId == null && s.categoryId != null) {
+    const c = state.categories.find((x) => x.id === s.categoryId);
+    if (c) chips.push({ key: "cat", label: c.name, onClick: () => onApply({ categoryId: c.id }) });
+  }
+  if (task.categoryId == null && s.newCategory) {
+    const name = s.newCategory;
+    chips.push({
+      key: "new",
+      label: name,
+      isNew: true,
+      onClick: async () => {
+        const id = await createCategory(name);
+        if (id) onApply({ categoryId: id });
+      },
+    });
+  }
+  if (task.sp == null && s.sp != null) chips.push({ key: "sp", label: spLabel(s.sp), onClick: () => onApply({ sp: s.sp }) });
+  return <SuggestLine chips={chips} basedOn={chips.length ? s.basedOn : []} />;
 }
