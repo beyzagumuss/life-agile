@@ -77,7 +77,12 @@ export default function TodayPage() {
     for (const e of events) {
       const view = state.view;
       const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));
-      if (mine && onDay(e, today)) out.push({ key: `e${e.id}`, kind: "event", start: e.startTime, end: e.endTime, status: e.status, event: e });
+      if (!mine || !onDay(e, today)) continue;
+      // A timed multi-day event shows today's part of it (e.g. Saturday 00:00–23:30).
+      const multi = !!e.endDate && !!e.startTime;
+      const start = multi && today !== e.date ? "00:00" : e.startTime;
+      const end = multi && today !== e.endDate ? "23:59" : e.endTime;
+      out.push({ key: `e${e.id}`, kind: "event", start, end, status: e.status, event: e });
     }
     return out.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.key.localeCompare(b.key));
   }, [tasks, events, today, state.view]);

@@ -149,3 +149,13 @@ test("tasks added to the running sprint are unplanned; planning tasks are not", 
   assert.equal(stats.unplannedDoneSp, 0.5);
   assert.equal(stats.totalPlannedSp, 2.5);
 });
+
+test("event minutes in a range: overnight, Friday evening to Saturday night, all day, clipped", async () => {
+  const { eventMinutesIn } = await import("../src/domain/events.ts");
+  const ev = (date: string, endDate: string | null, startTime: string | null, endTime: string | null) => ({ date, endDate, startTime, endTime });
+  assert.equal(eventMinutesIn(ev("2026-12-04", "2026-12-05", "19:00", "23:30"), "2026-11-30", "2026-12-06"), 5 * 60 + 23.5 * 60);
+  assert.equal(eventMinutesIn(ev("2026-12-04", "2026-12-05", "19:00", "23:30"), "2026-12-05", "2026-12-05"), 23.5 * 60); // only Saturday
+  assert.equal(eventMinutesIn(ev("2026-12-04", "2026-12-05", "21:00", "01:00"), "2026-11-30", "2026-12-06"), 4 * 60);
+  assert.equal(eventMinutesIn(ev("2026-12-04", "2026-12-06", null, null), "2026-12-05", "2026-12-10"), 2 * 8 * 60);
+  assert.equal(eventMinutesIn(ev("2026-12-04", null, "10:00", "12:30"), "2026-12-01", "2026-12-07"), 150);
+});

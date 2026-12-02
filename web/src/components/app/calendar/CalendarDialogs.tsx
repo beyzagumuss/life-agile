@@ -49,6 +49,8 @@ export function MarkButtons({
 
 export interface Slot {
   date: string;
+  /** Set when the drag crossed into later days (Fri 19:00 → Sat 23:30). */
+  endDate?: string | null;
   startTime: string | null;
   endTime: string | null;
 }
@@ -87,7 +89,9 @@ export function SlotPanel({
     <div>
       <DialogHeader className="border-b p-4">
         <DialogTitle>{longDate(slot.date)}</DialogTitle>
-        <DialogDescription>{timeLabel(slot)}</DialogDescription>
+        <DialogDescription>
+          {slot.endDate ? `${slot.startTime ?? ""} → ${longDate(slot.endDate)} ${slot.endTime ?? ""}`.trim() : timeLabel(slot)}
+        </DialogDescription>
       </DialogHeader>
       {!picking ? (
         <div className="grid gap-2 p-4">

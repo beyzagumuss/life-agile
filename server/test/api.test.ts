@@ -113,7 +113,14 @@ test("multi-day events and task parts: end date, no times, overlap listing, limi
   const ev = await call("POST", "/api/calendar-events", { title: "Tatil", kind: "out", date: "2026-11-27", endDate: "2026-11-30", startTime: "10:00", attendeeIds: [1, 2] });
   assert.equal(ev.status, 201);
   const listed = (await call("GET", "/api/calendar-events?from=2026-11-30&to=2026-12-06")).data;
-  assert.deepEqual(listed.map((e: any) => [e.title, e.date, e.endDate, e.startTime]), [["Tatil", "2026-11-27", "2026-11-30", null]]);
+  assert.deepEqual(listed.map((e: any) => [e.title, e.date, e.endDate, e.startTime]), [["Tatil", "2026-11-27", "2026-11-30", "10:00"]]);
+  // Friday evening to Saturday night keeps both times; an end before the start on one day ends the next day.
+  const weekend = (await call("POST", "/api/calendar-events", { title: "Kamp", date: "2026-12-04", endDate: "2026-12-05", startTime: "19:00", endTime: "23:30", attendeeIds: [1] })).data[0];
+  assert.deepEqual([weekend.date, weekend.endDate, weekend.startTime, weekend.endTime], ["2026-12-04", "2026-12-05", "19:00", "23:30"]);
+  const night = (await call("POST", "/api/calendar-events", { title: "Konser", date: "2026-12-04", startTime: "21:00", endTime: "01:00", attendeeIds: [1] })).data[0];
+  assert.deepEqual([night.endDate, night.endTime], ["2026-12-05", "01:00"]);
+  const allDay = (await call("POST", "/api/calendar-events", { title: "Bayram", date: "2026-12-07", endDate: "2026-12-08", attendeeIds: [1] })).data[0];
+  assert.deepEqual([allDay.endDate, allDay.startTime], ["2026-12-08", null]);
   assert.equal((await call("POST", "/api/calendar-events", { title: "Çok uzun", date: "2026-01-01", endDate: "2026-03-01", attendeeIds: [1] })).status, 400);
 
   const t = (await call("POST", "/api/tasks", { title: "Proje", assigneeIds: [1], date: "2026-11-23", endDate: "2026-11-26" })).data;

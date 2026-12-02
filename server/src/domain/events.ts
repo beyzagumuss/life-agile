@@ -77,22 +77,29 @@ export interface EventInput {
   note: string;
   kind: EventKind;
   date: string;
-  /** Inclusive last day of a multi-day event (no times). */
+  /** Inclusive last day of a multi-day event. With times: starts at date+startTime, ends at endDate+endTime. */
   endDate?: string | null;
   startTime: string | null;
   endTime: string | null;
   attendeeIds: number[];
 }
 
-/** A multi-day item has no times; a one-day item has no end date. */
-export function cleanSpan(date: string, endDate: string | null | undefined, start: string | null, end: string | null) {
-  const multi = !!endDate && endDate > date;
-  return multi ? { endDate: endDate!, start: null, end: null } : { endDate: null, start, end };
+/**
+ * Event span rules (openwiki/calendar.md):
+ * - one day: end time after the start time, else it ends the next day (overnight, e.g. 19:00 → 02:00);
+ * - several days: all day (no times), or from date+start to endDate+end (e.g. Fri 19:00 → Sat 23:30);
+ *   an end time needs a start time.
+ */
+export function cleanEventSpan(date: string, endDate: string | null | undefined, start: string | null, end: string | null) {
+  if (!start) return { endDate: endDate && endDate > date ? endDate : null, start: null, end: null };
+  if (endDate && endDate > date) return { endDate, start, end };
+  if (end && end <= start) return { endDate: addDays(date, 1), start, end }; // overnight
+  return { endDate: null, start, end };
 }
 
 export function createEvent(db: DB, input: EventInput, userId: number, ruleId: number | null = null): CalendarEvent {
-  const t = cleanTimes(input.startTime, input.endTime);
-  const { endDate, start, end } = cleanSpan(input.date, ruleId ? null : input.endDate, t.start, t.end);
+  const span = ruleId ? cleanTimes(input.startTime, input.endTime) : null;
+  const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(input.date, input.endDate, input.startTime, input.endTime);
   const now = nowIso();
   return tx(db, () => {
     const res = db
@@ -115,8 +122,8 @@ export function updateEvent(
   const prev = getEvent(db, id);
   if (!prev) return null;
   const next = { ...prev, ...patch };
-  const t = cleanTimes(next.startTime, next.endTime);
-  const { endDate, start, end } = cleanSpan(next.date, prev.ruleId ? null : next.endDate, t.start, t.end);
+  const span = prev.ruleId ? cleanTimes(next.startTime, next.endTime) : null;
+  const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(next.date, next.endDate, next.startTime, next.endTime);
   tx(db, () => {
     db.prepare(
       `UPDATE calendar_events SET title = ?, note = ?, kind = ?, date = ?, end_date = ?, start_time = ?, end_time = ?, status = ?, updated_at = ?
@@ -219,19 +226,39 @@ export function syncFutureEvents(db: DB, ruleId: number, fromDate: string): { ch
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const ALL_DAY_EVENT_HOURS = 8;
 
-/** Hours of events the user attends in [from, to]. All-day events count 8 h. Missed events do not count. */
+/** Event minutes inside [from, to] (whole days). All-day days count 8 h; a start without an end counts 1 h. */
+export function eventMinutesIn(
+  e: { date: string; endDate: string | null; startTime: string | null; endTime: string | null },
+  from: string,
+  to: string,
+): number {
+  const last = e.endDate ?? e.date;
+  if (!e.startTime) {
+    const a = e.date > from ? e.date : from;
+    const b = last < to ? last : to;
+    return a > b ? 0 : (daysBetween(a, b) + 1) * ALL_DAY_EVENT_HOURS * 60;
+  }
+  // Minutes on a timeline that starts at `from` 00:00.
+  const at = (day: string, time: string) => daysBetween(from, day) * 1440 + toMin(time);
+  const start = at(e.date, e.startTime);
+  const end = e.endTime ? at(last, e.endTime) : e.endDate ? at(last, "24:00") : start + 60;
+  const lo = Math.max(start, 0);
+  const hi = Math.min(end, (daysBetween(from, to) + 1) * 1440);
+  return Math.max(0, hi - lo);
+}
+
+/** Hours of events the user attends in [from, to]. Missed events do not count. */
 export function busyHours(db: DB, userId: number, from: string, to: string): number {
   const rows = db
     .prepare(
-      `SELECT e.start_time, e.end_time FROM calendar_events e
+      `SELECT e.date, e.end_date, e.start_time, e.end_time FROM calendar_events e
        JOIN calendar_event_attendees a ON a.event_id = e.id AND a.user_id = ?
-       WHERE e.date BETWEEN ? AND ? AND e.status != 'missed'`,
+       WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed'`,
     )
-    .all(userId, from, to) as { start_time: string | null; end_time: string | null }[];
-  const minutes = rows.reduce((s, r) => {
-    if (!r.start_time) return s + ALL_DAY_EVENT_HOURS * 60;
-    if (!r.end_time) return s + 60;
-    return s + Math.max(0, toMin(r.end_time) - toMin(r.start_time));
-  }, 0);
+    .all(userId, to, from) as { date: string; end_date: string | null; start_time: string | null; end_time: string | null }[];
+  const minutes = rows.reduce(
+    (s, r) => s + eventMinutesIn({ date: r.date, endDate: r.end_date, startTime: r.start_time, endTime: r.end_time }, from, to),
+    0,
+  );
   return Math.round((minutes / 60) * 10) / 10;
 }

@@ -31,7 +31,8 @@ const DAY_END = 24 * 60 - 1;
 
 type Item =
   | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task }
-  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent }
+  // `segment`: one day of a timed multi-day event (e.g. Fri 19:00 → Sat 23:30 is drawn as two day pieces).
+  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
   // A bad habit log: a fact, never marked (status stays "planned" and it is left out of the unmarked list).
   | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: "planned"; log: HabitLog; habit: BadHabit };
 
@@ -40,7 +41,8 @@ type LongItem = Exclude<Item, { kind: "habit" }>;
 const isLong = (i: Item): i is LongItem => i.kind !== "habit";
 
 type Drag =
-  | { kind: "create"; day: number; from: number; to: number }
+  /** day..toDay: a drag that crosses into later days creates a multi-day slot (from on `day`, to on `toDay`). */
+  | { kind: "create"; day: number; from: number; toDay: number; to: number }
   | { kind: "move"; item: Item; day: number; start: number; dur: number; grab: number; moved: boolean }
   | { kind: "resize"; item: Item; day: number; start: number; end: number };
 
@@ -74,6 +76,13 @@ function eventMatchesView(e: CalendarEvent, view: ViewFilter): boolean {
   if (view === "all") return true;
   if (view === "shared") return e.attendeeIds.length > 1;
   return e.attendeeIds.includes(view);
+}
+
+/** Time text of an item; a day piece of a multi-day event shows the whole span ("Cum 19:00 → Cts 23:30"). */
+function itemTime(i: Item): string {
+  if (i.kind === "event" && i.segment && i.event.endDate)
+    return `${fmt(i.event.date, "EEE")} ${i.event.startTime} → ${fmt(i.event.endDate, "EEE")}${i.event.endTime ? ` ${i.event.endTime}` : ""}`;
+  return i.startTime ? `${i.startTime}${i.endTime ? `–${i.endTime}` : ""}` : "";
 }
 
 /** Side-by-side columns for overlapping timed items of one day. */
@@ -229,10 +238,7 @@ function ItemBox({
         {parts && <span className="shrink-0 font-normal text-muted-foreground">{parts}</span>}
       </p>
       {!compact && height >= 30 && (
-        <p className="truncate text-muted-foreground">
-          {item.startTime}
-          {item.endTime && `–${item.endTime}`}
-        </p>
+        <p className="truncate text-muted-foreground">{itemTime(item)}</p>
       )}
       <PersonMarks people={people} />
       {mark && !ghost && (
@@ -309,7 +315,7 @@ function LongBand({
         <button
           type="button"
           onClick={onClick}
-          title={`${title} · ${item.startTime}–${item.endTime}`}
+          title={`${title} · ${itemTime(item)}`}
           className={cn(
             "pointer-events-auto relative block w-full py-0.5 pr-1.5 pl-2 text-left text-[11px] leading-tight",
             ids.length > 1 ? "@[64px]:pr-9" : "@[64px]:pr-5",
@@ -328,9 +334,7 @@ function LongBand({
             {Icon && <Icon className="size-3 shrink-0" style={{ color: meta!.color }} />}
             <span className="truncate">{title}</span>
           </p>
-          <p className="truncate text-muted-foreground">
-            {item.startTime}–{item.endTime}
-          </p>
+          <p className="truncate text-muted-foreground">{itemTime(item)}</p>
           <span className="absolute top-0.5 right-1 hidden -space-x-1 @[64px]:flex">
             {ids.map((id) => (
               <UserAvatar key={id} user={state.users.find((u) => u.id === id)} className="size-3.5 text-[7px] ring-1 ring-background" />
@@ -487,6 +491,17 @@ export default function CalendarPage() {
     }
     for (const e of events) {
       if (!eventMatchesView(e, state.view)) continue;
+      if (e.endDate && e.startTime) {
+        // Timed multi-day event: one piece per shown day on the hour grid.
+        for (const day of dates) {
+          if (day < e.date || day > e.endDate) continue;
+          const start = day === e.date ? e.startTime : "00:00";
+          const end = day === e.endDate ? (e.endTime ?? "23:59") : "23:59";
+          if (end <= start) continue; // e.g. ends at 00:00
+          out.push({ key: `e${e.id}@${day}`, kind: "event", date: day, endDate: null, startTime: start, endTime: end, status: e.status, event: e, segment: true });
+        }
+        continue;
+      }
       out.push({ key: `e${e.id}`, kind: "event", date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime, status: e.status, event: e });
     }
     const habits = new Map(state.habits.map((h) => [h.id, h]));
@@ -498,7 +513,17 @@ export default function CalendarPage() {
     return out;
   }, [tasksById, events, habitLogs, state.habits, state.view, week]);
 
-  const unmarked = useMemo(() => items.filter((i) => i.kind !== "habit" && isUnmarked(i, state.today, nowMin)), [items, state.today, nowMin]);
+  // A multi-day event counts once (its first shown piece), judged by the whole event.
+  const unmarked = useMemo(
+    () =>
+      items.filter((i) => {
+        if (i.kind === "habit") return false;
+        if (i.kind === "event" && i.segment)
+          return items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i && isUnmarked(i.event, state.today, nowMin);
+        return isUnmarked(i, state.today, nowMin);
+      }),
+    [items, state.today, nowMin],
+  );
   const unmarkedKeys = useMemo(() => new Set(unmarked.map((i) => i.key)), [unmarked]);
 
   const sprintFor = (date: string): number | null => {
@@ -557,7 +582,7 @@ export default function CalendarPage() {
     if (e.button !== 0 || e.target !== e.currentTarget || e.pointerType !== "mouse") return;
     const { day: d, min } = locate(e);
     gridRef.current!.setPointerCapture(e.pointerId);
-    setDrag({ kind: "create", day: d, from: min, to: min + 60 });
+    setDrag({ kind: "create", day: d, from: min, toDay: d, to: min + 60 });
   };
 
   const onGridClick = (e: React.MouseEvent) => {
@@ -570,6 +595,8 @@ export default function CalendarPage() {
   const onItemDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.button !== 0 || e.pointerType !== "mouse") return;
+    // A day piece of a multi-day event cannot be dragged; a click opens the event.
+    if (it.kind === "event" && it.segment) return void openItem(it);
     gridRef.current!.setPointerCapture(e.pointerId);
     const { min } = locate(e);
     setDrag({ kind: "move", item: it, day: dates.indexOf(it.date), start: itemStart(it), dur: itemEnd(it) - itemStart(it), grab: min - itemStart(it), moved: false });
@@ -578,6 +605,7 @@ export default function CalendarPage() {
   const onResizeDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.pointerType !== "mouse") return;
+    if (it.kind === "event" && it.segment) return;
     gridRef.current!.setPointerCapture(e.pointerId);
     setDrag({ kind: "resize", item: it, day: dates.indexOf(it.date), start: itemStart(it), end: itemEnd(it) });
   };
@@ -585,7 +613,12 @@ export default function CalendarPage() {
   const onMove = (e: React.PointerEvent) => {
     if (!drag) return;
     const { day: d, min } = locate(e);
-    if (drag.kind === "create") setDrag({ ...drag, to: Math.max(min, drag.from + SNAP) });
+    if (drag.kind === "create") {
+      const d0 = shownDays.indexOf(drag.day);
+      const d1 = shownDays.indexOf(d);
+      if (d1 > d0) setDrag({ ...drag, toDay: d, to: Math.max(min, START_H * 60 + SNAP) });
+      else setDrag({ ...drag, toDay: drag.day, to: Math.max(min, drag.from + SNAP) });
+    }
     else if (drag.kind === "resize") setDrag({ ...drag, end: Math.max(min, drag.start + SNAP) });
     else {
       const start = clampMin(Math.min(min - drag.grab, END_H * 60 - drag.dur));
@@ -597,7 +630,8 @@ export default function CalendarPage() {
     if (!drag) return;
     const d = dates[drag.day];
     if (drag.kind === "create") {
-      setPanel({ type: "slot", slot: { date: d, startTime: minutesToTime(drag.from), endTime: minutesToTime(Math.min(drag.to, DAY_END)) } });
+      const endDate = drag.toDay !== drag.day ? dates[drag.toDay] : null;
+      setPanel({ type: "slot", slot: { date: d, endDate, startTime: minutesToTime(drag.from), endTime: minutesToTime(Math.min(drag.to, DAY_END)) } });
     } else if (drag.kind === "resize") {
       moveLocal(drag.item, { date: drag.item.date, startTime: drag.item.startTime, endTime: minutesToTime(Math.min(drag.end, DAY_END)) });
     } else if (!drag.moved) {
@@ -887,15 +921,27 @@ export default function CalendarPage() {
                     const idx = shownDays.indexOf(drag.day);
                     const left = `calc(${colWidth} * ${idx} + 2px)`;
                     const width = `calc(${colWidth} - 4px)`;
-                    if (drag.kind === "create")
-                      return (
-                        <div
-                          className="pointer-events-none absolute rounded-md border-2 border-dashed border-primary/60 bg-primary/10 px-1.5 text-[11px]"
-                          style={{ top: ((drag.from - START_H * 60) / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX, left, width }}
-                        >
-                          {minutesToTime(drag.from)}–{minutesToTime(Math.min(drag.to, DAY_END))}
-                        </div>
-                      );
+                    if (drag.kind === "create") {
+                      // One dashed box per day: first day from the start, middle days whole, last day to the end.
+                      const last = Math.max(idx, shownDays.indexOf(drag.toDay));
+                      const label =
+                        drag.toDay !== drag.day
+                          ? `${fmt(dates[drag.day], "EEE")} ${minutesToTime(drag.from)} → ${fmt(dates[drag.toDay], "EEE")} ${minutesToTime(Math.min(drag.to, DAY_END))}`
+                          : `${minutesToTime(drag.from)}–${minutesToTime(Math.min(drag.to, DAY_END))}`;
+                      return Array.from({ length: last - idx + 1 }, (_, k) => {
+                        const from = k === 0 ? drag.from : START_H * 60;
+                        const to = idx + k === last ? drag.to : END_H * 60;
+                        return (
+                          <div
+                            key={k}
+                            className="pointer-events-none absolute rounded-md border-2 border-dashed border-primary/60 bg-primary/10 px-1.5 text-[11px]"
+                            style={{ top: ((from - START_H * 60) / 60) * HOUR_PX, height: ((to - from) / 60) * HOUR_PX, left: `calc(${colWidth} * ${idx + k} + 2px)`, width }}
+                          >
+                            {k === 0 && label}
+                          </div>
+                        );
+                      });
+                    }
                     const start = drag.start;
                     const end = drag.kind === "move" ? drag.start + drag.dur : drag.end;
                     const ghost = { ...drag.item, startTime: minutesToTime(start), endTime: minutesToTime(Math.min(end, DAY_END)) } as Item;
@@ -964,7 +1010,12 @@ export default function CalendarPage() {
               onNewTask={() => {
                 const s = panel.slot;
                 closePanel();
-                openNew({ date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) });
+                // A task over several days is all day (task parts keep times only on one day).
+                openNew(
+                  s.endDate
+                    ? { date: s.date, endDate: s.endDate, sprintId: sprintFor(s.date) }
+                    : { date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) },
+                );
               }}
               onNewEvent={() => {
                 const s = panel.slot;
@@ -974,7 +1025,7 @@ export default function CalendarPage() {
               onNewHabit={() => {
                 const s = panel.slot;
                 closePanel();
-                detail.open({ kind: "habit", draft: { ...s } });
+                detail.open({ kind: "habit", draft: { date: s.date, startTime: s.startTime, endTime: s.endTime } });
               }}
             />
           )}

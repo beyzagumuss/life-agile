@@ -33,7 +33,12 @@ Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00
 
 ## Multi-day items and holidays
 
-- A task part or a one-off event can have `end_date` (inclusive, max 32 days, no times). The week view draws it as one bar below the all-day row across its days (cut ends when it starts or ends outside the week); the day view shows it on each of its days. It counts as unmarked only after its last day.
+- A task part or a one-off event can have `end_date` (inclusive, max 32 days). The week view draws an all-day one as one bar below the all-day row across its days (cut ends when it starts or ends outside the week); the day view shows it on each of its days. It counts as unmarked only after its last day.
+- **Timed multi-day events** (events only, `cleanEventSpan` in `server/src/domain/events.ts`): start at `date + start_time`, end at `end_date + end_time`, for example "Cuma 19:00 → Cumartesi 23:30". The grid draws one piece per day (first day from the start to 24:00, middle days whole, last day from 00:00 to the end); a whole-day piece becomes a background band. Every piece shows the whole span ("Cum 19:00 → Cts 23:30"), opens the event on click, and cannot be dragged (edit it in the form). It counts once in "İşaretlenmemiş".
+- **Overnight:** a one-day event whose end time is not after its start time ends the next day (21:00 → 01:00 is saved with `end_date` = next day).
+- **Event form:** "Tüm gün" switch, then "Başlangıç" (day + time) and "Bitiş" (day + time). A later end day makes the event multi-day. Repeating events stay on one day.
+- **Drag across days** (week view, desktop): dragging from a slot into a later day column opens the chooser with the span (Fri 19:00 → Sat 23:30). An event keeps both times; a new task becomes an all-day multi-day part (task parts keep times only on one day).
+- Task parts over several days still have no times.
 - Public holidays (`shared/holidays.ts`, `HOLIDAYS=TR` by default): fixed national days, Cumhuriyet Bayramı arifesi (half day), Ramazan Bayramı (3 days) and Kurban Bayramı (4 days) with their arife (half day). Bayram dates: a table for 2025–2030 (Diyanet), the Umm al-Qura calendar (Intl) for other years.
 
 ## Marks: done / missed
@@ -69,7 +74,7 @@ Clicking a task part opens the task view directly (`openTask(taskId, { blockId }
 - Events do not count in SP or metrics. The estimation step shows busy hours per person and the target suggestion uses them.
 - Repeating events: `event_rules` (daily / weekdays / weekly mask, optional time, `start_date`). `GET /api/calendar-events?from&to` creates the missing occurrences in the range (only dates ≥ `start_date`; the unique index `(rule_id, occurrence_date)` stops duplicates).
 - Editing one occurrence changes only that occurrence. Editing the rule updates future `planned` occurrences. Deleting the rule soft-deletes it and removes future planned occurrences; past ones stay.
-- Busy hours of a user in a range = minutes of timed events the user attends (all-day event = 8 h), status not `missed`.
+- Busy hours of a user in a range = event minutes inside the range for events the user attends, status not `missed` (`eventMinutesIn`): timed events by their real span (a multi-day or overnight event is cut to the range), all-day days = 8 h each.
 
 ## Convert a task to recurring
 

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { fmt, shortDate } from "@/lib/dates";
@@ -81,11 +82,13 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
       endTime: d.startTime ? d.endTime : null,
       attendeeIds: d.attendeeIds,
     };
+    // A later end day makes it a multi-day event (with or without times).
+    const endDate = d.endDate && d.endDate > d.date ? d.endDate : null;
     if (!editing) {
       await api.post("/api/calendar-events", {
         ...fields,
         date: d.date,
-        endDate: repeat === "none" && !d.startTime ? d.endDate : null,
+        endDate: repeat === "none" ? endDate : null,
         ...(repeat !== "none" ? { repeat: { freq: repeat, weekdaysMask: mask } } : {}),
       });
     } else if (wholeSeries && draft.ruleId) {
@@ -96,7 +99,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
         ...fields,
         date: d.date,
         status: d.status,
-        ...(draft.ruleId ? {} : { endDate: d.startTime ? null : d.endDate }),
+        ...(draft.ruleId ? {} : { endDate }),
       });
     }
     onClose();
@@ -129,9 +132,14 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
     state,
   ).owner;
   const kind = EVENT_KINDS.find((k) => k.kind === d.kind) ?? EVENT_KINDS[0];
-  const when = d.endDate
-    ? `${shortDate(d.date)} – ${shortDate(d.endDate)}`
-    : `${fmt(d.date, "d MMM, EEE")}${d.startTime ? ` ${d.startTime}${d.endTime ? `–${d.endTime}` : ""}` : " · tüm gün"}`;
+  const multi = !!d.endDate && d.endDate > d.date;
+  const overnight = !multi && !!d.startTime && !!d.endTime && d.endTime <= d.startTime;
+  const when = multi
+    ? d.startTime
+      ? `${fmt(d.date, "d MMM EEE")} ${d.startTime} → ${fmt(d.endDate!, "d MMM EEE")}${d.endTime ? ` ${d.endTime}` : ""}`
+      : `${shortDate(d.date)} – ${shortDate(d.endDate!)}`
+    : `${fmt(d.date, "d MMM, EEE")}${d.startTime ? ` ${d.startTime}${d.endTime ? `–${d.endTime}${overnight ? " (ertesi gün)" : ""}` : ""}` : " · tüm gün"}`;
+  const canSpan = repeat === "none" && !draft.ruleId;
   const repeatText =
     repeat === "none"
       ? null
@@ -183,7 +191,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
         <div className="flex flex-wrap gap-1.5">
           <PopoverValue
             look="pill"
-            width="w-72"
+            width="w-80"
             display={
               <>
                 <CalendarDays className="size-3.5 text-muted-foreground" />
@@ -193,27 +201,43 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
           >
             {() => (
               <div className="space-y-3">
+                <label className="flex items-center justify-between text-sm">
+                  Tüm gün
+                  <Switch
+                    checked={!d.startTime}
+                    onCheckedChange={(on) => set(on ? { startTime: null, endTime: null } : { startTime: "19:00", endTime: multi ? "23:00" : "20:00" })}
+                  />
+                </label>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Gün</Label>
-                  <DatePicker value={d.date} disabled={wholeSeries} onChange={(date) => date && set({ date, endDate: d.endDate && d.endDate > date ? d.endDate : null })} />
+                  <Label className="text-xs text-muted-foreground">Başlangıç</Label>
+                  <div className="flex gap-2">
+                    <DatePicker
+                      className="min-w-0 flex-1"
+                      value={d.date}
+                      disabled={wholeSeries}
+                      onChange={(date) => date && set({ date, endDate: d.endDate && d.endDate > date ? d.endDate : null })}
+                    />
+                    {d.startTime && (
+                      <TimePicker className="w-28" clearable={false} value={d.startTime} onChange={(startTime) => startTime && set({ startTime })} />
+                    )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Başlangıç</Label>
-                    <TimePicker disabled={!!d.endDate} value={d.startTime} onChange={(startTime) => set({ startTime })} />
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Bitiş</Label>
+                  <div className="flex gap-2">
+                    {canSpan ? (
+                      <DatePicker
+                        className="min-w-0 flex-1"
+                        value={d.endDate && d.endDate > d.date ? d.endDate : d.date}
+                        onChange={(endDate) => endDate && set({ endDate: endDate > d.date ? endDate : null })}
+                      />
+                    ) : (
+                      <span className="flex flex-1 items-center text-xs text-muted-foreground">Aynı gün</span>
+                    )}
+                    {d.startTime && <TimePicker className="w-28" value={d.endTime} near={d.startTime} onChange={(endTime) => set({ endTime })} />}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Bitiş</Label>
-                    <TimePicker disabled={!d.startTime} value={d.endTime} near={d.startTime} onChange={(endTime) => set({ endTime })} />
-                  </div>
+                  {overnight && <p className="text-xs text-muted-foreground">Bitiş saati başlangıçtan önce: ertesi gün {d.endTime}'de biter.</p>}
                 </div>
-                {!d.startTime && repeat === "none" && !draft.ruleId && (
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Bitiş günü (birden çok gün)</Label>
-                    <DatePicker clearable placeholder="Tek gün" value={d.endDate} onChange={(endDate) => set({ endDate: endDate && endDate > d.date ? endDate : null })} />
-                  </div>
-                )}
-                <p className="text-xs text-muted-foreground">Saat boşsa tüm gün sayılır.</p>
               </div>
             )}
           </PopoverValue>
