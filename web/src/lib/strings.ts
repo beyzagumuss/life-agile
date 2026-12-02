@@ -25,6 +25,7 @@ export const RETRO_LABEL: Record<RetroKind, string> = {
 export const PAGE_LABEL: Record<string, string> = {
   board: "Board",
   calendar: "Takvim",
+  today: "Bugün", // EXPERIMENT (openwiki/today.md)
   backlog: "Backlog",
   recurring: "Tekrarlayanlar",
   epics: "Epikler",

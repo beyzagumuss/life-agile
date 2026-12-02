@@ -38,6 +38,7 @@ import { renderPanelContent } from "./TaskDialog";
 
 const NAV = [
   { page: "calendar", href: "/", icon: CalendarDays },
+  { page: "today", href: "/bugun", icon: Sun }, // EXPERIMENT: Bugün page (openwiki/today.md)
   { page: "board", href: "/board", icon: KanbanSquare },
   { page: "backlog", href: "/backlog", icon: ListTodo },
   { page: "epics", href: "/epikler", icon: Layers3 },
@@ -46,7 +47,7 @@ const NAV = [
   { page: "dashboard", href: "/dashboard", icon: BarChart3 },
   { page: "settings", href: "/ayarlar", icon: Settings },
 ];
-const MOBILE_MAIN = ["board", "calendar", "backlog", "dashboard"];
+const MOBILE_MAIN = ["today", "board", "calendar", "backlog", "dashboard"]; // "today": EXPERIMENT (openwiki/today.md)
 
 function useTheme(): [boolean, () => void] {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
