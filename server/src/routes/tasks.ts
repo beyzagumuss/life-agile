@@ -170,7 +170,7 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
         const endDate = spanEnd(schedule.date, b.endDate);
         if (endDate) {
           const part = getTask(db, id)!.blocks[0];
-          if (part) updateBlockTime(db, part.id, { endDate, startTime: null, endTime: null });
+          if (part) updateBlockTime(db, part.id, { endDate });
         }
       }
       return id;

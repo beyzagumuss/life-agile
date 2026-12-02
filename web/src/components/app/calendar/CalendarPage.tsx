@@ -30,8 +30,8 @@ const GRID_H = (END_H - START_H) * HOUR_PX;
 const DAY_END = 24 * 60 - 1;
 
 type Item =
-  | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task }
-  // `segment`: one day of a timed multi-day event (e.g. Fri 19:00 → Sat 23:30 is drawn as two day pieces).
+  | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task; segment?: boolean }
+  // `segment`: one day of a timed multi-day item (e.g. Fri 19:00 → Sat 23:30 is drawn as two day pieces).
   | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
   // A bad habit log: a fact, never marked (status stays "planned" and it is left out of the unmarked list).
   | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: "planned"; log: HabitLog; habit: BadHabit };
@@ -80,8 +80,9 @@ function eventMatchesView(e: CalendarEvent, view: ViewFilter): boolean {
 
 /** Time text of an item; a day piece of a multi-day event shows the whole span ("Cum 19:00 → Cts 23:30"). */
 function itemTime(i: Item): string {
-  if (i.kind === "event" && i.segment && i.event.endDate)
-    return `${fmt(i.event.date, "EEE")} ${i.event.startTime} → ${fmt(i.event.endDate, "EEE")}${i.event.endTime ? ` ${i.event.endTime}` : ""}`;
+  const whole = i.kind === "event" && i.segment ? i.event : i.kind === "block" && i.segment ? i.block : null;
+  if (whole?.endDate)
+    return `${fmt(whole.date, "EEE")} ${whole.startTime} → ${fmt(whole.endDate, "EEE")}${whole.endTime ? ` ${whole.endTime}` : ""}`;
   return i.startTime ? `${i.startTime}${i.endTime ? `–${i.endTime}` : ""}` : "";
 }
 
@@ -486,6 +487,17 @@ export default function CalendarPage() {
       if (!matchesView(t, state.view) || t.cancelledAt) continue;
       for (const b of t.blocks) {
         if (b.date > dates[6] || (b.endDate ?? b.date) < dates[0]) continue;
+        if (b.endDate && b.startTime) {
+          // Timed multi-day part: one piece per shown day, like a multi-day event.
+          for (const day of dates) {
+            if (day < b.date || day > b.endDate) continue;
+            const start = day === b.date ? b.startTime : "00:00";
+            const end = day === b.endDate ? (b.endTime ?? "23:59") : "23:59";
+            if (end <= start) continue;
+            out.push({ key: `b${b.id}@${day}`, kind: "block", date: day, endDate: null, startTime: start, endTime: end, status: b.status, block: b, task: t, segment: true });
+          }
+          continue;
+        }
         out.push({ key: `b${b.id}`, kind: "block", date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime, status: b.status, block: b, task: t });
       }
     }
@@ -520,6 +532,8 @@ export default function CalendarPage() {
         if (i.kind === "habit") return false;
         if (i.kind === "event" && i.segment)
           return items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i && isUnmarked(i.event, state.today, nowMin);
+        if (i.kind === "block" && i.segment)
+          return items.find((x) => x.kind === "block" && x.block.id === i.block.id) === i && isUnmarked(i.block, state.today, nowMin);
         return isUnmarked(i, state.today, nowMin);
       }),
     [items, state.today, nowMin],
@@ -596,7 +610,7 @@ export default function CalendarPage() {
     e.stopPropagation();
     if (e.button !== 0 || e.pointerType !== "mouse") return;
     // A day piece of a multi-day event cannot be dragged; a click opens the event.
-    if (it.kind === "event" && it.segment) return void openItem(it);
+    if (it.kind !== "habit" && it.segment) return void openItem(it);
     gridRef.current!.setPointerCapture(e.pointerId);
     const { min } = locate(e);
     setDrag({ kind: "move", item: it, day: dates.indexOf(it.date), start: itemStart(it), dur: itemEnd(it) - itemStart(it), grab: min - itemStart(it), moved: false });
@@ -605,7 +619,7 @@ export default function CalendarPage() {
   const onResizeDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.pointerType !== "mouse") return;
-    if (it.kind === "event" && it.segment) return;
+    if (it.kind !== "habit" && it.segment) return;
     gridRef.current!.setPointerCapture(e.pointerId);
     setDrag({ kind: "resize", item: it, day: dates.indexOf(it.date), start: itemStart(it), end: itemEnd(it) });
   };
@@ -1010,12 +1024,7 @@ export default function CalendarPage() {
               onNewTask={() => {
                 const s = panel.slot;
                 closePanel();
-                // A task over several days is all day (task parts keep times only on one day).
-                openNew(
-                  s.endDate
-                    ? { date: s.date, endDate: s.endDate, sprintId: sprintFor(s.date) }
-                    : { date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) },
-                );
+                openNew({ date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) });
               }}
               onNewEvent={() => {
                 const s = panel.slot;

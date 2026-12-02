@@ -73,7 +73,13 @@ export default function TodayPage() {
     const out: Item[] = [];
     for (const t of tasks)
       for (const b of t.blocks)
-        if (onDay(b, today)) out.push({ key: `b${b.id}`, kind: "part", start: b.startTime, end: b.endTime, status: b.status, task: t, block: b });
+        if (onDay(b, today)) {
+          // A timed multi-day part shows today's hours of it.
+          const multi = !!b.endDate && !!b.startTime;
+          const start = multi && today !== b.date ? "00:00" : b.startTime;
+          const end = multi && today !== b.endDate ? "23:59" : b.endTime;
+          out.push({ key: `b${b.id}`, kind: "part", start, end, status: b.status, task: t, block: b });
+        }
     for (const e of events) {
       const view = state.view;
       const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));

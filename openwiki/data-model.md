@@ -26,7 +26,7 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### v8 columns
 - `tasks.cancelled_at`: cancelled task (not done, never carried, not counted; queries use `cancelled_at IS NULL`).
 - `recurring_rules.times_per_week`: "N times a week" rule (see [recurring.md](recurring.md)).
-- `calendar_events.end_date`, `task_blocks.end_date`: inclusive last day of a multi-day item. Task parts have no times then; an event may keep `start_time` (on `date`) and `end_time` (on `end_date`), see [calendar.md](calendar.md). Range queries use overlap: `date <= to AND coalesce(end_date, date) >= from`.
+- `calendar_events.end_date`, `task_blocks.end_date`: inclusive last day of a multi-day item. With times, `start_time` is on `date` and `end_time` on `end_date` (task parts and events alike), see [calendar.md](calendar.md). Range queries use overlap: `date <= to AND coalesce(end_date, date) >= from`.
 - `retro_items.task_id`: the task made from a retro action (`ON DELETE SET NULL`).
 
 ### v9: epics

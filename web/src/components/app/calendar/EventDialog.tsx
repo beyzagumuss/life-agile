@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { EVENT_KINDS, EVENT_STATUS_LABEL } from "./eventMeta";
 import { useConfirm } from "../ConfirmDialog";
 import { DatePicker } from "../DatePicker";
-import { TimePicker } from "../TimePicker";
+import { whenLabel, WhenFields } from "../When";
 import { Choice, Muted, PopoverValue, taskFields } from "../TaskView";
 
 export interface EventDraft {
@@ -132,13 +132,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
     state,
   ).owner;
   const kind = EVENT_KINDS.find((k) => k.kind === d.kind) ?? EVENT_KINDS[0];
-  const multi = !!d.endDate && d.endDate > d.date;
-  const overnight = !multi && !!d.startTime && !!d.endTime && d.endTime <= d.startTime;
-  const when = multi
-    ? d.startTime
-      ? `${fmt(d.date, "d MMM EEE")} ${d.startTime} → ${fmt(d.endDate!, "d MMM EEE")}${d.endTime ? ` ${d.endTime}` : ""}`
-      : `${shortDate(d.date)} – ${shortDate(d.endDate!)}`
-    : `${fmt(d.date, "d MMM, EEE")}${d.startTime ? ` ${d.startTime}${d.endTime ? `–${d.endTime}${overnight ? " (ertesi gün)" : ""}` : ""}` : " · tüm gün"}`;
+  const when = whenLabel({ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime });
   const canSpan = repeat === "none" && !draft.ruleId;
   const repeatText =
     repeat === "none"
@@ -200,45 +194,12 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
             }
           >
             {() => (
-              <div className="space-y-3">
-                <label className="flex items-center justify-between text-sm">
-                  Tüm gün
-                  <Switch
-                    checked={!d.startTime}
-                    onCheckedChange={(on) => set(on ? { startTime: null, endTime: null } : { startTime: "19:00", endTime: multi ? "23:00" : "20:00" })}
-                  />
-                </label>
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Başlangıç</Label>
-                  <div className="flex gap-2">
-                    <DatePicker
-                      className="min-w-0 flex-1"
-                      value={d.date}
-                      disabled={wholeSeries}
-                      onChange={(date) => date && set({ date, endDate: d.endDate && d.endDate > date ? d.endDate : null })}
-                    />
-                    {d.startTime && (
-                      <TimePicker className="w-28" clearable={false} value={d.startTime} onChange={(startTime) => startTime && set({ startTime })} />
-                    )}
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Bitiş</Label>
-                  <div className="flex gap-2">
-                    {canSpan ? (
-                      <DatePicker
-                        className="min-w-0 flex-1"
-                        value={d.endDate && d.endDate > d.date ? d.endDate : d.date}
-                        onChange={(endDate) => endDate && set({ endDate: endDate > d.date ? endDate : null })}
-                      />
-                    ) : (
-                      <span className="flex flex-1 items-center text-xs text-muted-foreground">Aynı gün</span>
-                    )}
-                    {d.startTime && <TimePicker className="w-28" value={d.endTime} near={d.startTime} onChange={(endTime) => set({ endTime })} />}
-                  </div>
-                  {overnight && <p className="text-xs text-muted-foreground">Bitiş saati başlangıçtan önce: ertesi gün {d.endTime}'de biter.</p>}
-                </div>
-              </div>
+              <WhenFields
+                value={{ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime }}
+                onChange={(p) => set({ ...p, date: p.date ?? d.date } as Partial<typeof d>)}
+                oneDay={!canSpan}
+                dateDisabled={wholeSeries}
+              />
             )}
           </PopoverValue>
           {!editing && (

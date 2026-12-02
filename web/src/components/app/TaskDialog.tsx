@@ -3,6 +3,7 @@ import type { Task } from "@shared/types.ts";
 import { CalendarDays, Layers3 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createCategory, spLabel, SuggestLine, useSuggestion } from "./Suggest";
+import { whenLabel, WhenFields } from "./When";
 import { Button } from "@/components/ui/button";
 import { EventForm, type EventDraft } from "./calendar/EventDialog";
 import { HabitLogForm, type HabitLogDraft } from "./calendar/HabitLogForm";
@@ -205,55 +206,19 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
 
 /** Day and time of the new task (its first calendar part). */
 function ScheduleBadge({ task, onChange }: { task: TaskDraft; onChange: (patch: TaskDraft) => void }) {
-  const label = task.date
-    ? task.endDate
-      ? `${shortDate(task.date)} – ${shortDate(task.endDate)}`
-      : `${shortDate(task.date)}${task.startTime ? ` ${task.startTime}${task.endTime ? `–${task.endTime}` : ""}` : ""}`
-    : null;
+  const value = { date: task.date ?? null, endDate: task.endDate ?? null, startTime: task.startTime ?? null, endTime: task.endTime ?? null };
   return (
     <PopoverValue
       look="pill"
-      width="w-72"
+      width="w-80"
       display={
         <>
           <CalendarDays className="size-3.5 text-muted-foreground" />
-          {label ?? <Muted>Takvimde yok</Muted>}
+          {whenLabel(value) ?? <Muted>Takvimde yok</Muted>}
         </>
       }
     >
-      {() => (
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Gün</Label>
-            <DatePicker
-              clearable
-              placeholder="Gün yok"
-              value={task.date ?? null}
-              onChange={(date) => onChange({ date, ...(date ? {} : { startTime: null, endTime: null, endDate: null }) })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Bitiş günü (birden çok gün)</Label>
-            <DatePicker
-              clearable
-              placeholder="Tek gün"
-              disabled={!task.date || !!task.startTime}
-              value={task.endDate ?? null}
-              onChange={(endDate) => onChange({ endDate: endDate && task.date && endDate > task.date ? endDate : null })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Başlangıç</Label>
-              <TimePicker disabled={!task.date || !!task.endDate} value={task.startTime} onChange={(startTime) => onChange({ startTime })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Bitiş</Label>
-              <TimePicker disabled={!task.startTime} value={task.endTime} near={task.startTime} onChange={(endTime) => onChange({ endTime })} />
-            </div>
-          </div>
-        </div>
-      )}
+      {() => <WhenFields value={value} onChange={(p) => onChange(p)} clearable />}
     </PopoverValue>
   );
 }

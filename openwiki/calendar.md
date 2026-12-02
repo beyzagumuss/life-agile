@@ -31,14 +31,28 @@ Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00
 - Person lanes (`dayLanes`): on a day with bands, when a band and another person's item (or two people's bands) share hours, the column splits into one lane per person (ordered by user id). A person's bands and their own items that overlap a band sit in that person's lane, so someone's class never sits inside the other person's work day; a person's own task may sit inside their own band. Shared items and items outside band hours use the full column.
 - Long items cannot be dragged or resized on the grid; edit them in their dialog.
 
+## Date and time of an item (task part or event)
+
+Tasks and events use the same rules and the same picker (`web/src/components/app/When.tsx`, server `cleanSpan` in `server/src/domain/blocks.ts`). The picker has a "Saat" switch, "Başlangıç" (day + time), "Bitiş" (day + time) and a "Tüm günü kapla" shortcut (00:00 → 23:59). It is used in the new-task form, in each part row of the task view ("Takvim" badge) and in the event form.
+
+| Given | Meaning | Calendar |
+|---|---|---|
+| One day, no time | Do it some time that day | All-day row at the top of the day |
+| Several days, no time | Spans the days | One bar below the all-day row (week view) |
+| Times on one day | From start to end | On the hour grid; 8 h or more is a soft background band (`LongBand`) |
+| Times, end before start on one day | Overnight: ends the next day (21:00 → 01:00 is saved with `end_date` = next day) | Two pieces |
+| Times over several days | From start day+time to end day+time (Fri 19:00 → Sat 23:30) | One piece per day: first day from the start to 24:00, middle days whole, last day from 00:00 to the end |
+| "Tüm günü kapla" | 00:00 → 23:59 | The whole day as a band |
+
+- A day piece shows the whole span ("Cum 19:00 → Cts 23:30"), opens the item on click and cannot be dragged (edit it in the picker). It counts once in "İşaretlenmemiş".
+- Moving a multi-day item (part drag or a new start day in the picker) keeps its length.
+- Drag across days (week view, desktop): dragging from a slot into a later day column opens the chooser with the span; a new task, a part or an event keeps both times.
+- Progress counts a timed multi-day part by its real length.
+- Repeating events stay on one day.
+
 ## Multi-day items and holidays
 
-- A task part or a one-off event can have `end_date` (inclusive, max 32 days). The week view draws an all-day one as one bar below the all-day row across its days (cut ends when it starts or ends outside the week); the day view shows it on each of its days. It counts as unmarked only after its last day.
-- **Timed multi-day events** (events only, `cleanEventSpan` in `server/src/domain/events.ts`): start at `date + start_time`, end at `end_date + end_time`, for example "Cuma 19:00 → Cumartesi 23:30". The grid draws one piece per day (first day from the start to 24:00, middle days whole, last day from 00:00 to the end); a whole-day piece becomes a background band. Every piece shows the whole span ("Cum 19:00 → Cts 23:30"), opens the event on click, and cannot be dragged (edit it in the form). It counts once in "İşaretlenmemiş".
-- **Overnight:** a one-day event whose end time is not after its start time ends the next day (21:00 → 01:00 is saved with `end_date` = next day).
-- **Event form:** "Tüm gün" switch, then "Başlangıç" (day + time) and "Bitiş" (day + time). A later end day makes the event multi-day. Repeating events stay on one day.
-- **Drag across days** (week view, desktop): dragging from a slot into a later day column opens the chooser with the span (Fri 19:00 → Sat 23:30). An event keeps both times; a new task becomes an all-day multi-day part (task parts keep times only on one day).
-- Task parts over several days still have no times.
+- `end_date` is inclusive, max 32 days. A multi-day item counts as unmarked only after its last day.
 - Public holidays (`shared/holidays.ts`, `HOLIDAYS=TR` by default): fixed national days, Cumhuriyet Bayramı arifesi (half day), Ramazan Bayramı (3 days) and Kurban Bayramı (4 days) with their arife (half day). Bayram dates: a table for 2025–2030 (Diyanet), the Umm al-Qura calendar (Intl) for other years.
 
 ## Marks: done / missed

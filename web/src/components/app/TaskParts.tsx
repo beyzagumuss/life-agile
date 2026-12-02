@@ -1,14 +1,14 @@
 // Task dialog sections: calendar parts (split a task) and completion percentage.
 import type { Task, TaskBlock } from "@shared/types.ts";
-import { Check, MoveRight, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "./ConfirmDialog";
-import { DatePicker } from "./DatePicker";
-import { TimePicker } from "./TimePicker";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { whenLabel, WhenFields, type When } from "./When";
 
 function PartRow({ block, index }: { block: TaskBlock; index: number }) {
   const patch = (body: Partial<TaskBlock>) => void api.patch(`/api/blocks/${block.id}`, body);
@@ -17,83 +17,58 @@ function PartRow({ block, index }: { block: TaskBlock; index: number }) {
     if (await ask({ title: "Bu parça silinsin mi?", description: "Görev kalır, sadece bu takvim parçası silinir." }))
       void api.del(`/api/blocks/${block.id}`);
   };
-  const [multi, setMulti] = useState(!!block.endDate);
+  // Local copy while the picker is open, saved on each change (the server applies the span rules).
+  const [w, setW] = useState<When>({ date: block.date, endDate: block.endDate, startTime: block.startTime, endTime: block.endTime });
+  const change = (p: Partial<When>) => {
+    const next = { ...w, ...p };
+    setW(next);
+    if (!next.date) return;
+    patch({ date: next.date, endDate: next.endDate, startTime: next.startTime, endTime: next.startTime ? next.endTime : null });
+  };
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-6 text-xs text-muted-foreground">{index + 1}.</span>
-        <DatePicker
-          size="sm"
-          className="h-8 w-[9.5rem]"
-          value={block.date}
-          onChange={(date) => date && date !== block.date && patch({ date })}
-        />
-        <TimePicker
-          size="sm"
-          value={block.startTime}
-          disabled={!!block.endDate}
-          className="h-8 w-[6.5rem] px-2"
-          onChange={(startTime) => startTime !== block.startTime && patch({ startTime })}
-        />
-        <TimePicker
-          size="sm"
-          value={block.endTime} near={block.startTime}
-          disabled={!block.startTime}
-          className="h-8 w-[6.5rem] px-2"
-          onChange={(endTime) => endTime !== block.endTime && patch({ endTime })}
-        />
-        {/* Fixed-width toggle: ✓ done, ✕ missed. A click on the active one sets the part back to planned. */}
-        <div className="flex h-8 overflow-hidden rounded-md border" role="group" aria-label="Parça durumu">
-          <button
-            type="button"
-            onClick={() => patch({ status: block.status === "done" ? "planned" : "done" })}
-            title={block.status === "done" ? "Yapıldı (geri almak için tıkla)" : "Yapıldı"}
-            aria-pressed={block.status === "done"}
-            className={cn(
-              "flex w-8 items-center justify-center text-muted-foreground hover:bg-accent",
-              block.status === "done" && "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400",
-            )}
-          >
-            <Check className="size-4" />
+    <div className="flex items-center gap-1.5">
+      <span className="w-6 text-xs text-muted-foreground">{index + 1}.</span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 text-left text-sm hover:bg-accent">
+            <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{whenLabel(w)}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => patch({ status: block.status === "missed" ? "planned" : "missed" })}
-            title={block.status === "missed" ? "Yapılmadı (geri almak için tıkla)" : "Yapılmadı"}
-            aria-pressed={block.status === "missed"}
-            className={cn(
-              "flex w-8 items-center justify-center border-l text-muted-foreground hover:bg-accent",
-              block.status === "missed" && "bg-red-500/15 text-red-600 hover:bg-red-500/20 dark:text-red-400",
-            )}
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        <Button variant="ghost" size="icon" className="size-8" onClick={remove} aria-label="Parçayı sil">
-          <Trash2 className="size-3.5" />
-        </Button>
-      </div>
-      {/* Multi-day part: an end date (no times); drawn as one bar across the days. */}
-      {multi ? (
-        <div className="flex items-center gap-1.5 pl-7 text-xs text-muted-foreground">
-          <MoveRight className="size-3.5" /> Bitiş günü
-          <DatePicker
-            size="sm"
-            clearable
-            className="h-7 w-[9.5rem]"
-            placeholder="Tek gün"
-            value={block.endDate}
-            onChange={(endDate) => {
-              patch({ endDate: endDate && endDate > block.date ? endDate : null });
-              if (!endDate) setMulti(false);
-            }}
-          />
-        </div>
-      ) : (
-        <button type="button" onClick={() => setMulti(true)} className="pl-7 text-xs text-muted-foreground hover:text-foreground">
-          + Birden çok gün
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 p-3">
+          <WhenFields value={w} onChange={change} />
+        </PopoverContent>
+      </Popover>
+      {/* Fixed-width toggle: ✓ done, ✕ missed. A click on the active one sets the part back to planned. */}
+      <div className="flex h-8 overflow-hidden rounded-md border" role="group" aria-label="Parça durumu">
+        <button
+          type="button"
+          onClick={() => patch({ status: block.status === "done" ? "planned" : "done" })}
+          title={block.status === "done" ? "Yapıldı (geri almak için tıkla)" : "Yapıldı"}
+          aria-pressed={block.status === "done"}
+          className={cn(
+            "flex w-8 items-center justify-center text-muted-foreground hover:bg-accent",
+            block.status === "done" && "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-400",
+          )}
+        >
+          <Check className="size-4" />
         </button>
-      )}
+        <button
+          type="button"
+          onClick={() => patch({ status: block.status === "missed" ? "planned" : "missed" })}
+          title={block.status === "missed" ? "Yapılmadı (geri almak için tıkla)" : "Yapılmadı"}
+          aria-pressed={block.status === "missed"}
+          className={cn(
+            "flex w-8 items-center justify-center border-l text-muted-foreground hover:bg-accent",
+            block.status === "missed" && "bg-red-500/15 text-red-600 hover:bg-red-500/20 dark:text-red-400",
+          )}
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+      <Button variant="ghost" size="icon" className="size-8" onClick={remove} aria-label="Parçayı sil">
+        <Trash2 className="size-3.5" />
+      </Button>
     </div>
   );
 }
@@ -132,7 +107,11 @@ const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export function autoProgress(task: Task): number {
   if (task.status === "done") return 100;
   if (task.blocks.length) {
-    const len = (b: TaskBlock) => (b.startTime && b.endTime ? Math.max(15, toMin(b.endTime) - toMin(b.startTime)) : 60);
+    const len = (b: TaskBlock) => {
+      if (!b.startTime || !b.endTime) return 60;
+      const days = b.endDate && b.endDate > b.date ? (Date.parse(b.endDate) - Date.parse(b.date)) / 86_400_000 : 0;
+      return Math.max(15, days * 1440 + toMin(b.endTime) - toMin(b.startTime));
+    };
     const total = task.blocks.reduce((s, b) => s + len(b), 0);
     const done = task.blocks.filter((b) => b.status === "done").reduce((s, b) => s + len(b), 0);
     return Math.round((done / total) * 100);

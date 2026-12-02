@@ -50,7 +50,7 @@ test("task validation and shared assignees", async () => {
   assert.equal(res.status, 201);
   const task = await res.json();
   assert.deepEqual(task.assigneeIds, [1, 2]);
-  assert.equal(task.endTime, null); // end before start is dropped
+  assert.deepEqual([task.endTime, task.blocks[0].endDate], ["09:00", "2026-11-17"]); // end before start: ends the next day
   const done = await app.request(`/api/tasks/${task.id}`, {
     method: "PATCH",
     headers: { cookie, "content-type": "application/json" },
@@ -125,12 +125,17 @@ test("multi-day events and task parts: end date, no times, overlap listing, limi
 
   const t = (await call("POST", "/api/tasks", { title: "Proje", assigneeIds: [1], date: "2026-11-23", endDate: "2026-11-26" })).data;
   assert.deepEqual([t.blocks[0].date, t.blocks[0].endDate, t.blocks[0].startTime], ["2026-11-23", "2026-11-26", null]);
-  // Moving the part keeps its length; a start time makes it a one-day part again.
+  // Moving the part keeps its length; a start time keeps the days (from that day+time to the last day).
   await call("PATCH", `/api/blocks/${t.blocks[0].id}`, { date: "2026-11-25" });
   const after = (await call("GET", `/api/tasks/${t.id}`)).data;
   assert.deepEqual([after.blocks[0].date, after.blocks[0].endDate], ["2026-11-25", "2026-11-28"]);
-  await call("PATCH", `/api/blocks/${t.blocks[0].id}`, { startTime: "09:00" });
-  assert.equal((await call("GET", `/api/tasks/${t.id}`)).data.blocks[0].endDate, null);
+  await call("PATCH", `/api/blocks/${t.blocks[0].id}`, { startTime: "09:00", endTime: "17:00" });
+  const timed = (await call("GET", `/api/tasks/${t.id}`)).data.blocks[0];
+  assert.deepEqual([timed.date, timed.endDate, timed.startTime, timed.endTime], ["2026-11-25", "2026-11-28", "09:00", "17:00"]);
+  // Back to one day with times; an end before the start ends the next day.
+  await call("PATCH", `/api/blocks/${t.blocks[0].id}`, { endDate: null, startTime: "22:00", endTime: "01:00" });
+  const late = (await call("GET", `/api/tasks/${t.id}`)).data.blocks[0];
+  assert.deepEqual([late.date, late.endDate, late.endTime], ["2026-11-25", "2026-11-26", "01:00"]);
   const cal = (await call("GET", "/api/calendar?from=2026-11-24&to=2026-11-30")).data;
   assert.ok(cal.some((x: any) => x.id === t.id));
 });

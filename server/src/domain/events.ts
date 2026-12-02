@@ -2,7 +2,7 @@
 import type { CalendarEvent, EventKind, EventRule, MarkStatus, RecurringFreq } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
-import { cleanTimes } from "./blocks.ts";
+import { cleanSpan, cleanTimes } from "./blocks.ts";
 import { ruleHitsDay } from "./recurrence.ts";
 import { addDays, daysBetween, weekdayIndex } from "./time.ts";
 
@@ -84,18 +84,8 @@ export interface EventInput {
   attendeeIds: number[];
 }
 
-/**
- * Event span rules (openwiki/calendar.md):
- * - one day: end time after the start time, else it ends the next day (overnight, e.g. 19:00 → 02:00);
- * - several days: all day (no times), or from date+start to endDate+end (e.g. Fri 19:00 → Sat 23:30);
- *   an end time needs a start time.
- */
-export function cleanEventSpan(date: string, endDate: string | null | undefined, start: string | null, end: string | null) {
-  if (!start) return { endDate: endDate && endDate > date ? endDate : null, start: null, end: null };
-  if (endDate && endDate > date) return { endDate, start, end };
-  if (end && end <= start) return { endDate: addDays(date, 1), start, end }; // overnight
-  return { endDate: null, start, end };
-}
+/** Events use the same span rules as task parts (cleanSpan in blocks.ts). */
+export const cleanEventSpan = cleanSpan;
 
 export function createEvent(db: DB, input: EventInput, userId: number, ruleId: number | null = null): CalendarEvent {
   const span = ruleId ? cleanTimes(input.startTime, input.endTime) : null;

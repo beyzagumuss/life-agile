@@ -2,6 +2,7 @@
 import type { MarkStatus, TaskBlock } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
+import { addDays, daysBetween } from "./time.ts";
 
 type Row = Record<string, any>;
 
@@ -28,10 +29,24 @@ function shiftDate(endDate: string, to: string, from: string): string {
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
-/** Planned length of a part in minutes. A part without time, or without an end, counts as one hour. */
-export function blockMinutes(b: Pick<TaskBlock, "startTime" | "endTime">): number {
+/** Planned length of a part in minutes (a timed multi-day part: its real span). Without time or end: one hour. */
+export function blockMinutes(b: Pick<TaskBlock, "startTime" | "endTime"> & Partial<Pick<TaskBlock, "date" | "endDate">>): number {
   if (!b.startTime || !b.endTime) return UNTIMED_MINUTES;
-  return Math.max(15, toMin(b.endTime) - toMin(b.startTime));
+  const days = b.date && b.endDate && b.endDate > b.date ? daysBetween(b.date, b.endDate) : 0;
+  return Math.max(15, days * 1440 + toMin(b.endTime) - toMin(b.startTime));
+}
+
+/**
+ * Span rules of every calendar item, task part or event (openwiki/calendar.md):
+ * - no start time: only days. One day = "some time that day" (all-day row); several days = a bar.
+ * - start time: from date+start to (endDate or date)+end. On one day an end before the start means the next day
+ *   (overnight, 21:00 → 01:00). Several days with times: e.g. Fri 19:00 → Sat 23:30.
+ */
+export function cleanSpan(date: string, endDate: string | null | undefined, start: string | null, end: string | null) {
+  if (!start) return { endDate: endDate && endDate > date ? endDate : null, start: null, end: null };
+  if (endDate && endDate > date) return { endDate, start, end };
+  if (end && end <= start) return { endDate: addDays(date, 1), start, end }; // overnight
+  return { endDate: null, start, end };
 }
 
 /**
@@ -42,7 +57,7 @@ export function blockMinutes(b: Pick<TaskBlock, "startTime" | "endTime">): numbe
 export function computeProgress(input: {
   status: string;
   progressManual: number | null;
-  blocks: Pick<TaskBlock, "startTime" | "endTime" | "status">[];
+  blocks: (Pick<TaskBlock, "startTime" | "endTime" | "status"> & Partial<Pick<TaskBlock, "date" | "endDate">>)[];
   checklistTotal: number;
   checklistDone: number;
 }): number {
@@ -93,10 +108,7 @@ export function addBlock(
   taskId: number,
   b: { date: string; endDate?: string | null; startTime: string | null; endTime: string | null; status?: MarkStatus },
 ): TaskBlock {
-  const t = cleanTimes(b.startTime, b.endTime);
-  // A multi-day part has no times.
-  const multi = !!b.endDate && b.endDate > b.date;
-  const [start, end] = multi ? [null, null] : [t.start, t.end];
+  const { endDate, start, end } = cleanSpan(b.date, b.endDate, b.startTime, b.endTime);
   const now = nowIso();
   return tx(db, () => {
     const res = db
@@ -104,7 +116,7 @@ export function addBlock(
         `INSERT INTO task_blocks (task_id, date, end_date, start_time, end_time, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(taskId, b.date, multi ? b.endDate! : null, start, end, b.status ?? "planned", now, now);
+      .run(taskId, b.date, endDate, start, end, b.status ?? "planned", now, now);
     syncTaskSchedule(db, taskId);
     db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(now, taskId);
     return getBlock(db, Number(res.lastInsertRowid))!;
@@ -122,14 +134,12 @@ export function updateBlockTime(
   // Moving a multi-day part keeps its length.
   let endDate = patch.endDate !== undefined ? patch.endDate : prev.endDate;
   if (patch.endDate === undefined && patch.date && prev.endDate) endDate = shiftDate(prev.endDate, patch.date, prev.date);
-  const multi = !!endDate && endDate > date;
-  const t = cleanTimes(
+  const { endDate: last, start, end } = cleanSpan(
+    date,
+    endDate,
     patch.startTime !== undefined ? patch.startTime : prev.startTime,
     patch.endTime !== undefined ? patch.endTime : prev.endTime,
   );
-  // Setting a time makes it a one-day part again.
-  const timed = patch.startTime != null;
-  const [start, end, last] = multi && !timed ? [null, null, endDate] : [t.start, t.end, null];
   const now = nowIso();
   tx(db, () => {
     db.prepare("UPDATE task_blocks SET date = ?, end_date = ?, start_time = ?, end_time = ?, updated_at = ? WHERE id = ?").run(

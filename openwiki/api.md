@@ -46,7 +46,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | PATCH | `/api/tasks/:id` | Partial update (any field, `assigneeIds`, `progressManual`, `unplanned: boolean`, `cancelled: boolean`). `sp` must be 0, 0.5, 1, 2, 3, 4, 5 or null. `date/startTime/endTime` edit the single part; 409 if the task has several parts |
 | DELETE | `/api/tasks/:id` | Delete |
 | POST | `/api/backlog/reorder` | `{ids: number[]}` sets `backlog_rank` in this order |
-| POST | `/api/tasks/:id/blocks` | `{date, endDate?, startTime?, endTime?}` adds a calendar part (`endDate`: multi-day, no times) |
+| POST | `/api/tasks/:id/blocks` | `{date, endDate?, startTime?, endTime?}` adds a calendar part (span rules: [calendar.md](calendar.md)) |
 | PATCH | `/api/blocks/:id` | `{date?, endDate?, startTime?, endTime?, status?}` (`planned`/`done`/`missed`). Moving keeps a multi-day length |
 | DELETE | `/api/blocks/:id` | Removes a part |
 | POST | `/api/tasks/:id/checklist` | `{text}` |

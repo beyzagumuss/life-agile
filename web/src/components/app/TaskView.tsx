@@ -34,6 +34,7 @@ import { useConfirm } from "./ConfirmDialog";
 import { RuleForm, type RuleDraft } from "./recurring/RecurringPage";
 import { TaskHistory } from "./TaskHistory";
 import { createCategory, spLabel, SuggestLine, useSuggestion, type Chip } from "./Suggest";
+import { whenLabel } from "./When";
 import { PartsSection, ProgressControl } from "./TaskParts";
 
 export type Patch = Partial<Task> & { assigneeIds?: number[]; unplanned?: boolean; cancelled?: boolean };
@@ -452,9 +453,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
               <>
                 {t.blocks[0].status === "done" && <Check className="size-3.5" />}
                 {t.blocks[0].status === "missed" && <X className="size-3.5" />}
-                {t.blocks[0].endDate
-                  ? `${shortDate(t.blocks[0].date)} – ${shortDate(t.blocks[0].endDate)}`
-                  : `${shortDate(t.blocks[0].date)} ${timeLabel(t.blocks[0])}`}
+                {whenLabel(t.blocks[0])}
               </>
             ) : (
               <>
