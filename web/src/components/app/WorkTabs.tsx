@@ -1,45 +1,60 @@
-// One place for the sprint views: Bugün, Takvim, Board as tabs, and a Planlama button. See openwiki/architecture.md (UI layout).
-// The main navigation has one "Sprint" item; it opens the view used last on this device.
+// Header tab groups: one main navigation item opens a group, its pages are tabs in the header, with a Planlama button.
+// Groups: "work" (Bugün, Takvim, Board; Planlama belongs here) and "backlog" (Backlog, Epikler).
+// Each main item opens the view of its group used last on this device. See openwiki/architecture.md (Navigation).
 import { Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-export const WORK_VIEWS = [
-  { page: "today", href: "/bugun", label: "Bugün" },
-  { page: "calendar", href: "/takvim", label: "Takvim" },
-  { page: "board", href: "/board", label: "Board" },
-] as const;
+export const TAB_GROUPS = {
+  work: [
+    { page: "today", href: "/bugun", label: "Bugün" },
+    { page: "calendar", href: "/takvim", label: "Takvim" },
+    { page: "board", href: "/board", label: "Board" },
+  ],
+  backlog: [
+    { page: "backlog", href: "/backlog", label: "Backlog" },
+    { page: "epics", href: "/epikler", label: "Epikler" },
+  ],
+} as const;
 
-/** Pages of the "Sprint" group in the main navigation. */
-export const WORK_PAGES = ["today", "calendar", "board", "planning"];
+export type TabGroup = keyof typeof TAB_GROUPS;
 
-const LAST_KEY = "la.workPage";
+/** The group a page belongs to (the planning page belongs to "work"), or null. */
+export function groupOf(page: string): TabGroup | null {
+  if (page === "planning") return "work";
+  for (const g of Object.keys(TAB_GROUPS) as TabGroup[]) if (TAB_GROUPS[g].some((v) => v.page === page)) return g;
+  return null;
+}
 
-/** Link of the "Sprint" item: the view used last on this device, else the calendar. */
-export function workHref(): string {
+const lastKey = (g: TabGroup) => (g === "work" ? "la.workPage" : `la.${g}Page`);
+
+/** Link of a main navigation item: the view of the group used last on this device, else its first view. */
+export function groupHref(g: TabGroup): string {
+  const views = TAB_GROUPS[g];
   try {
-    const last = localStorage.getItem(LAST_KEY);
-    const v = WORK_VIEWS.find((x) => x.page === last);
+    const last = localStorage.getItem(lastKey(g));
+    const v = views.find((x) => x.page === last);
     if (v) return v.href;
   } catch {}
-  return "/";
+  return g === "work" ? "/" : views[0].href;
 }
 
-/** Remembers the current view, so the "Sprint" item opens it next time. */
-export function rememberWorkPage(page: string): void {
-  if (!WORK_VIEWS.some((v) => v.page === page)) return;
+/** Remembers the current view, so the main item of its group opens it next time. */
+export function rememberGroupPage(page: string): void {
+  const g = groupOf(page);
+  if (!g || page === "planning") return;
   try {
-    localStorage.setItem(LAST_KEY, page);
+    localStorage.setItem(lastKey(g), page);
   } catch {}
 }
 
-export function WorkTabs({ page }: { page: string }) {
+export function GroupTabs({ group, page }: { group: TabGroup; page: string }) {
   const { state } = useStore();
   const planning = !!state.plannedSprint?.planningStep;
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <nav className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="Sprint görünümleri">
-        {WORK_VIEWS.map((v) => (
+      <nav className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="Görünümler">
+        {TAB_GROUPS[group].map((v) => (
           <a
             key={v.page}
             href={v.href}

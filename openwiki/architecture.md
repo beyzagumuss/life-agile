@@ -53,7 +53,7 @@ data/agile.db      persistent volume
 | `/bugun` | Bugün: today as a list or a time view ([today.md](today.md)) |
 | `/board` | Board |
 | `/backlog` | Backlog |
-| `/epikler` | Epics |
+| `/epikler` | Epics (tab of the Backlog group) |
 | `/tekrarlayan` | Tekrarlayanlar: tabs Sorumluluklar (recurring rules), İyi alışkanlıklar, Kötü alışkanlıklar (`?tab=iyi`, `?tab=kotu`) |
 | `/planlama` | Planning wizard |
 | `/dashboard` | Metrics |
@@ -62,9 +62,13 @@ data/agile.db      persistent volume
 
 ### Navigation
 
-- The main navigation (sidebar, mobile bottom bar) has one **Sprint** item for Bugün, Takvim, Board and Planlama. It opens the view used last on this device (`localStorage` `la.workPage`, default the calendar).
-- On those four pages the header shows `WorkTabs` (`web/src/components/app/WorkTabs.tsx`) in place of the title: Bugün · Takvim · Board as tabs, and a **Planlama** button (green dot while a planning session is open). Each view keeps its own URL.
-- Mobile bottom bar: Sprint, Backlog, Tekrarlayanlar, Dashboard, Menü (Epikler, Ayarlar, theme, logout).
+- Main navigation (sidebar, mobile bottom bar): Sprint, Backlog, Tekrarlayanlar, Dashboard, Ayarlar.
+- Two items open a tab group (`TAB_GROUPS` in `web/src/components/app/WorkTabs.tsx`):
+  - **Sprint:** Bugün · Takvim · Board. The planning page belongs to this group.
+  - **Backlog:** Backlog · Epikler.
+- Each group item opens the view of the group used last on this device (`localStorage` `la.workPage`, `la.backlogPage`; defaults: the calendar, the backlog).
+- On the pages of a group the header shows `GroupTabs` in place of the title: the group's views as tabs and a **Planlama** button (green dot while a planning session is open). Each view keeps its own URL.
+- Mobile bottom bar: Sprint, Backlog, Tekrarlayanlar, Dashboard, Menü (Ayarlar, theme, logout).
 
 Any page takes `?task=<id>` or `?epic=<id>`: the task or epic opens in the detail panel (deep link).
 

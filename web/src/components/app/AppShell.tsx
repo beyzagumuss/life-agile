@@ -3,7 +3,6 @@ import {
   BarChart3,
   CalendarDays,
   History,
-  Layers3,
   ListTodo,
   LogOut,
   Menu,
@@ -33,13 +32,13 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "./common";
 import { DetailPanel } from "./DetailPanel";
 import { renderPanelContent } from "./TaskDialog";
-import { rememberWorkPage, WORK_PAGES, workHref, WorkTabs } from "./WorkTabs";
+import { groupHref, groupOf, GroupTabs, rememberGroupPage } from "./WorkTabs";
 
-// "work" = the Sprint group: Bugün, Takvim, Board and Planlama, switched inside the page header (WorkTabs).
+// "work" = the Sprint group (Bugün, Takvim, Board, Planlama); "backlog" = Backlog and Epikler.
+// The pages of a group are tabs in the page header (GroupTabs in WorkTabs.tsx).
 const NAV = [
   { page: "work", href: "/", icon: CalendarDays },
   { page: "backlog", href: "/backlog", icon: ListTodo },
-  { page: "epics", href: "/epikler", icon: Layers3 },
   { page: "recurring", href: "/tekrarlayan", icon: Repeat },
   { page: "dashboard", href: "/dashboard", icon: BarChart3 },
   { page: "settings", href: "/ayarlar", icon: Settings },
@@ -168,9 +167,9 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
   const [dark, toggleTheme] = useTheme();
   const sprint = state.activeSprint;
   const title = PAGE_LABEL[page] ?? "";
-  const inWork = WORK_PAGES.includes(page);
-  const navPage = inWork ? "work" : page;
-  useEffect(() => rememberWorkPage(page), [page]);
+  const group = groupOf(page);
+  const navPage = group ?? page;
+  useEffect(() => rememberGroupPage(page), [page]);
   // Desktop sidebar can collapse to icons; remembered on this device. Ctrl/Cmd + B toggles it.
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -200,7 +199,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
   const navLink = (item: (typeof NAV)[number], compact = false) => {
     const Icon = item.icon;
     const active = item.page === navPage;
-    const href = item.page === "work" ? workHref() : item.href;
+    const href = item.page === "work" || item.page === "backlog" ? groupHref(item.page) : item.href;
     if (!compact && collapsed)
       return (
         <Tooltip key={item.page}>
@@ -321,7 +320,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
         <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur pt-[env(safe-area-inset-top)]">
           <PlanningBanner page={page} />
           <div className="flex h-12 items-center gap-3 px-4">
-            {inWork ? <WorkTabs page={page} /> : <h1 className="text-base font-semibold">{title}</h1>}
+            {group ? <GroupTabs group={group} page={page} /> : <h1 className="text-base font-semibold">{title}</h1>}
             {!state.connected && (
               <span className="flex items-center gap-1 text-xs text-amber-600" title="Canlı bağlantı yok">
                 <WifiOff className="size-3.5" /> Bağlantı yok
