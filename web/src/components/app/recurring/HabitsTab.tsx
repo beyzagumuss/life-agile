@@ -284,6 +284,7 @@ export function HabitsTab({ kind }: { kind: HabitKind }) {
         <EmptyState title={`Takip ettiğin ${K.label.toLocaleLowerCase("tr")} yok.`} />
       ) : (
         <div className="space-y-2">
+          <h3 className="text-xs font-medium text-muted-foreground">Benim alışkanlıklarım</h3>
           {myHabits.map((h) => {
             const member = h.members.find((m) => m.userId === me)!;
             return (

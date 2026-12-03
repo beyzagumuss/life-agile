@@ -284,6 +284,29 @@ function DutiesTab() {
       return;
     await api.del(`/api/recurring/${r.id}`);
   };
+  const me = state.me?.id;
+  const mine = state.rules.filter((r) => me != null && r.assigneeIds.includes(me));
+  const others = state.rules.filter((r) => me == null || !r.assigneeIds.includes(me));
+  const renderRow = (r: RecurringRule) => (
+    <div key={r.id} className={cn("flex items-center gap-3 rounded-lg border p-3", !r.active && "opacity-50")}>
+      <Repeat className="size-4 shrink-0 text-muted-foreground" />
+      <button className="min-w-0 flex-1 text-left" onClick={() => setDraft({ ...r })}>
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <CategoryDot category={state.categories.find((c) => c.id === r.categoryId)} />
+          {r.title}
+          {!r.active && <span className="text-xs font-normal text-muted-foreground">(duraklatıldı)</span>}
+        </p>
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Clock className="size-3" /> {describeRule(r)}
+        </p>
+      </button>
+      <Assignees ids={r.assigneeIds} />
+      <SpBadge sp={r.defaultSp} />
+      <Button variant="ghost" size="icon" className="size-8" onClick={() => remove(r)} aria-label="Sil">
+        <Trash2 className="size-4" />
+      </Button>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -300,27 +323,19 @@ function DutiesTab() {
           </Button>
         </EmptyState>
       ) : (
-        <div className="space-y-2">
-          {state.rules.map((r) => (
-            <div key={r.id} className={cn("flex items-center gap-3 rounded-lg border p-3", !r.active && "opacity-50")}>
-              <Repeat className="size-4 shrink-0 text-muted-foreground" />
-              <button className="min-w-0 flex-1 text-left" onClick={() => setDraft({ ...r })}>
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  <CategoryDot category={state.categories.find((c) => c.id === r.categoryId)} />
-                  {r.title}
-                  {!r.active && <span className="text-xs font-normal text-muted-foreground">(duraklatıldı)</span>}
-                </p>
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="size-3" /> {describeRule(r)}
-                </p>
-              </button>
-              <Assignees ids={r.assigneeIds} />
-              <SpBadge sp={r.defaultSp} />
-              <Button variant="ghost" size="icon" className="size-8" onClick={() => remove(r)} aria-label="Sil">
-                <Trash2 className="size-4" />
-              </Button>
+        <div className="space-y-4">
+          {mine.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-medium text-muted-foreground">Benim sorumluluklarım</h3>
+              {mine.map(renderRow)}
             </div>
-          ))}
+          )}
+          {others.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-medium text-muted-foreground">Diğer sorumluluklar</h3>
+              {others.map(renderRow)}
+            </div>
+          )}
         </div>
       )}
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>

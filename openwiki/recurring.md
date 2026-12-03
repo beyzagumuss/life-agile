@@ -2,7 +2,7 @@
 
 Code: `server/src/domain/recurrence.ts`, `server/src/routes/recurring.ts`, `web/src/components/app/recurring/RecurringPage.tsx`.
 
-Recurring rules are duties with a fixed plan, for example work hours. The UI calls them "Sorumluluklar": the first tab of the Tekrarlayanlar page. Habits are separate tabs on the same page ([habits.md](habits.md)).
+Recurring rules are duties with a fixed plan, for example work hours. The UI calls them "Sorumluluklar": the first tab of the Tekrarlayanlar page. The list groups rules into two sections: "Benim sorumluluklarım" (any rule that includes the current user, solo or shared) and "Diğer sorumluluklar" (rules assigned only to other people), while keeping the assignee badges on each row. Habits are separate tabs on the same page with the same personal/other split ([habits.md](habits.md)).
 
 ## Rule
 
