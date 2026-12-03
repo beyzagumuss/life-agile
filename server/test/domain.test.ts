@@ -94,7 +94,7 @@ test("full planning cycle: carry-over, recurring, finish, stats", () => {
   assert.ok(listTasks(db, "t.sprint_id = ? AND t.recurring_rule_id = 1", s2.id).every((t) => t.sp === 1));
 
   finishPlanning(db);
-  const closed = sprintStats(db, { ...db.prepare("SELECT * FROM sprints WHERE id = ?").get(s1.id) as any, members: [] });
+  const closed = sprintStats(db, { ...getSprint(db, s1.id)!, members: [] });
   assert.equal(closed.totalDoneSp, 3 + 2);
   const s1Row = listTasks(db, "t.sprint_id = ?", s1.id);
   assert.ok(s1Row.every((t) => t.recurringRuleId !== null || t.status === "done"));
