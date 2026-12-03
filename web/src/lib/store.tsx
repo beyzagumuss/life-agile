@@ -18,7 +18,7 @@ import { setAppTimeZone } from "./dates";
 
 export type ViewFilter = "all" | "shared" | number;
 
-interface State {
+export interface State {
   ready: boolean;
   me: User | null;
   users: User[];

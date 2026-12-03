@@ -3,9 +3,10 @@
 // drag a sprint task from the side list onto the grid to add a part.
 // Touch: tap an empty slot for the chooser, tap an item to open it, press an item for 300 ms and drag to move it.
 // Phones: the week scrolls sideways; tap a slot to open the slot chooser, tap an item to open it.
-import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
-import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleCheck, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
+import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
+import { AllDayCard, bandClass, BandLabel, LookTitle, lookOf, PersonMarks, timedClass, timedStyle } from "./ItemLook";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -15,7 +16,7 @@ import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/stor
 import { useHolidays } from "@/lib/holidays";
 import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { CategoryDot, PageToolbar, SpBadge, UserAvatar, ViewTabs } from "../common";
+import { CategoryDot, PageToolbar, SpBadge, ViewTabs } from "../common";
 import { hoverProps, markStyle, usePartnerMark } from "@/lib/hover";
 import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
@@ -142,32 +143,7 @@ function dayLanes(bands: Item[], timedItems: Item[]): number[] {
   return people.size >= 2 ? [...people].sort((a, b) => a - b) : [];
 }
 
-/** Who an item belongs to: a person-color strip on the right edge and initial badges in the top-right corner. */
-/** Who an item belongs to: a soft person-color strip on the right edge and photo badges in the top-right corner. */
-function PersonMarks({ people }: { people: User[] }) {
-  if (people.length === 0) return null;
-  const strip =
-    people.length === 1
-      ? people[0].color
-      : `linear-gradient(to bottom, ${people.map((u, i) => `${u.color} ${(i * 100) / people.length}% ${((i + 1) * 100) / people.length}%`).join(", ")})`;
-  return (
-    <>
-      <span className="pointer-events-none absolute inset-y-0 right-0 w-[3px] opacity-70" style={{ background: strip }} aria-hidden />
-      <span className="pointer-events-none absolute top-0.5 right-1.5 hidden -space-x-1 @[64px]:flex" aria-hidden>
-        {people.map((u) => (
-          <UserAvatar key={u.id} user={u} className="size-3.5 text-[7px] ring-1 ring-background" />
-        ))}
-      </span>
-    </>
-  );
-}
-
-function hatch(color: string): React.CSSProperties {
-  return {
-    backgroundImage: `repeating-linear-gradient(135deg, color-mix(in oklab, ${color} 22%, transparent) 0 6px, color-mix(in oklab, ${color} 10%, transparent) 6px 12px)`,
-  };
-}
-
+/** A timed item on the hour grid, or (compact) an all-day card. The look is shared with Bugün (ItemLook.tsx). */
 function ItemBox({
   item,
   style,
@@ -191,68 +167,30 @@ function ItemBox({
   const markKey = item.kind === "block" ? `task:${item.task.id}` : item.kind === "event" ? `event:${item.event.id}` : `habit:${item.log.id}`;
   const mark = usePartnerMark(markKey);
   const share = hoverProps(markKey);
-  const isEvent = item.kind === "event";
-  const isHabit = item.kind === "habit";
-  const meta = isEvent ? kindMeta(item.event.kind) : null;
-  const category = item.kind === "block" ? state.categories.find((c) => c.id === item.task.categoryId) : null;
-  const color = isHabit ? item.habit.color : (meta?.color ?? category?.color ?? "#64748b");
-  const title = isHabit ? item.habit.name : isEvent ? item.event.title : item.task.title;
-  const parts = item.kind === "block" && item.task.blocks.length > 1 ? `${item.task.blocks.findIndex((b) => b.id === item.block.id) + 1}/${item.task.blocks.length}` : null;
-  const Icon = isHabit ? (item.habit.kind === "good" ? CircleCheck : TriangleAlert) : meta?.icon;
-  const people = (isHabit ? [item.log.userId] : isEvent ? item.event.attendeeIds : item.task.assigneeIds)
-    .map((id) => state.users.find((u) => u.id === id))
-    .filter((u): u is User => !!u);
+  const l = lookOf(state, item);
   const height = typeof style?.height === "number" ? style.height : 40;
+  const common = {
+    onPointerEnter: share.onPointerEnter,
+    onPointerLeave: share.onPointerLeave,
+    onPointerDown: (e: React.PointerEvent) => {
+      share.onPointerDown(e);
+      onPointerDown?.(e);
+    },
+    onClick,
+    title: `${l.title} · ${l.people.map((u) => u.name).join(" + ")}`,
+  };
+  const states = cn(
+    "select-none [-webkit-touch-callout:none]",
+    unmarked && "outline-2 outline-offset-[-2px] outline-amber-500 outline-dashed",
+    ghost ? "pointer-events-none opacity-70 shadow-lg" : "cursor-pointer",
+    mark && "ring-2",
+  );
+  if (compact) return <AllDayCard {...common} l={l} className={states} style={{ ...markStyle(mark), ...style }} />;
   return (
-    <div
-      onPointerEnter={share.onPointerEnter}
-      onPointerLeave={share.onPointerLeave}
-      onPointerDown={(e) => {
-        share.onPointerDown(e);
-        onPointerDown?.(e);
-      }}
-      onClick={onClick}
-      className={cn(
-        "overflow-hidden rounded-md py-0.5 pl-1.5 text-[11px] leading-tight select-none [-webkit-touch-callout:none]",
-        // Container query: the photo badges show (and take room) only when the item is at least 64 px wide.
-        "@container pr-1.5",
-        people.length > 1 ? "@[64px]:pr-9" : "@[64px]:pr-5",
-        compact ? "relative" : "absolute",
-        item.status === "done" && "opacity-55",
-        item.status === "missed" && "opacity-60",
-        unmarked && "outline-2 outline-offset-[-2px] outline-amber-500 outline-dashed",
-        ghost ? "pointer-events-none opacity-70 shadow-lg" : "cursor-pointer",
-        mark && "ring-2",
-      )}
-      style={{
-        backgroundColor: isEvent ? undefined : `color-mix(in oklab, ${color} 18%, var(--background))`,
-        ...(isEvent ? { ...hatch(color), backgroundColor: "var(--background)" } : {}),
-        // Habit log: an edge in its color (bad: dashed, good: solid), so it reads as "this happened", not as planned work.
-        // A good habit that is only planned (or missed) gets a dashed outline until it is done.
-        ...(isHabit
-          ? {
-              borderLeft: `2px ${item.habit.kind === "good" ? "solid" : "dashed"} ${color}`,
-              backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))`,
-              ...(item.habit.kind === "good" && item.log.status !== "done" && !unmarked ? { outline: `1px dashed ${color}`, outlineOffset: "-1px" } : {}),
-            }
-          : {}),
-        ...markStyle(mark),
-        ...style,
-      }}
-      title={`${title} · ${people.map((u) => u.name).join(" + ")}`}
-    >
-      <p className={cn("flex items-center gap-1 truncate font-medium", item.status === "missed" && "text-red-600 line-through dark:text-red-400")}>
-        {item.status === "done" && <Check className="size-3 shrink-0 text-emerald-600" />}
-        {item.status === "missed" && <X className="size-3 shrink-0" />}
-        {Icon && <Icon className="size-3 shrink-0" style={isHabit ? { color } : undefined} />}
-        {category && <CategoryDot category={category} className="size-1.5" />}
-        <span className="truncate">{title}</span>
-        {parts && <span className="shrink-0 font-normal text-muted-foreground">{parts}</span>}
-      </p>
-      {!compact && height >= 30 && (
-        <p className="truncate text-muted-foreground">{itemTime(item)}</p>
-      )}
-      <PersonMarks people={people} />
+    <div {...common} className={cn(timedClass(l), "absolute", states)} style={{ ...timedStyle(l), ...markStyle(mark), ...style }}>
+      <LookTitle l={l} />
+      {height >= 30 && <p className="truncate text-muted-foreground">{itemTime(item)}</p>}
+      <PersonMarks people={l.people} strip={!l.routine} />
       {mark && !ghost && (
         <span
           className="pointer-events-none absolute bottom-0.5 left-1.5 rounded px-1 text-[9px] leading-tight font-medium text-white"
@@ -286,7 +224,7 @@ function freeLabelMinute(band: Item, over: Item[]): number {
   }
 }
 
-/** A long item (8 h or more, e.g. a work day) as a soft band behind its hours, with a small label. */
+/** A long item (8 h or more, e.g. a work day) as a quiet dashed band behind its hours, with a small label (as on Bugün). */
 function LongBand({
   item,
   lane,
@@ -304,54 +242,21 @@ function LongBand({
   const { state } = useStore();
   const top = ((itemStart(item) - START_H * 60) / 60) * HOUR_PX;
   const height = ((itemEnd(item) - itemStart(item)) / 60) * HOUR_PX;
-  const isEvent = item.kind === "event";
-  const ids = isEvent ? item.event.attendeeIds : item.task.assigneeIds;
-  const title = isEvent ? item.event.title : item.task.title;
-  const meta = isEvent ? kindMeta(item.event.kind) : null;
-  const Icon = meta?.icon;
-  // Tasks: the person's color tells whose work day it is (shared: neutral).
-  const owner = ids.length === 1 ? state.users.find((u) => u.id === ids[0]) : null;
-  const color = owner?.color ?? "#64748b";
-  const bandStyle: React.CSSProperties = isEvent
-    ? { ...hatch(meta!.color), opacity: item.status === "missed" ? 0.35 : 0.6 }
-    : {
-        backgroundColor: `color-mix(in oklab, ${color} 13%, transparent)`,
-        borderLeftColor: `color-mix(in oklab, ${color} 70%, transparent)`,
-        opacity: item.status === "missed" ? 0.45 : 1,
-      };
+  const l = lookOf(state, item);
   return (
     <>
-      <div className={cn("pointer-events-none absolute", !isEvent && "border-l-2")} style={{ top, height, ...lane, ...bandStyle }} />
-      {/* Title like a task item: name, then the hours; photos on the right. */}
+      <div className={cn("pointer-events-none absolute", bandClass(item.status))} style={{ top, height, ...lane }} />
       <div className="pointer-events-none absolute" style={{ top: top + ((labelAt - itemStart(item)) / 60) * HOUR_PX, ...lane }}>
         <button
           type="button"
           onClick={onClick}
-          title={`${title} · ${itemTime(item)}`}
+          title={`${l.title} · ${itemTime(item)}`}
           className={cn(
-            "pointer-events-auto relative block w-full py-0.5 pr-1.5 pl-2 text-left text-[11px] leading-tight",
-            ids.length > 1 ? "@[64px]:pr-9" : "@[64px]:pr-5",
-            "@container",
+            "pointer-events-auto block w-full px-2 py-1 text-left",
             unmarked && "outline-2 outline-offset-[-2px] outline-amber-500 outline-dashed",
           )}
         >
-          <p
-            className={cn(
-              "flex items-center gap-1 truncate font-medium",
-              item.status === "done" && "text-muted-foreground",
-              item.status === "missed" && "text-red-600 line-through dark:text-red-400",
-            )}
-          >
-            {item.status === "done" && <Check className="size-3 shrink-0 text-emerald-600" />}
-            {Icon && <Icon className="size-3 shrink-0" style={{ color: meta!.color }} />}
-            <span className="truncate">{title}</span>
-          </p>
-          <p className="truncate text-muted-foreground">{itemTime(item)}</p>
-          <span className="absolute top-0.5 right-1 hidden -space-x-1 @[64px]:flex">
-            {ids.map((id) => (
-              <UserAvatar key={id} user={state.users.find((u) => u.id === id)} className="size-3.5 text-[7px] ring-1 ring-background" />
-            ))}
-          </span>
+          <BandLabel l={l} time={itemTime(item)} />
         </button>
       </div>
     </>
@@ -380,7 +285,7 @@ function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; s
         item.status === "done" && "opacity-55",
         item.status === "missed" && "text-red-600 line-through opacity-60 dark:text-red-400",
       )}
-      style={{ ...style, ...(isEvent ? { ...hatch(color), backgroundColor: "var(--background)" } : { backgroundColor: `color-mix(in oklab, ${color} 22%, var(--background))` }) }}
+      style={{ ...style, backgroundColor: `color-mix(in oklab, ${color} 20%, var(--background))`, borderLeft: `3px solid ${color}` }}
     >
       {item.status === "done" && <Check className="size-3 shrink-0 text-emerald-600" />}
       {Icon && <Icon className="size-3 shrink-0" />}

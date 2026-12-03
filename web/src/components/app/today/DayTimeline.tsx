@@ -23,6 +23,7 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { kindMeta } from "../calendar/eventMeta";
 import { Assignees, CategoryDot, SpBadge, UserAvatar } from "../common";
+import { bandClass, BandLabel, LookTitle, lookOf, PersonMarks, timedClass, timedStyle } from "../calendar/ItemLook";
 import { usePanel } from "../DetailPanel";
 import { useTaskDialog } from "../TaskDialog";
 
@@ -77,12 +78,6 @@ export function dragIdOf(it: DayItem): string | null {
   if (it.kind === "part") return it.block.endDate ? null : `part:${it.block.id}`;
   if (it.kind === "habit") return `habit:${it.log.id}`;
   return null;
-}
-
-function itemColor(it: DayItem, categoryColor: (id: number | null) => string | undefined): string {
-  if (it.kind === "part") return categoryColor(it.task.categoryId) ?? "#64748b";
-  if (it.kind === "event") return kindMeta(it.event.kind).color;
-  return it.habit.color;
 }
 
 /** One row of the list view (also the all-day row of the time view). */
@@ -305,7 +300,6 @@ export function TimeView({
     return () => clearInterval(t);
   }, []);
   const isToday = state.today === date;
-  const categoryColor = (id: number | null) => state.categories.find((c) => c.id === id)?.color;
 
   const allDay = items.filter((i) => !i.start);
   const timed = items
@@ -355,25 +349,28 @@ export function TimeView({
           </div>
         ))}
         <div className="absolute inset-y-0 right-1 left-12">
-          {bands.map(({ it, s, e }) => (
-            <button
-              key={it.key}
-              type="button"
-              onClick={() => open(it)}
-              className={cn(
-                "absolute inset-x-0 flex items-start rounded-md border border-dashed bg-muted/40 px-2 py-1 text-left text-[11px] text-muted-foreground hover:bg-muted/70",
-                it.status !== "planned" && "opacity-60",
-              )}
-              style={{ top: top(s), height: top(e) - top(s) }}
-              title={`${itemTitle(it)} · ${timeText(it.start, it.end)}`}
-            >
-              <span className="font-medium text-foreground">{itemTitle(it)}</span>&nbsp;· {timeText(it.start, it.end)}
-            </button>
-          ))}
+          {bands.map(({ it, s, e }) => {
+            const l = lookOf(state, it);
+            return (
+              <div key={it.key}>
+                <div className={cn("pointer-events-none absolute inset-x-0", bandClass(it.status))} style={{ top: top(s), height: top(e) - top(s) }} />
+                <button
+                  type="button"
+                  onClick={() => open(it)}
+                  className="absolute inset-x-0 block px-2 py-1 text-left"
+                  style={{ top: top(s) }}
+                  title={`${l.title} · ${timeText(it.start, it.end)}`}
+                >
+                  <BandLabel l={l} time={timeText(it.start, it.end)} />
+                </button>
+              </div>
+            );
+          })}
           {placed.map(({ it, s, e, lane, lanes }) => {
-            const color = itemColor(it, categoryColor);
+            const l = lookOf(state, it);
             const h = Math.max(22, top(e) - top(s) - 2);
             const id = dragIdOf(it);
+            const marks = h >= 34 && lanes <= 2;
             return (
               <DragBox
                 key={it.key}
@@ -383,29 +380,27 @@ export function TimeView({
                 tabIndex={0}
                 onClick={() => open(it)}
                 onKeyDown={(ev) => ev.key === "Enter" && open(it)}
-                className={cn(
-                  "absolute flex cursor-pointer gap-1.5 overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-xs shadow-sm",
-                  h < 40 ? "items-center" : "items-start",
-                  it.status !== "planned" && "opacity-60",
-                  it.kind === "habit" && "border border-dashed border-l-[3px]",
-                )}
+                className={cn(timedClass(l), "absolute flex cursor-pointer gap-1.5 pr-2", h < 40 ? "items-center" : "items-start")}
                 style={{
+                  ...timedStyle(l),
                   top: top(s) + 1,
                   height: h,
                   left: `calc(${(lane / lanes) * 100}% + 2px)`,
                   width: `calc(${100 / lanes}% - 4px)`,
-                  borderLeftColor: color,
-                  backgroundColor: `color-mix(in oklab, ${color} 16%, var(--background))`,
                 }}
               >
                 <div className="min-w-0 flex-1">
-                  <p className={cn("flex items-center gap-1 truncate font-medium", it.status === "missed" && "line-through")}>
-                    {it.kind === "habit" && <CircleCheck className="size-3 shrink-0" style={{ color }} />}
-                    <span className="truncate">{itemTitle(it)}</span>
-                  </p>
-                  {h >= 40 && <p className="truncate text-[11px] text-muted-foreground tabular-nums">{timeText(it.start, it.end)}</p>}
+                  <LookTitle l={l} />
+                  {h >= 40 && <p className="truncate text-muted-foreground tabular-nums">{timeText(it.start, it.end)}</p>}
                 </div>
-                {h >= 34 && lanes <= 2 && <Marks status={it.status} onChange={(st) => mark(it, st)} />}
+                {/* Whose it is: photos in the row (the mark buttons take the corner) and the person-color strip. */}
+                <span className="hidden shrink-0 -space-x-1 @[120px]:flex">
+                  {l.people.map((u) => (
+                    <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" />
+                  ))}
+                </span>
+                <PersonMarks people={l.people} strip={!l.routine} photos={false} />
+                {marks && <Marks status={it.status} onChange={(st) => mark(it, st)} />}
               </DragBox>
             );
           })}

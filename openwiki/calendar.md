@@ -21,13 +21,22 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 ## Who
 
-- Every calendar item shows its people with one soft person-color strip on the right edge (two colors for shared items). The category is the small dot before the title (no category border).
+- Every calendar item shows its people with one soft person-color strip on the right edge (two colors for shared items) and small photos. The category is the small dot before the title.
 - Photo badges (uploaded photo, else Google photo, else initial) sit in the top-right corner when the item is at least 64 px wide (CSS container query). Narrow items show only the strip, so the title stays readable.
 - Events show the same badges; there is no second attendee row.
 
+## Look (shared with Bugün)
+
+Bugün's time view and Takvim draw items with the same pieces (`web/src/components/app/calendar/ItemLook.tsx`, `lookOf`):
+
+- **Timed box:** a 3 px left edge in the category color (event: kind color; habit: habit color), a light tint of that color, the title line (status ✓ / ✕, icon or category dot, title, part number "2/3"), the time, and the person marks (color strip on the right, photos). Bugün also shows the ✓ / ✕ buttons when there is room.
+- **Routine:** items from a repeating rule (a task with a recurring rule, an event with a rule) are default things. They are drawn quiet: dashed outline, muted background, no color fill. Items of 8 hours or more are routine bands (below).
+- **All-day card:** Bugün's row look (bordered card, title line, photos). In a Takvim week column it is compact and shows the status icon instead of the buttons.
+- **Planned good habit:** dashed outline in the habit color until it is done.
+
 ## Long events and long task parts
 
-Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00:15–23:59" or a 09:00–18:00 work day such as a recurring "mesai") are drawn as a background band over their hours, not as a column item (`LongBand`). Events: hatched band. Task parts: a soft band in the owner's color (shared: neutral) with an owner-color edge.
+Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00:15–23:59" or a 09:00–18:00 work day such as a recurring "mesai") are drawn as a background band over their hours, not as a column item (`LongBand`). The band is quiet: a dashed outline, a muted background and a small label "Mesai · 09:00–18:00" with the photos on the right. No person-color fill.
 
 - Labels: each band has a title like a task item (title, then hours; photos top right when the lane is wide enough) at its start. When an item drawn over the band covers that place, the label moves down to the first free place in the band, 6 px below that item (`freeLabelMinute`), so labels never cover the text of other items. A click opens the item (a task opens with its part line for done / missed).
 - Person lanes (`dayLanes`): on a day with bands, when a band and another person's item (or two people's bands) share hours, the column splits into one lane per person (ordered by user id). A person's bands and their own items that overlap a band sit in that person's lane, so someone's class never sits inside the other person's work day; a person's own task may sit inside their own band. Shared items and items outside band hours use the full column.
