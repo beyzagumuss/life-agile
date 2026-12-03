@@ -186,21 +186,23 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
   return { sprints: stats, burndown: burndown(db, todayDate, userId), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
 }
 
-/** Stats of every non-archived habit (good and bad), from all logs or from one person's logs. */
+/** Stats of active habits: for one person (only habits they track, using their goal) or all people combined. */
 export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
   const logs = db.prepare(
     `SELECT date, start_time, end_time FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
   );
   return listHabits(db)
-    .filter((h) => !h.archived)
-    .map((h) =>
-      habitStats(
+    .filter((h) => !h.archived && (userId == null || h.members.some((m) => m.userId === userId)))
+    .map((h) => {
+      const member = userId != null ? h.members.find((m) => m.userId === userId) : undefined;
+      return habitStats(
         h,
         (logs.all(h.id, todayDate) as { date: string; start_time: string | null; end_time: string | null }[]).map((r) => ({
           date: r.date,
           minutes: logMinutes(r.start_time, r.end_time),
         })),
         todayDate,
-      ),
-    );
+        member ? { targetPeriod: member.targetPeriod, targetCount: member.targetCount, joinedDate: member.joinedDate } : undefined,
+      );
+    });
 }

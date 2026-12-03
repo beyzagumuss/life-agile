@@ -107,7 +107,14 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
   const me = state.me?.id;
   const kind: HabitKind = state.habits.find((h) => h.id === draft.habitId)?.kind ?? draft.kind ?? "bad";
   const K = HABIT_KIND[kind];
-  const active = state.habits.filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId));
+  const active = state.habits
+    .filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId))
+    .sort((a, b) => {
+      const uid = draft.userId ?? me;
+      const am = uid != null && a.members.some((m) => m.userId === uid) ? 0 : 1;
+      const bm = uid != null && b.members.some((m) => m.userId === uid) ? 0 : 1;
+      return am - bm || a.id - b.id;
+    });
   const [d, setD] = useState({
     habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
     userId: draft.userId ?? me ?? null,

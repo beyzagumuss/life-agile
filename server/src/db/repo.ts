@@ -8,6 +8,8 @@ import type {
   Comment,
   Epic,
   HabitLog,
+  HabitMember,
+  HabitPeriod,
   NotificationPrefs,
   RecurringRule,
   RetroItem,
@@ -228,7 +230,16 @@ export function getEpic(db: DB, id: number): Epic | null {
   return r ? mapEpic(r) : null;
 }
 
-export function mapHabit(r: Row): BadHabit {
+function mapHabitMember(r: Row): HabitMember {
+  return {
+    userId: r.user_id,
+    targetPeriod: (r.target_period === "week" || r.target_period === "month" ? r.target_period : "day") as HabitPeriod,
+    targetCount: Number(r.target_count ?? 1),
+    joinedDate: r.joined_date,
+  };
+}
+
+export function mapHabit(r: Row, members: HabitMember[] = []): BadHabit {
   return {
     id: r.id,
     name: r.name,
@@ -237,11 +248,27 @@ export function mapHabit(r: Row): BadHabit {
     archived: !!r.archived_at,
     createdDate: localNow(new Date(r.created_at)).date,
     sp: r.sp ?? null,
+    members,
   };
 }
 
 export function listHabits(db: DB): BadHabit[] {
-  return (db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all() as Row[]).map(mapHabit);
+  const byHabit = new Map<number, HabitMember[]>();
+  for (const r of db.prepare("SELECT * FROM habit_members ORDER BY user_id").all() as Row[]) {
+    const list = byHabit.get(r.habit_id) ?? [];
+    list.push(mapHabitMember(r));
+    byHabit.set(r.habit_id, list);
+  }
+  return (db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all() as Row[]).map((r) =>
+    mapHabit(r, byHabit.get(r.id) ?? []),
+  );
+}
+
+export function getHabit(db: DB, id: number): BadHabit | null {
+  const r = db.prepare("SELECT * FROM bad_habits WHERE id = ?").get(id) as Row | undefined;
+  if (!r) return null;
+  const members = (db.prepare("SELECT * FROM habit_members WHERE habit_id = ? ORDER BY user_id").all(id) as Row[]).map(mapHabitMember);
+  return mapHabit(r, members);
 }
 
 export function mapHabitLog(r: Row): HabitLog {

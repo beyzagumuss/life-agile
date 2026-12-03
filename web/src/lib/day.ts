@@ -77,13 +77,14 @@ export function useDayData(date: string) {
     [tasks, state.activeSprint, state.plannedSprint, date],
   );
 
-  // Good habits without a log (planned or done) of mine on this day.
+  // Good habits I track without a log (planned or done) on this day.
   const me = state.me?.id;
+  const isMine = (h: BadHabit) => me != null && h.members.some((m) => m.userId === me);
   const habitsToAdd = useMemo(
-    () => state.habits.filter((h) => h.kind === "good" && !h.archived && !logs.some((l) => l.habitId === h.id && l.userId === me && l.date === date)),
+    () => state.habits.filter((h) => h.kind === "good" && !h.archived && isMine(h) && !logs.some((l) => l.habitId === h.id && l.userId === me && l.date === date)),
     [state.habits, logs, me, date],
   );
-  const badHabits = useMemo(() => state.habits.filter((h) => h.kind === "bad" && !h.archived), [state.habits]);
+  const badHabits = useMemo(() => state.habits.filter((h) => h.kind === "bad" && !h.archived && isMine(h)), [state.habits, me]);
   /** My logs of this day (all kinds), for the reflect wizard. */
   const myLogs = useMemo(() => logs.filter((l) => l.userId === me && l.date === date), [logs, me, date]);
 

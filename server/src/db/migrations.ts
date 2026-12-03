@@ -382,4 +382,29 @@ export const MIGRATIONS: Migration[] = [
            i.date, i.end_date, i.start_time, i.end_time, i.status, i.sp, i.created_at, i.updated_at
     FROM habit_logs l JOIN calendar_items i ON i.id = l.item_id;
   `,
+  // 19: per-person habit membership and goals (target_period: day/week/month, target_count).
+  // Backfills existing habits from users who logged them, or the habit creator if there are no logs yet.
+  `
+  CREATE TABLE habit_members (
+    habit_id INTEGER NOT NULL REFERENCES bad_habits(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_period TEXT NOT NULL DEFAULT 'day' CHECK (target_period IN ('day', 'week', 'month')),
+    target_count INTEGER NOT NULL DEFAULT 1,
+    joined_date TEXT NOT NULL,
+    PRIMARY KEY (habit_id, user_id)
+  );
+  CREATE INDEX habit_members_user ON habit_members(user_id);
+  INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, joined_date)
+    SELECT DISTINCT l.habit_id, coalesce(l.user_id, b.user_id), 'day',
+           CASE WHEN b.kind = 'good' THEN 1 ELSE 0 END,
+           substr(b.created_at, 1, 10)
+    FROM habit_logs l JOIN bad_habits b ON b.id = l.habit_id
+    WHERE coalesce(l.user_id, b.user_id) IS NOT NULL;
+  INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, joined_date)
+    SELECT b.id, b.user_id, 'day',
+           CASE WHEN b.kind = 'good' THEN 1 ELSE 0 END,
+           substr(b.created_at, 1, 10)
+    FROM bad_habits b
+    WHERE NOT EXISTS (SELECT 1 FROM habit_members m WHERE m.habit_id = b.id);
+  `,
 ];

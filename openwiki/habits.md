@@ -11,11 +11,13 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 
 ## Rules
 
-- A habit (`bad_habits`) is shared by all users: a name and a color (for example one "Sigara" for both). `bad_habits.user_id` only records who created it.
+- A habit (`bad_habits`) is a shared definition (name, color, kind, optional default SP). People track it independently through `habit_members` (v19), which stores each member's `target_period` (`day`, `week`, or `month`), `target_count`, and `joined_date`.
+- Creating a habit adds the creator as a member. Another user can see active habits they do not track under "Diğer alışkanlıklar" and join with one click (`PUT /api/habits/:id/member`). A member can leave at any time (`DELETE /api/habits/:id/member`); past logs stay intact. Logging a habit for a user also adds them as a member if they are not one yet.
+- Each member chooses their own target: for example, user A can set "Kitap okuma" to 2 times per week while user B sets 3 times per week. Good habits default to daily (`day`, `1`); bad habits default to never (`day`, `0`) or an optional period limit (e.g., max 1 per week).
 - A log (`habit_logs`) is one time the habit happened: who did it (`user_id`, default the current user), date, optional start and end time, note, and a `status`. A bad habit log is a fact (`status` is always `done`). A good habit log can also be `planned` or `missed`.
 - An end time needs a start time and must be after it; otherwise the end time is dropped.
 - A habit with logs is archived, not deleted (`DELETE /api/habits/:id` archives it). A habit without logs is deleted. An archived habit takes no new logs, its old logs still show on the calendar, and it leaves the dashboard.
-- The Tekrarlayanlar page has two tabs, "İyi alışkanlıklar" and "Kötü alışkanlıklar" (`web/src/components/app/recurring/HabitsTab.tsx`). Each habit row shows the current user's stats (`GET /api/habit-stats?userId=`) and 8-week bars, and has rename, color, archive and a log button. Good habit: "Bugün yaptım" adds a log for today in one tap (disabled when today already has one). Bad habit: "Kaydet" opens the log form (time and note). A form at the bottom adds a habit of that kind.
+- The Tekrarlayanlar page has two tabs, "İyi alışkanlıklar" and "Kötü alışkanlıklar" (`web/src/components/app/recurring/HabitsTab.tsx`). Each tab shows the current user's tracked habits with their personal target picker, member avatars, stats (`GET /api/habit-stats?userId=`), 8-week bars, quick log, leave, and archive buttons. Below that, "Diğer alışkanlıklar" lists active habits tracked by other people with a "Katıl" button. A form at the bottom adds a new habit with an initial target.
 
 ## Calendar
 
@@ -27,7 +29,7 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 
 ## Dashboard stats
 
-`habitStats` (`server/src/domain/habits.ts`) per non-archived habit (`activeHabitStats` in `metrics.ts`). Logs after today are ignored. Weeks start on Monday; days are in `APP_TIMEZONE`.
+`habitStats` (`server/src/domain/habits.ts`) per non-archived habit (`activeHabitStats` in `metrics.ts`). When filtered to one user (`userId`), only habits that user tracks in `habit_members` are included, using that user's `targetPeriod`, `targetCount`, and `joinedDate`. Logs after today are ignored. Weeks start on Monday; days are in `APP_TIMEZONE`.
 
 | Stat | Definition |
 |---|---|
@@ -36,13 +38,15 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 | `lastWeekToDate` | Logs of last week from Monday to the same weekday as today. The week arrows compare `thisWeek` with this value, so a half week is not compared with a full week. |
 | `thisWeekMinutes`, `lastWeekToDateMinutes` | Sum of log lengths (end − start; logs without both times count 0) in the same two periods. |
 | `activeDays30` | Days with at least one log in the last 30 days. |
-| `streak` | Days in a row with a log, up to today. When today has no log yet, the run up to yesterday still counts (`loggedToday` = false). |
-| `longestStreak90` | Longest run of days in a row with a log in the last 90 days. |
+| `targetPeriod`, `targetCount` | Member's goal period (`day`, `week`, `month`) and target count. |
+| `periodDone`, `periodMet` | Logs in the current period (today, this week, or this month) and whether the goal is met. |
+| `streak` | Consecutive periods (`day`, `week`, or `month`) meeting the goal, up to the current or previous period. |
+| `longestStreak90` | Longest run of consecutive periods meeting the goal in the recent window (90 days, 13 weeks, or 12 months). |
 | `everLogged` | The habit has at least one log. |
 | `last30` | Logs in the last 30 days (today included). |
 | `weekly` | Log count of each of the last 8 weeks, oldest first. |
-| `cleanDays` | Days since the last log (0 = logged today). Without logs: days since the habit was added, plus one. |
-| `longestClean90` | Longest run of days without a log in the last 90 days, not before the day the habit was added. |
+| `cleanDays` | Days since the last log (0 = logged today). Without logs: days since `joinedDate` (or habit creation), plus one. |
+| `longestClean90` | Longest run of days without a log in the last 90 days, not before `joinedDate`. |
 
 Two panels:
 

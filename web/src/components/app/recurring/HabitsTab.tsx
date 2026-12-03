@@ -1,7 +1,7 @@
-// Good or bad habits tab of the Tekrarlayanlar page: the habits of one kind, my stats, quick log, add, edit and archive.
-// See openwiki/habits.md.
-import type { BadHabit, HabitKind, HabitStats } from "@shared/types.ts";
-import { Archive, ArchiveRestore, Check, Flame, Plus, Sparkles, Trophy } from "lucide-react";
+// Good or bad habits tab of the Tekrarlayanlar page: my tracked habits with personal goals,
+// other people's habits I can join, quick log, add, edit and archive. See openwiki/habits.md.
+import type { BadHabit, HabitKind, HabitMember, HabitPeriod, HabitStats } from "@shared/types.ts";
+import { Archive, ArchiveRestore, Check, Flame, Plus, Sparkles, Trophy, UserMinus, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,10 @@ import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { HABIT_COLORS, HABIT_KIND } from "../calendar/HabitLogForm";
-import { EmptyState } from "../common";
+import { EmptyState, UserAvatar } from "../common";
 import { usePanel } from "../DetailPanel";
 import { SpProp } from "../ItemFields";
-import { WeekBars } from "../HabitBits";
+import { HabitTargetPicker, periodLabel, streakUnit, targetLabel, WeekBars } from "../HabitBits";
 
 function Stat({ label, value, className, title }: { label: string; value: React.ReactNode; className?: string; title?: string }) {
   return (
@@ -24,7 +24,17 @@ function Stat({ label, value, className, title }: { label: string; value: React.
   );
 }
 
-function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitStats | undefined; onLogged: () => void }) {
+function HabitRow({
+  habit,
+  member,
+  stats,
+  onLogged,
+}: {
+  habit: BadHabit;
+  member: HabitMember;
+  stats: HabitStats | undefined;
+  onLogged: () => void;
+}) {
   const { state } = useStore();
   const panel = usePanel();
   const good = habit.kind === "good";
@@ -43,9 +53,22 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
     }
   };
 
+  const setTarget = async (targetPeriod: HabitPeriod, targetCount: number) => {
+    await api.put(`/api/habits/${habit.id}/member`, { targetPeriod, targetCount });
+    onLogged();
+  };
+
+  const leave = async () => {
+    await api.del(`/api/habits/${habit.id}/member`);
+    toast.success(`${habit.name}: takipten çıkıldı.`);
+    onLogged();
+  };
+
+  const unit = streakUnit(stats?.targetPeriod ?? member.targetPeriod);
+
   return (
     <div className={cn("space-y-2 rounded-lg border p-3", habit.archived && "opacity-55")}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="color"
           defaultValue={habit.color}
@@ -55,10 +78,24 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
         />
         <Input
           defaultValue={habit.name}
-          className="h-8 border-transparent px-1.5 font-medium shadow-none hover:border-input focus-visible:border-input"
+          className="h-8 min-w-32 flex-1 border-transparent px-1.5 font-medium shadow-none hover:border-input focus-visible:border-input"
           onBlur={(e) => e.target.value.trim() && e.target.value !== habit.name && void api.patch(`/api/habits/${habit.id}`, { name: e.target.value })}
           aria-label="Ad"
         />
+        <span className="flex shrink-0 -space-x-1" title={habit.members.map((m) => state.users.find((u) => u.id === m.userId)?.name).filter(Boolean).join(", ")}>
+          {habit.members.map((m) => {
+            const u = state.users.find((x) => x.id === m.userId);
+            return u ? <UserAvatar key={u.id} user={u} className="size-5 ring-1 ring-background" /> : null;
+          })}
+        </span>
+        {!habit.archived && (
+          <HabitTargetPicker
+            kind={habit.kind}
+            period={member.targetPeriod}
+            count={member.targetCount}
+            onChange={(p, c) => void setTarget(p, c)}
+          />
+        )}
         {/* Default SP of a new log (the log form can change it). */}
         <span title="Yeni kayıtların varsayılan SP'si" className="shrink-0">
           <SpProp value={habit.sp} onChange={(sp) => void api.patch(`/api/habits/${habit.id}`, { sp })} />
@@ -74,6 +111,18 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
           >
             {good ? <Check className="size-4" /> : <Plus className="size-4" />}
             {good ? (stats?.loggedToday ? "Bugün yapıldı" : "Bugün yaptım") : "Kaydet"}
+          </Button>
+        )}
+        {!habit.archived && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0 text-muted-foreground"
+            onClick={() => void leave()}
+            aria-label="Takipten çık"
+            title="Takipten çık (geçmiş kayıtların kalır)"
+          >
+            <UserMinus className="size-4" />
           </Button>
         )}
         <Button
@@ -92,14 +141,20 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
           {good ? (
             <>
               <Stat
+                label={periodLabel(stats.targetPeriod)}
+                value={`${stats.periodDone}/${stats.targetCount}`}
+                className={stats.periodMet ? "text-emerald-600" : "text-foreground"}
+                title={`Hedef: ${targetLabel(habit.kind, stats.targetPeriod, stats.targetCount)}`}
+              />
+              <Stat
                 label="Seri"
                 value={
                   <>
-                    <Flame className="size-3.5" /> {stats.streak} g
+                    <Flame className="size-3.5" /> {stats.streak} {unit}
                   </>
                 }
                 className={stats.streak ? "text-orange-500" : "text-muted-foreground"}
-                title={stats.loggedToday ? "Bugün yapıldı" : "Bugün henüz yapılmadı"}
+                title={stats.periodMet ? "Bu dönem hedefi tamamlandı" : "Bu dönem hedefi henüz tamamlanmadı"}
               />
               <Stat label="Bu hafta" value={stats.thisWeek} title={`Geçen hafta bu güne kadar: ${stats.lastWeekToDate}`} />
               <Stat label="30 gün" value={`${stats.activeDays30} g`} />
@@ -107,10 +162,10 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
                 label="Rekor"
                 value={
                   <>
-                    <Trophy className="size-3.5" /> {stats.longestStreak90} g
+                    <Trophy className="size-3.5" /> {stats.longestStreak90} {unit}
                   </>
                 }
-                title="Son 90 günde en uzun seri"
+                title="En uzun hedef serisi"
               />
             </>
           ) : (
@@ -125,6 +180,14 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
                 className="text-emerald-600"
                 title={`Son 90 günde en uzun temiz seri: ${stats.longestClean90} gün`}
               />
+              {stats.targetCount > 0 && (
+                <Stat
+                  label={periodLabel(stats.targetPeriod)}
+                  value={`${stats.periodDone}/${stats.targetCount}`}
+                  className={stats.periodMet ? "text-emerald-600" : "text-red-500"}
+                  title={`Limit: ${targetLabel(habit.kind, stats.targetPeriod, stats.targetCount)}`}
+                />
+              )}
               <Stat label="Bu hafta" value={stats.thisWeek} title={`Geçen hafta bu güne kadar: ${stats.lastWeekToDate}`} />
               <Stat label="30 gün" value={stats.last30} />
             </>
@@ -136,16 +199,67 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
   );
 }
 
+/** Active habit tracked by someone else: shows who tracks it and lets the current user join. */
+function OtherHabitRow({ habit, onJoined }: { habit: BadHabit; onJoined: () => void }) {
+  const { state } = useStore();
+  const [busy, setBusy] = useState(false);
+  const join = async () => {
+    setBusy(true);
+    try {
+      await api.put(`/api/habits/${habit.id}/member`, {
+        targetPeriod: "day",
+        targetCount: habit.kind === "good" ? 1 : 0,
+      });
+      toast.success(`${habit.name}: takibe eklendi.`);
+      onJoined();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm">
+      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: habit.color }} />
+      <span className="font-medium">{habit.name}</span>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {habit.members.map((m) => {
+          const u = state.users.find((x) => x.id === m.userId);
+          if (!u) return null;
+          return (
+            <span key={u.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
+              <UserAvatar user={u} className="size-4 text-[8px]" />
+              {u.name} · {targetLabel(habit.kind, m.targetPeriod, m.targetCount)}
+            </span>
+          );
+        })}
+      </div>
+      <Button type="button" size="sm" variant="outline" className="ml-auto h-7" disabled={busy} onClick={() => void join()}>
+        <UserPlus className="size-3.5" /> Katıl
+      </Button>
+    </div>
+  );
+}
+
 export function HabitsTab({ kind }: { kind: HabitKind }) {
   const { state } = useStore();
   const v = state.versions;
   const K = HABIT_KIND[kind];
-  const habits = state.habits.filter((h) => h.kind === kind).sort((a, b) => Number(a.archived) - Number(b.archived) || a.id - b.id);
+  const me = state.me?.id;
+  const allOfKind = state.habits.filter((h) => h.kind === kind).sort((a, b) => Number(a.archived) - Number(b.archived) || a.id - b.id);
+  const myHabits = allOfKind.filter((h) => me != null && h.members.some((m) => m.userId === me));
+  const otherHabits = allOfKind.filter((h) => !h.archived && (me == null || !h.members.some((m) => m.userId === me)));
+
   const [stats, setStats] = useState<HabitStats[]>([]);
   const [reload, setReload] = useState(0);
   const [name, setName] = useState("");
   const [color, setColor] = useState(HABIT_COLORS[kind][0]);
-  const me = state.me?.id;
+  const [targetPeriod, setTargetPeriod] = useState<HabitPeriod>("day");
+  const [targetCount, setTargetCount] = useState(kind === "good" ? 1 : 0);
+
+  useEffect(() => {
+    setTargetPeriod("day");
+    setTargetCount(kind === "good" ? 1 : 0);
+    setColor(HABIT_COLORS[kind][0]);
+  }, [kind]);
 
   useEffect(() => {
     if (me) void api.get<HabitStats[]>(`/api/habit-stats?userId=${me}`).then(setStats);
@@ -154,30 +268,56 @@ export function HabitsTab({ kind }: { kind: HabitKind }) {
   const add = async (e: { preventDefault(): void }) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await api.post("/api/habits", { name, color, kind });
+    await api.post("/api/habits", { name, color, kind, targetPeriod, targetCount });
     setName("");
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         {kind === "good"
-          ? "Sık yapmak istediğin şeyler. Art arda yapılan günler seri olur. Sayılar senin kayıtların."
-          : "Az yapmak istediğin şeyler. Kayıt yoksa temiz gün sayısı artar. Sayılar senin kayıtların."}{" "}
+          ? "Takip ettiğin iyi alışkanlıklar ve kişisel hedeflerin. Hedefine ulaştığın dönemler seri olur."
+          : "Takip ettiğin kötü alışkanlıklar. Sadece kendi takip ettiklerin için temiz gün ve istatistik hesaplanır."}{" "}
         Takvimde "Ekle → {K.label}" ile saatli kayıt da girebilirsin.
       </p>
-      {habits.length === 0 ? (
-        <EmptyState title={`Henüz ${K.label.toLocaleLowerCase("tr")} yok.`} />
+      {myHabits.length === 0 ? (
+        <EmptyState title={`Takip ettiğin ${K.label.toLocaleLowerCase("tr")} yok.`} />
       ) : (
         <div className="space-y-2">
-          {habits.map((h) => (
-            <HabitRow key={h.id} habit={h} stats={stats.find((s) => s.habitId === h.id)} onLogged={() => setReload((n) => n + 1)} />
+          {myHabits.map((h) => {
+            const member = h.members.find((m) => m.userId === me)!;
+            return (
+              <HabitRow
+                key={h.id}
+                habit={h}
+                member={member}
+                stats={stats.find((s) => s.habitId === h.id)}
+                onLogged={() => setReload((n) => n + 1)}
+              />
+            );
+          })}
+        </div>
+      )}
+      {otherHabits.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-medium text-muted-foreground">Diğer alışkanlıklar (istersen katıl)</h3>
+          {otherHabits.map((h) => (
+            <OtherHabitRow key={h.id} habit={h} onJoined={() => setReload((n) => n + 1)} />
           ))}
         </div>
       )}
-      <form onSubmit={add} className="flex items-center gap-2 rounded-lg border border-dashed p-3">
+      <form onSubmit={add} className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-3">
         <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 shrink-0 rounded border bg-transparent" aria-label="Renk" />
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={K.example} className="h-8" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={K.example} className="h-8 min-w-40 flex-1" />
+        <HabitTargetPicker
+          kind={kind}
+          period={targetPeriod}
+          count={targetCount}
+          onChange={(p, c) => {
+            setTargetPeriod(p);
+            setTargetCount(c);
+          }}
+        />
         <Button type="submit" size="sm" variant="secondary" disabled={!name.trim()}>
           <Plus className="size-4" /> Ekle
         </Button>

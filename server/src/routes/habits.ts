@@ -4,7 +4,7 @@ import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
-import { getHabitLog, listHabits, mapHabit, mapHabitLog } from "../db/repo.ts";
+import { getHabit, getHabitLog, listHabits, mapHabitLog } from "../db/repo.ts";
 import { motivationMessages } from "../domain/habits.ts";
 import { activeHabitStats } from "../domain/metrics.ts";
 import { addDays, today } from "../domain/time.ts";
@@ -16,6 +16,19 @@ function habitKind(x: unknown): "bad" | "good" {
   if (x === undefined || x === null || x === "bad") return "bad";
   if (x === "good") return "good";
   throw new HttpError(400, "kind must be bad or good");
+}
+
+function habitPeriod(x: unknown): "day" | "week" | "month" {
+  if (x === undefined || x === null || x === "day") return "day";
+  if (x === "week" || x === "month") return x;
+  throw new HttpError(400, "targetPeriod must be day, week or month");
+}
+
+function habitTargetCount(kind: "bad" | "good", x: unknown): number {
+  const def = kind === "good" ? 1 : 0;
+  if (x === undefined || x === null) return def;
+  const min = kind === "good" ? 1 : 0;
+  return v.int(x, "targetCount", min, 31, false)!;
 }
 
 type Row = Record<string, any>;
@@ -64,11 +77,23 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if (!name) throw new HttpError(400, "name required");
     const kind = habitKind(b.kind);
     const color = v.str(b.color ?? DEFAULT_COLOR[kind], "color", 20) || DEFAULT_COLOR[kind];
-    // Shared habit: user_id only records who created it.
-    const res = db
-      .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp) VALUES (?, ?, ?, ?, ?)")
-      .run(name, color, c.get("user").id, kind, v.points(b.sp, "sp"));
-    const habit = mapHabit(getHabitRow(db, Number(res.lastInsertRowid)));
+    const targetPeriod = habitPeriod(b.targetPeriod);
+    const targetCount = habitTargetCount(kind, b.targetCount);
+    const me = c.get("user").id;
+    const memberIds: number[] = Array.isArray(b.memberIds) && b.memberIds.length > 0 ? b.memberIds.map((x: unknown) => logUser(db, c, x)) : [me];
+    const joined = today();
+    const id = tx(db, () => {
+      const res = db
+        .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp) VALUES (?, ?, ?, ?, ?)")
+        .run(name, color, me, kind, v.points(b.sp, "sp"));
+      const habitId = Number(res.lastInsertRowid);
+      const ins = db.prepare(
+        "INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, joined_date) VALUES (?, ?, ?, ?, ?)",
+      );
+      for (const uid of memberIds) ins.run(habitId, uid, targetPeriod, targetCount, joined);
+      return habitId;
+    });
+    const habit = getHabit(db, id)!;
     emitHabits(db, c);
     return c.json(habit, 201);
   });
@@ -87,7 +112,36 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if ("archived" in b) db.prepare("UPDATE bad_habits SET archived_at = ? WHERE id = ?").run(b.archived ? nowIso() : null, id);
     if ("sp" in b) db.prepare("UPDATE bad_habits SET sp = ? WHERE id = ?").run(v.points(b.sp, "sp"), id);
     emitHabits(db, c);
-    return c.json(mapHabit(getHabitRow(db, id)));
+    return c.json(getHabit(db, id));
+  });
+
+  /** Join a habit or update a member's personal target (period and count). */
+  app.put("/habits/:id/member", async (c) => {
+    const id = idParam(c);
+    const row = getHabitRow(db, id);
+    const kind = habitKind(row.kind);
+    const b = await body(c);
+    const userId = logUser(db, c, b.userId);
+    const targetPeriod = habitPeriod(b.targetPeriod);
+    const targetCount = habitTargetCount(kind, b.targetCount);
+    db.prepare(
+      `INSERT INTO habit_members (habit_id, user_id, target_period, target_count, joined_date)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(habit_id, user_id) DO UPDATE SET target_period = excluded.target_period, target_count = excluded.target_count`,
+    ).run(id, userId, targetPeriod, targetCount, today());
+    emitHabits(db, c);
+    return c.json(getHabit(db, id));
+  });
+
+  /** Leave a habit (stops tracking for that user; past logs stay). */
+  app.delete("/habits/:id/member", (c) => {
+    const id = idParam(c);
+    getHabitRow(db, id);
+    const q = c.req.query("userId");
+    const userId = logUser(db, c, q ? Number(q) : undefined);
+    db.prepare("DELETE FROM habit_members WHERE habit_id = ? AND user_id = ?").run(id, userId);
+    emitHabits(db, c);
+    return c.json(getHabit(db, id));
   });
 
   /** A habit with logs is archived (its stats stay); a habit without logs is deleted. */
@@ -135,15 +189,21 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const status = logStatus(habit.kind, b.status);
     // A new log takes the habit's default SP unless the request sets one.
     const sp = "sp" in b ? v.points(b.sp, "sp") : ((habit.sp as number | null) ?? null);
-    const logId = tx(db, () => {
+    const { logId, joined } = tx(db, () => {
       const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
-      return Number(
+      const newId = Number(
         db
           .prepare("INSERT INTO habit_logs (item_id, habit_id, user_id, note, created_by) VALUES (?, ?, ?, ?, ?)")
           .run(itemId, habitId, userId, note, c.get("user").id).lastInsertRowid,
       );
+      const nowDay = today();
+      const m = db
+        .prepare("INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, joined_date) VALUES (?, ?, 'day', ?, ?)")
+        .run(habitId, userId, habit.kind === "good" ? 1 : 0, date < nowDay ? date : nowDay);
+      return { logId: newId, joined: Number(m.changes) > 0 };
     });
     const log = getHabitLog(db, logId)!;
+    if (joined) emitHabits(db, c);
     emit(c, "habitLog.upsert", log);
     logActivity(db, c, "create", "habitLog", log.id, status === "planned" ? `"${habit.name}" planladı` : `"${habit.name}" kaydı ekledi`);
     return c.json(log, 201);

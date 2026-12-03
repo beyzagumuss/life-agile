@@ -21,7 +21,7 @@ import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
-import { WeekBars } from "../HabitBits";
+import { periodLabel, streakUnit, targetLabel, WeekBars } from "../HabitBits";
 
 import { AXIS, Panel, SOURCE_COLOR, Tile, TOOLTIP } from "./parts";
 import { SprintReport, useSprintReport } from "./SprintReport";
@@ -93,26 +93,51 @@ function SprintRow({ s }: { s: SprintStats }) {
 }
 
 /** Good habits: more is better. Week change (to the same weekday) is green when it rises. Definitions: openwiki/habits.md. */
-function GoodHabitsPanel({ habits, className }: { habits: HabitStats[]; className?: string }) {
+function GoodHabitsPanel({ habits, person, className }: { habits: HabitStats[]; person: number | null; className?: string }) {
+  const { state } = useStore();
   return (
     <Panel
       className={className}
       title="İyi alışkanlıklar"
-      hint="Çok olan iyidir. Seri: art arda yapılan gün. Çubuklar: son 8 hafta."
+      hint="Çok olan iyidir. Seri: hedefi tutturulan art arda dönem. Çubuklar: son 8 hafta."
     >
       {habits.length === 0 && (
-        <p className="text-sm text-muted-foreground">Henüz iyi alışkanlık yok. Takvimde "Ekle → İyi alışkanlık" ile ekleyin.</p>
+        <p className="text-sm text-muted-foreground">Takip edilen iyi alışkanlık yok. Tekrarlayanlar sayfasından ekleyin veya katılın.</p>
       )}
       <div className="space-y-4">
         {habits.map((h) => {
           const diff = h.thisWeek - h.lastWeekToDate;
+          const unit = streakUnit(h.targetPeriod);
+          const def = state.habits.find((x) => x.id === h.habitId);
           return (
             <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex w-48 min-w-0 items-center gap-2">
+              <div className="flex w-52 min-w-0 items-center gap-2">
                 <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
                 <span className="truncate text-sm font-medium">{h.name}</span>
+                {person != null ? (
+                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {targetLabel("good", h.targetPeriod, h.targetCount)}
+                  </span>
+                ) : (
+                  def && (
+                    <span className="flex shrink-0 -space-x-1">
+                      {def.members.map((m) => {
+                        const u = state.users.find((x) => x.id === m.userId);
+                        return u ? <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" /> : null;
+                      })}
+                    </span>
+                  )
+                )}
               </div>
               <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
+                {person != null && (
+                  <div title={`Hedef: ${targetLabel("good", h.targetPeriod, h.targetCount)}`}>
+                    <p>{periodLabel(h.targetPeriod)}</p>
+                    <p className={cn("text-base font-semibold", h.periodMet ? "text-emerald-600" : "text-foreground")}>
+                      {h.periodDone}/{h.targetCount}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p>Bu hafta</p>
                   <p className="flex items-center gap-1 text-base font-semibold text-foreground">
@@ -132,16 +157,16 @@ function GoodHabitsPanel({ habits, className }: { habits: HabitStats[]; classNam
                   <p>30 gün</p>
                   <p className="text-base font-semibold text-foreground">{h.activeDays30} g</p>
                 </div>
-                <div title={h.loggedToday ? "Bugün yapıldı" : "Bugün henüz yapılmadı"}>
+                <div title={h.periodMet ? "Bu dönem hedefi tamamlandı" : "Bu dönem hedefi henüz tamamlanmadı"}>
                   <p>Seri</p>
                   <p className={cn("flex items-center gap-1 text-base font-semibold", h.streak ? "text-orange-500" : "text-muted-foreground")}>
-                    <Flame className="size-3.5" /> {h.streak} g
+                    <Flame className="size-3.5" /> {h.streak} {unit}
                   </p>
                 </div>
-                <div title="Son 90 günde en uzun seri">
+                <div title="En uzun hedef serisi">
                   <p>Rekor</p>
                   <p className="flex items-center gap-1 text-base font-semibold text-foreground">
-                    <Trophy className="size-3.5" /> {h.longestStreak90} g
+                    <Trophy className="size-3.5" /> {h.longestStreak90} {unit}
                   </p>
                 </div>
                 <WeekBars h={h} />
@@ -211,7 +236,8 @@ function CarryOverPanel({ rows, className }: { rows: Metrics["carryOver"]; class
 }
 
 /** Bad habits: lower is better. Week change is green when it drops. Definitions: openwiki/habits.md. */
-function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: string }) {
+function HabitsPanel({ habits, person, className }: { habits: HabitStats[]; person: number | null; className?: string }) {
+  const { state } = useStore();
   return (
     <Panel
       className={className}
@@ -219,16 +245,32 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
       hint="Az olan iyidir. Çubuklar: son 8 hafta. Temiz: son kayıttan bu yana geçen gün."
     >
       {habits.length === 0 && (
-        <p className="text-sm text-muted-foreground">Henüz kötü alışkanlık yok. Takvimde "Ekle → Kötü alışkanlık" ile ekleyin.</p>
+        <p className="text-sm text-muted-foreground">Takip edilen kötü alışkanlık yok. Tekrarlayanlar sayfasından ekleyin veya katılın.</p>
       )}
       <div className="space-y-4">
         {habits.map((h) => {
           const diff = h.thisWeek - h.lastWeekToDate;
+          const def = state.habits.find((x) => x.id === h.habitId);
           return (
             <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex w-48 min-w-0 items-center gap-2">
+              <div className="flex w-52 min-w-0 items-center gap-2">
                 <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
                 <span className="truncate text-sm font-medium">{h.name}</span>
+                {person != null && h.targetCount > 0 ? (
+                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {targetLabel("bad", h.targetPeriod, h.targetCount)}
+                  </span>
+                ) : (
+                  person == null &&
+                  def && (
+                    <span className="flex shrink-0 -space-x-1">
+                      {def.members.map((m) => {
+                        const u = state.users.find((x) => x.id === m.userId);
+                        return u ? <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" /> : null;
+                      })}
+                    </span>
+                  )
+                )}
               </div>
               <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
                 <div>
@@ -246,6 +288,14 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
                     )}
                   </p>
                 </div>
+                {person != null && h.targetCount > 0 && (
+                  <div title={`Limit: ${targetLabel("bad", h.targetPeriod, h.targetCount)}`}>
+                    <p>{periodLabel(h.targetPeriod)}</p>
+                    <p className={cn("text-base font-semibold", h.periodMet ? "text-emerald-600" : "text-red-500")}>
+                      {h.periodDone}/{h.targetCount}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p>30 gün</p>
                   <p className="text-base font-semibold text-foreground">{h.last30}</p>
@@ -327,8 +377,8 @@ export default function DashboardPage() {
       <div className="space-y-4">
         {picker}
         <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />
-        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} />
-        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} />
+        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} person={person} />
+        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} person={person} />
       </div>
     );
 
@@ -487,9 +537,9 @@ export default function DashboardPage() {
 
         <CarryOverPanel rows={m.carryOver} />
 
-        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} className="lg:col-span-2" />
+        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} person={person} className="lg:col-span-2" />
 
-        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} className="lg:col-span-2" />
+        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} person={person} className="lg:col-span-2" />
 
         <Panel title="Plan dışı işler" hint="Sprint başladıktan sonra eklenen işler (change request). Pay: tamamlanan SP içindeki oranı.">
           <table className="w-full text-sm">

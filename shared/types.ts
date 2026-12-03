@@ -66,10 +66,21 @@ export interface EventRule {
 }
 
 export type HabitKind = "bad" | "good";
+export type HabitPeriod = "day" | "week" | "month";
+
+/** Per-person membership and goal for a habit. */
+export interface HabitMember {
+  userId: number;
+  targetPeriod: HabitPeriod;
+  /** Good habit: minimum times per period (>= 1). Bad habit: maximum allowed per period (0 = avoid). */
+  targetCount: number;
+  /** Local date (YYYY-MM-DD) the user started tracking this habit. */
+  joinedDate: string;
+}
 
 /**
- * A shared habit. "bad": something to do less (for example smoking). "good": something to do often (for example reading).
- * Each log says who did it. Archived habits keep their logs and stats.
+ * A habit definition. "bad": something to do less (for example smoking). "good": something to do often (for example reading).
+ * Each member tracks it independently with their own target. Archived habits keep their logs and stats.
  */
 export interface BadHabit {
   id: number;
@@ -77,10 +88,12 @@ export interface BadHabit {
   color: string;
   kind: HabitKind;
   archived: boolean;
-  /** Local date the habit was added (start of the clean-day count). */
+  /** Local date the habit was added (fallback start of the clean-day count). */
   createdDate: string;
   /** Default SP of a new log. */
   sp: number | null;
+  /** People tracking this habit, each with their own target. */
+  members: HabitMember[];
 }
 
 /**
@@ -125,11 +138,18 @@ export interface HabitStats {
   everLogged: boolean;
   /** Days with a log in the last 30 days. */
   activeDays30: number;
-  /** Days in a row with a log, up to today (or up to yesterday when today has no log yet). */
+  /** Goal period (day, week, month) and target count for this person. */
+  targetPeriod: HabitPeriod;
+  targetCount: number;
+  /** Done logs in the current period (today, this week, or this month). */
+  periodDone: number;
+  /** True when the current period meets the goal (good: >= targetCount; bad: <= targetCount). */
+  periodMet: boolean;
+  /** Consecutive periods (days/weeks/months) meeting the goal, up to the current or previous period. */
   streak: number;
   /** True when today already has a log. */
   loggedToday: boolean;
-  /** Longest run of days in a row with a log in the last 90 days. */
+  /** Longest streak in the recent window (90 days, 13 weeks, or 12 months). */
   longestStreak90: number;
 }
 
