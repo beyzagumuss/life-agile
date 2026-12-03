@@ -5,7 +5,7 @@ A habit has a kind (`bad_habits.kind`, v15):
 - **Bad** ("kötü alışkanlık"): something a person wants to do less, for example smoking. Lower is better.
 - **Good** ("iyi alışkanlık"): something a person wants to do often, for example reading or a walk. More is better; days in a row make a streak.
 
-A habit is not a task: it has no SP and no sprint. A bad habit log has no done/missed mark; a good habit log can be planned and then marked (see [Planned good habits](#planned-good-habits)). Duties with a fixed time (for example work hours) stay recurring tasks ([recurring.md](recurring.md)). Both kinds use the same tables (`bad_habits`, `habit_logs`), routes and form; the kind only changes texts, colors, icons and stats. Moving a recurring task to a good habit is a manual step (no automatic data migration).
+A habit is not a task: it has no sprint. A habit can have a default SP (the SP pill on its row in Tekrarlayanlar); each new log takes it, and the log form can change it. A log's SP counts for its person (see [data-model.md](data-model.md#sp-rules)). A bad habit log has no done/missed mark; a good habit log can be planned and then marked (see [Planned good habits](#planned-good-habits)). Duties with a fixed time (for example work hours) stay recurring tasks ([recurring.md](recurring.md)). Both kinds use the same tables (`bad_habits`, `habit_logs`), routes and form; the kind only changes texts, colors, icons and stats. Moving a recurring task to a good habit is a manual step (no automatic data migration).
 
 Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/components/app/calendar/HabitLogForm.tsx`, `web/src/components/app/MotivationBanner.tsx`.
 
@@ -22,7 +22,7 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 - Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form lists only habits of that kind. A pill row below it has "Kim" (who did it), Zaman (the one-day ruler picker, see [calendar.md](calendar.md#date-and-time-pickers-ruler-family)) and, for good habits, Durum. Then a note. It can also add a new shared habit of that kind.
 - A log shows like an event: habit color tint, a left edge (bad: dashed, with a warning icon; good: solid, with a check icon) and the photo of the person who did it. Logs without time sit in the all-day row.
 - Logs can be dragged and resized. They are never a long band or a multi-day bar.
-- Logs are not in the unmarked list, do not count as busy hours and do not affect SP or sprint metrics.
+- Logs are not in the unmarked list and do not count as busy hours. A log with SP counts in the sprint SP of its person (planned unless missed, done when done).
 - The person filter shows a person's own habit logs; "Ortak" hides them.
 
 ## Dashboard stats

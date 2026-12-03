@@ -161,6 +161,8 @@ function CapacityPanel({ sprint }: { sprint: Sprint }) {
         const past = pastSp(stats, u.id);
         const suggestion = suggestTarget(stats, u.id, free, busy[u.id] ?? 0);
         const target = sprint.members.find((m) => m.userId === u.id)?.targetSp ?? 0;
+        // SP of this week's events and habit logs: it takes from the target like tasks do.
+        const split = stats.find((s) => s.sprint.id === sprint.id)?.perUser.find((p) => p.userId === u.id)?.bySource;
         return (
           <div key={u.id} className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -185,6 +187,15 @@ function CapacityPanel({ sprint }: { sprint: Sprint }) {
                 />
                 SP
               </label>
+              {split && (split.event.planned > 0 || split.habit.planned > 0) && (
+                <span className="w-full text-xs text-muted-foreground">
+                  {[split.event.planned > 0 && `Etkinlikler: ${fmtSp(split.event.planned)} SP`, split.habit.planned > 0 && `Alışkanlıklar: ${fmtSp(split.habit.planned)} SP`]
+                    .filter(Boolean)
+                    .join(" · ")}{" "}
+                  · görevlere kalan{" "}
+                  <b className="text-foreground">{fmtSp(Math.max(0, target - split.event.planned - split.habit.planned))} SP</b>
+                </span>
+              )}
               {past && (
                 <span className="w-full text-xs text-muted-foreground">
                   Geçmiş: ortalama <b className="text-foreground">{fmtSp(past.all)} SP</b> · son 3 sprint {fmtSp(past.last3)} · en iyi{" "}

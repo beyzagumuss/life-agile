@@ -131,10 +131,10 @@ Clicking a task part opens the task view directly (`openTask(taskId, { blockId }
 ## Events
 
 - `calendar_events`: general events outside sprints (kind: `meet` buluşma, `guest` misafir, `out` dışarıda, `busy` meşgul, `other` diğer). Attendees: one or both users. Optional time.
-- Events do not count in SP or metrics. The estimation step shows busy hours per person and the target suggestion uses them.
+- Events can have SP (the "SP" field of the event form; for a series it is the default of each occurrence). The SP counts for each attendee, in planned SP and, when marked done, in done SP (see [data-model.md](data-model.md#sp-rules)). Events without SP count only as busy hours: the estimation step shows them per person and the target suggestion subtracts them.
 - Repeating events: `event_rules` (daily / weekdays / weekly mask, optional time, `start_date`). `GET /api/items` and `GET /api/calendar-events?from&to` create the missing occurrences in the range (only dates ≥ `start_date`; an existing `(rule_id, occurrence_date)` is skipped, and a unique index stops duplicates).
 - Editing one occurrence changes only that occurrence. Editing the rule updates future `planned` occurrences. Deleting the rule soft-deletes it and removes future planned occurrences; past ones stay.
-- Busy hours of a user in a range = event minutes inside the range for events the user attends, status not `missed` (`eventMinutesIn`): timed events by their real span (a multi-day or overnight event is cut to the range), all-day days = 8 h each.
+- Busy hours of a user in a range = event minutes inside the range for events the user attends, status not `missed`, without SP (`eventMinutesIn`): timed events by their real span (a multi-day or overnight event is cut to the range), all-day days = 8 h each.
 
 ## Convert a task to recurring
 

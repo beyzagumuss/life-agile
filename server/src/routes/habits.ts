@@ -65,7 +65,9 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const kind = habitKind(b.kind);
     const color = v.str(b.color ?? DEFAULT_COLOR[kind], "color", 20) || DEFAULT_COLOR[kind];
     // Shared habit: user_id only records who created it.
-    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id, kind) VALUES (?, ?, ?, ?)").run(name, color, c.get("user").id, kind);
+    const res = db
+      .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp) VALUES (?, ?, ?, ?, ?)")
+      .run(name, color, c.get("user").id, kind, v.points(b.sp, "sp"));
     const habit = mapHabit(getHabitRow(db, Number(res.lastInsertRowid)));
     emitHabits(db, c);
     return c.json(habit, 201);
@@ -83,6 +85,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     }
     if ("color" in b) db.prepare("UPDATE bad_habits SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20) || DEFAULT_COLOR[habitKind(row.kind)], id);
     if ("archived" in b) db.prepare("UPDATE bad_habits SET archived_at = ? WHERE id = ?").run(b.archived ? nowIso() : null, id);
+    if ("sp" in b) db.prepare("UPDATE bad_habits SET sp = ? WHERE id = ?").run(v.points(b.sp, "sp"), id);
     emitHabits(db, c);
     return c.json(mapHabit(getHabitRow(db, id)));
   });
@@ -130,8 +133,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const note = v.str(b.note ?? "", "note", 2000);
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
+    // A new log takes the habit's default SP unless the request sets one.
+    const sp = "sp" in b ? v.points(b.sp, "sp") : ((habit.sp as number | null) ?? null);
     const logId = tx(db, () => {
-      const itemId = insertItem(db, "habit", { date, startTime, endTime, status });
+      const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
       return Number(
         db
           .prepare("INSERT INTO habit_logs (item_id, habit_id, user_id, note, created_by) VALUES (?, ?, ?, ?, ?)")
@@ -166,7 +171,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
     tx(db, () => {
       db.prepare("UPDATE habit_logs SET habit_id = ?, user_id = ?, note = ? WHERE id = ?").run(habitId, userId, note, id);
-      updateItem(db, "habit", id, { date, startTime, endTime, status });
+      updateItem(db, "habit", id, { date, startTime, endTime, status, sp: "sp" in b ? v.points(b.sp, "sp") : undefined });
     });
     const log = getHabitLog(db, id)!;
     emit(c, "habitLog.upsert", log);

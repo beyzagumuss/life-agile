@@ -61,6 +61,12 @@ Class-table inheritance. The shared fields of a calendar item live in one table;
 - People stay where they were: task assignees, event attendees and the log's `user_id`.
 - Migration 17 (`server/src/db/migration17.ts`) is a function: it copies the rows in id order, then checks the counts per type, no NULL or duplicate `item_id`, every shared value through the views, and `PRAGMA foreign_key_check`. A failed check throws, and the transaction rolls back to v16. This is the one non-additive migration (approved data move, see AGENTS.md).
 
+### v18: SP for events and habit logs
+
+- `calendar_items.sp` (REAL, nullable): SP of one event or one habit log. Task parts leave it NULL (they use the task SP).
+- `event_rules.sp`, `bad_habits.sp`: default SP, copied to each new occurrence or log. A rule change also sets it on future planned occurrences.
+- The three views are recreated with `sp`. See [SP rules](#sp-rules).
+
 ### v12: task_embeddings
 `task_id` (PK, cascade delete), `model`, `text_hash` (SHA-1 of the embedded text), `vector` (256 float32, normalized), `updated_at`. Rebuilt when the text or the model changes. See [suggest.md](suggest.md).
 
@@ -134,5 +140,16 @@ v2 also adds `tasks.progress_manual` (0–100 or NULL) and `tasks.missed_at`. Si
 
 ## SP rules
 
-- Person SP done in a sprint = sum of `sp` of `done` tasks in that sprint where the person is an assignee.
-- Total SP done = sum of `sp` of `done` tasks (a shared task counts once in the total, once per person in person numbers).
+SP has three sources (`SprintStats.bySource`, and `bySource` of each person):
+
+| Source | Planned | Done | Who |
+|---|---|---|---|
+| Task | `points` of the sprint's tasks (not cancelled) | tasks with status `done` | each assignee |
+| Event | `sp` of events that start in the sprint dates, not `missed` | events marked `done` | each attendee |
+| Habit log | `sp` of logs dated in the sprint, not `missed` | logs with status `done` | the log's person |
+
+- Person planned / done SP = the sum of the three sources. The target stays the total capacity, so events and habits leave less room for tasks.
+- Total SP = the same sum, but a shared task or an event with two attendees counts once.
+- A closed sprint keeps the done SP per person it had at close (`done_sp_snapshot`, now with events and habits). Sprints closed before v18 have no event or habit SP.
+- Velocity, hit rate and "Bu sprint" use the totals with all sources.
+- Busy hours (`/api/busy`) count only events without SP. An event with SP already takes from the target.

@@ -12,7 +12,7 @@ import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "../ConfirmDialog";
-import { MarkProp, PeopleProp, WhenProp } from "../ItemFields";
+import { MarkProp, PeopleProp, SpProp, WhenProp } from "../ItemFields";
 
 export interface HabitLogDraft {
   id?: number;
@@ -25,6 +25,7 @@ export interface HabitLogDraft {
   endTime?: string | null;
   note?: string;
   status?: MarkStatus;
+  sp?: number | null;
 }
 
 export const HABIT_COLORS: Record<HabitKind, string[]> = {
@@ -115,6 +116,8 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     endTime: draft.endTime ?? null,
     note: draft.note ?? "",
     status: draft.status ?? ("done" as MarkStatus),
+    // undefined: not set here; a new log then takes the habit's default SP.
+    sp: draft.sp as number | null | undefined,
   });
   const [adding, setAdding] = useState(active.length === 0);
   const [busy, setBusy] = useState(false);
@@ -127,7 +130,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     if (!d.habitId || !d.userId || busy) return;
     setBusy(true);
     try {
-      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, ...(kind === "good" ? { status: d.status } : {}) };
+      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, ...(kind === "good" ? { status: d.status } : {}), ...(d.sp !== undefined ? { sp: d.sp } : {}) };
       if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
       else await api.post<HabitLog>("/api/habit-logs", body);
       onClose();
@@ -193,6 +196,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
             onChange={(p) => set({ ...(p.date ? { date: p.date } : {}), ...("startTime" in p ? { startTime: p.startTime ?? null } : {}), ...("endTime" in p ? { endTime: p.endTime ?? null } : {}) })}
           />
           {kind === "good" && <MarkProp status={d.status} onChange={(status) => set({ status })} />}
+          <SpProp value={d.sp !== undefined ? d.sp : (state.habits.find((h) => h.id === d.habitId)?.sp ?? null)} onChange={(sp) => set({ sp })} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>

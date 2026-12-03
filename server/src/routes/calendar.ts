@@ -81,6 +81,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       startTime: v.time(b.startTime, "startTime"),
       endTime: v.time(b.endTime, "endTime"),
       attendeeIds: attendees(db, b.attendeeIds ?? [c.get("user").id]),
+      sp: v.points(b.sp, "sp"),
     };
     const userId = c.get("user").id;
     let created: number[];
@@ -126,6 +127,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       patch.status = b.status;
     }
     if ("attendeeIds" in b) patch.attendeeIds = attendees(db, b.attendeeIds);
+    if ("sp" in b) patch.sp = v.points(b.sp, "sp");
     const ev = updateEvent(db, id, patch);
     emit(c, "calendarEvent.upsert", ev);
     return c.json(ev);
@@ -181,6 +183,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     if ("startTime" in b) cols.start_time = v.time(b.startTime, "startTime");
     if ("endTime" in b) cols.end_time = v.time(b.endTime, "endTime");
     if ("active" in b) cols.active = b.active ? 1 : 0;
+    if ("sp" in b) cols.sp = v.points(b.sp, "sp");
     tx(db, () => {
       const keys = Object.keys(cols);
       if (keys.length)

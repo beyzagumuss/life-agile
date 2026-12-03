@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { BadHabit } from "../../shared/types.ts";
 import { habitStats } from "../src/domain/habits.ts";
 
-const habit: BadHabit = { id: 1, name: "Sigara", color: "#ef4444", kind: "bad", archived: false, createdDate: "2026-09-01" };
+const habit: BadHabit = { id: 1, name: "Sigara", color: "#ef4444", kind: "bad", archived: false, createdDate: "2026-09-01", sp: null };
 // 2026-12-02 is a Wednesday; its week starts on Monday 2026-11-30.
 const today = "2026-12-02";
 

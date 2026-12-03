@@ -33,6 +33,7 @@ export function mapEvent(r: Row): CalendarEvent {
     status: r.status,
     ruleId: r.rule_id ?? null,
     attendeeIds: ids(r.attendee_ids),
+    sp: r.sp ?? null,
     updatedAt: r.updated_at,
   };
 }
@@ -50,6 +51,7 @@ export function mapEventRule(r: Row): EventRule {
     startDate: r.start_date,
     active: !!r.active,
     attendeeIds: ids(r.attendee_ids),
+    sp: r.sp ?? null,
   };
 }
 
@@ -83,6 +85,8 @@ export interface EventInput {
   startTime: string | null;
   endTime: string | null;
   attendeeIds: number[];
+  /** SP of the event (each attendee spends it); for a rule, the default of each occurrence. */
+  sp?: number | null;
 }
 
 /** Events use the same span rules as task parts (cleanSpan in blocks.ts). */
@@ -93,7 +97,7 @@ export function createEvent(db: DB, input: EventInput, userId: number, ruleId: n
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(input.date, input.endDate, input.startTime, input.endTime);
   const now = nowIso();
   return tx(db, () => {
-    const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end }, now);
+    const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end, sp: input.sp }, now);
     const res = db
       .prepare("INSERT INTO calendar_events (item_id, title, note, kind, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(itemId, input.title, input.note, input.kind, ruleId, ruleId ? input.date : null, userId);
@@ -115,7 +119,7 @@ export function updateEvent(
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(next.date, next.endDate, next.startTime, next.endTime);
   tx(db, () => {
     db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ? WHERE id = ?").run(next.title, next.note, next.kind, id);
-    updateItem(db, "event", id, { date: next.date, endDate, startTime: start, endTime: end, status: next.status });
+    updateItem(db, "event", id, { date: next.date, endDate, startTime: start, endTime: end, status: next.status, sp: next.sp ?? null });
     if (patch.attendeeIds) setAttendees(db, "calendar_event_attendees", id, patch.attendeeIds);
   });
   return getEvent(db, id);
@@ -132,10 +136,10 @@ export function createEventRule(db: DB, input: EventRuleInput, userId: number): 
   return tx(db, () => {
     const res = db
       .prepare(
-        `INSERT INTO event_rules (title, note, kind, freq, weekdays_mask, start_time, end_time, start_date, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO event_rules (title, note, kind, freq, weekdays_mask, start_time, end_time, start_date, created_by, sp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.title, input.note, input.kind, input.freq, input.weekdaysMask, start, end, input.startDate, userId);
+      .run(input.title, input.note, input.kind, input.freq, input.weekdaysMask, start, end, input.startDate, userId, input.sp ?? null);
     const id = Number(res.lastInsertRowid);
     setAttendees(db, "event_rule_attendees", id, input.attendeeIds);
     return getEventRule(db, id)!;
@@ -164,7 +168,7 @@ export function materializeEvents(db: DB, from: string, to: string, onlyRuleId?:
         const date = addDays(from, i);
         if (date < rule.startDate || !ruleHitsDay(rule, weekdayIndex(date))) continue;
         if (exists.get(rule.id, date)) continue;
-        const itemId = insertItem(db, "event", { date, startTime: rule.startTime, endTime: rule.endTime }, now);
+        const itemId = insertItem(db, "event", { date, startTime: rule.startTime, endTime: rule.endTime, sp: rule.sp }, now);
         const id = Number(insert.run(itemId, rule.title, rule.note, rule.kind, rule.id, date).lastInsertRowid);
         setAttendees(db, "calendar_event_attendees", id, rule.attendeeIds);
         created.push(id);
@@ -201,7 +205,7 @@ export function syncFutureEvents(db: DB, ruleId: number, fromDate: string): { ch
         continue;
       }
       db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ? WHERE id = ?").run(rule.title, rule.note, rule.kind, r.id);
-      updateItem(db, "event", r.id, { startTime: rule.startTime, endTime: rule.endTime });
+      updateItem(db, "event", r.id, { startTime: rule.startTime, endTime: rule.endTime, sp: rule.sp });
       setAttendees(db, "calendar_event_attendees", r.id, rule.attendeeIds);
       changed.push(r.id);
     }
@@ -233,13 +237,16 @@ export function eventMinutesIn(
   return Math.max(0, hi - lo);
 }
 
-/** Hours of events the user attends in [from, to]. Missed events do not count. */
+/**
+ * Hours of events the user attends in [from, to]. Missed events do not count. Events with SP do not count either:
+ * their SP already takes from the target (planned SP), so the hours would count twice.
+ */
 export function busyHours(db: DB, userId: number, from: string, to: string): number {
   const rows = db
     .prepare(
       `SELECT e.date, e.end_date, e.start_time, e.end_time FROM v_calendar_events e
        JOIN calendar_event_attendees a ON a.event_id = e.id AND a.user_id = ?
-       WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed'`,
+       WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed' AND e.sp IS NULL`,
     )
     .all(userId, to, from) as { date: string; end_date: string | null; start_time: string | null; end_time: string | null }[];
   const minutes = rows.reduce(

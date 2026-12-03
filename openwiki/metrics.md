@@ -14,7 +14,8 @@ The dashboard has a selector "Toplam · <person> · <person>" (saved per device 
 
 | Metric | Definition |
 |---|---|
-| Velocity | SP done per sprint: total and per person. Line for the target. |
+| Velocity | SP done per sprint (tasks, events and habit logs): total and per person. Line for the target. |
+| SP dağılımı | Done SP per sprint as stacked bars: tasks, events, habit logs (`SprintStats.bySource`). The person filter applies. |
 | Target hit rate | Share of closed sprints where SP done ≥ target, per person and total. |
 | Burndown | Active sprint: remaining SP at the end of each day vs ideal line. Remaining = planned SP − SP done until that day (`done_at`). |
 | Carry-over rate | Per sprint: tasks with `carried_from_sprint_id` = previous sprint / (tasks in the previous sprint + carried tasks). Tile: last sprint. Panel "Devreden iş oranı": a line per sprint, the last sprint with its change from the sprint before (green when it drops), the average, and carried/base task counts. Lower is better. |

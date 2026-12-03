@@ -236,6 +236,7 @@ export function mapHabit(r: Row): BadHabit {
     kind: r.kind === "good" ? "good" : "bad",
     archived: !!r.archived_at,
     createdDate: localNow(new Date(r.created_at)).date,
+    sp: r.sp ?? null,
   };
 }
 
@@ -253,6 +254,7 @@ export function mapHabitLog(r: Row): HabitLog {
     endTime: r.end_time ?? null,
     note: r.note,
     status: r.status ?? "done",
+    sp: r.sp ?? null,
     updatedAt: r.updated_at,
   };
 }

@@ -35,6 +35,8 @@ export interface CalendarEvent {
   status: MarkStatus;
   ruleId: number | null;
   attendeeIds: number[];
+  /** Story points: counted for each attendee (an event takes time from the sprint). */
+  sp: number | null;
   updatedAt: string;
 }
 
@@ -59,6 +61,8 @@ export interface EventRule {
   startDate: string;
   active: boolean;
   attendeeIds: number[];
+  /** Default SP of each new occurrence. */
+  sp: number | null;
 }
 
 export type HabitKind = "bad" | "good";
@@ -75,6 +79,8 @@ export interface BadHabit {
   archived: boolean;
   /** Local date the habit was added (start of the clean-day count). */
   createdDate: string;
+  /** Default SP of a new log. */
+  sp: number | null;
 }
 
 /**
@@ -91,6 +97,8 @@ export interface HabitLog {
   endTime: string | null;
   note: string;
   status: MarkStatus;
+  /** Story points, counted for the person who did it. */
+  sp: number | null;
   updatedAt: string;
 }
 
@@ -354,11 +362,18 @@ export interface Bootstrap {
   holidays: string | null;
 }
 
+export type SpSource = "task" | "event" | "habit";
+/** Planned and done SP per source (planned excludes missed events and habit logs). */
+export type SpSplit = Record<SpSource, { planned: number; done: number }>;
+
 export interface SprintStats {
   sprint: Sprint;
   totalPlannedSp: number;
   totalDoneSp: number;
-  perUser: { userId: number; plannedSp: number; doneSp: number; targetSp: number }[];
+  /** Totals of tasks, events and habit logs (an event or shared task counts once). */
+  perUser: { userId: number; plannedSp: number; doneSp: number; targetSp: number; bySource: SpSplit }[];
+  /** SP by source for the whole sprint. */
+  bySource: SpSplit;
   taskCount: number;
   doneCount: number;
   carriedInCount: number;

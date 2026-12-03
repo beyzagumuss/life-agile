@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { HABIT_COLORS, HABIT_KIND } from "../calendar/HabitLogForm";
 import { EmptyState } from "../common";
 import { usePanel } from "../DetailPanel";
+import { SpProp } from "../ItemFields";
 import { WeekBars } from "../HabitBits";
 
 function Stat({ label, value, className, title }: { label: string; value: React.ReactNode; className?: string; title?: string }) {
@@ -58,6 +59,10 @@ function HabitRow({ habit, stats, onLogged }: { habit: BadHabit; stats: HabitSta
           onBlur={(e) => e.target.value.trim() && e.target.value !== habit.name && void api.patch(`/api/habits/${habit.id}`, { name: e.target.value })}
           aria-label="Ad"
         />
+        {/* Default SP of a new log (the log form can change it). */}
+        <span title="Yeni kayıtların varsayılan SP'si" className="shrink-0">
+          <SpProp value={habit.sp} onChange={(sp) => void api.patch(`/api/habits/${habit.id}`, { sp })} />
+        </span>
         {!habit.archived && (
           <Button
             size="sm"

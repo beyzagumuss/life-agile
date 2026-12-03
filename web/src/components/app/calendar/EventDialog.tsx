@@ -11,7 +11,7 @@ import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { EVENT_KINDS } from "./eventMeta";
 import { useConfirm } from "../ConfirmDialog";
-import { MarkProp, PeopleProp, WhenProp } from "../ItemFields";
+import { MarkProp, PeopleProp, SpProp, WhenProp } from "../ItemFields";
 import { Choice, Muted, PopoverValue } from "../TaskView";
 
 export interface EventDraft {
@@ -26,6 +26,7 @@ export interface EventDraft {
   endTime?: string | null;
   attendeeIds?: number[];
   status?: MarkStatus;
+  sp?: number | null;
 }
 
 type Repeat = "none" | RecurringFreq;
@@ -59,6 +60,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
     endTime: draft.endTime ?? null,
     attendeeIds: draft.attendeeIds ?? (state.me ? [state.me.id] : []),
     status: draft.status ?? ("planned" as MarkStatus),
+    sp: draft.sp ?? null,
   });
   const [repeat, setRepeat] = useState<Repeat>("none");
   const [mask, setMask] = useState(0);
@@ -77,6 +79,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
       startTime: d.startTime,
       endTime: d.startTime ? d.endTime : null,
       attendeeIds: d.attendeeIds,
+      sp: d.sp,
     };
     // A later end day makes it a multi-day event (with or without times).
     const endDate = d.endDate && d.endDate > d.date ? d.endDate : null;
@@ -169,6 +172,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
             oneDay={!canSpan}
             dateDisabled={wholeSeries}
           />
+          <SpProp value={d.sp} onChange={(sp) => set({ sp })} />
           {!editing && (
             <PopoverValue
               look="pill"

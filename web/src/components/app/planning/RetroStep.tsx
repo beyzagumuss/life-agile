@@ -36,7 +36,15 @@ export function useSprintStats(): SprintStats[] {
   const [stats, setStats] = useState<SprintStats[]>([]);
   useEffect(() => {
     void api.get<SprintStats[]>("/api/sprints").then(setStats);
-  }, [state.activeSprint?.id, state.plannedSprint?.id]);
+    // Event and habit-log SP count in the sprint numbers, so their changes reload them too.
+  }, [
+    state.activeSprint?.id,
+    state.plannedSprint?.id,
+    state.versions["calendarEvent.upsert"],
+    state.versions["calendarEvent.delete"],
+    state.versions["habitLog.upsert"],
+    state.versions["habitLog.delete"],
+  ]);
   return stats;
 }
 

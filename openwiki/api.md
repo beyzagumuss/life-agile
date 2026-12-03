@@ -68,14 +68,14 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/habits` | `{name, color?, kind?}` (`kind`: `bad` default, or `good`). Habits are shared ([habits.md](habits.md)) |
-| PATCH | `/api/habits/:id` | `{name?, color?, archived?, kind?}` |
+| GET/POST | `/api/habits` | `{name, color?, kind?, sp?}` (`sp`: default SP of new logs) (`kind`: `bad` default, or `good`). Habits are shared ([habits.md](habits.md)) |
+| PATCH | `/api/habits/:id` | `{name?, color?, archived?, kind?, sp?}` |
 | GET | `/api/habit-stats?userId=` | `HabitStats[]` of active habits, from one person's logs or (no `userId`) from all logs |
 | GET | `/api/motivation` | Motivation lines of the current user, best first (`MotivationMessage[]`, may be empty) |
 | DELETE | `/api/habits/:id` | Archives a habit with logs, deletes one without logs. Returns `{ok, archived}` |
 | GET | `/api/habit-logs?from=&to=` | Logs in the range (max 63 days) |
-| POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?, status?}` (`userId`: who did it, default own user; `status`: `planned` \| `done` \| `missed`, default `done`, only `done` for a bad habit). 400 for an archived habit |
-| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, userId?, date?, startTime?, endTime?, note?, status?}` |
+| POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?, status?, sp?}` (`sp`: default from the habit; `userId`: who did it, default own user; `status`: `planned` \| `done` \| `missed`, default `done`, only `done` for a bad habit). 400 for an archived habit |
+| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, userId?, date?, startTime?, endTime?, note?, status?, sp?}` |
 
 ## Categories, recurring, availability
 
@@ -116,13 +116,13 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 |---|---|---|
 | GET | `/api/items?from=&to=` | All calendar items of the range (overlap, max 62 days) as `CalendarItem[]`: `{type: "part", taskId, block}`, `{type: "event", event}`, `{type: "habit", log}`. Creates missing event occurrences first. The client hook is `useCalendarItems` (`web/src/lib/items.ts`) |
 | GET | `/api/calendar-events?from=&to=` | Events in range (max 62 days). Creates missing occurrences of event rules first |
-| POST | `/api/calendar-events` | `{title, kind, date, endDate?, startTime?, endTime?, note?, attendeeIds, repeat?: {freq, weekdaysMask}}` (`endDate` only for one-off events; max 32 days). With `repeat` it creates a rule; returns the created events |
-| PATCH | `/api/calendar-events/:id` | Any field, `status` (`planned`/`done`/`missed`) |
+| POST | `/api/calendar-events` | `{title, kind, date, endDate?, startTime?, endTime?, note?, attendeeIds, sp?, repeat?: {freq, weekdaysMask}}` (with `repeat`, `sp` is the rule default) (`endDate` only for one-off events; max 32 days). With `repeat` it creates a rule; returns the created events |
+| PATCH | `/api/calendar-events/:id` | Any field, `status` (`planned`/`done`/`missed`), `sp` |
 | DELETE | `/api/calendar-events/:id` | One-off: deletes. Occurrence of a series: marks it `missed` (so the rule does not create it again) |
 | GET | `/api/event-rules` | Active series |
-| PATCH/DELETE | `/api/event-rules/:id` | Edit or soft-delete a series; future planned occurrences follow |
+| PATCH/DELETE | `/api/event-rules/:id` | Edit or soft-delete a series (`sp` is the default of the occurrences); future planned occurrences follow |
 | GET | `/api/calendar?from=&to=` | Tasks that have parts in the range (also closed sprints) |
-| GET | `/api/busy?from=&to=` | `[{userId, hours}]` event hours per user |
+| GET | `/api/busy?from=&to=` | `[{userId, hours}]` event hours per user (events without SP only) |
 | POST | `/api/tasks/:id/to-recurring` | `{freq, weekdaysMask?, startTime?, endTime?, assigneeIds?, defaultSp?}` → `{rule, linked}` |
 
 ## Metrics and push

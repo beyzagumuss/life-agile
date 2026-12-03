@@ -194,3 +194,41 @@ test("GET /api/items lists parts, events and habit logs of a range; deletes leav
   await call("DELETE", `/api/habit-logs/${log.data.id}`);
   assert.equal((db.prepare("SELECT count(*) AS n FROM calendar_items").get() as any).n, 0);
 });
+
+test("SP for events and habit logs: each attendee and the log's person; split by source; busy hours skip SP events", async () => {
+  const { db, call } = setup();
+  const s1 = startPlanning(db, "2026-11-11");
+  finishPlanning(db);
+  const day = s1.startDate;
+  await call("POST", "/api/tasks", { title: "İş", sp: 3, sprintId: s1.id, assigneeIds: [1] });
+  // Event with SP 2 for both people, done; event without SP for Alice (busy hours only).
+  const ev = await call("POST", "/api/calendar-events", { title: "Düğün", kind: "out", date: day, startTime: "10:00", endTime: "14:00", attendeeIds: [1, 2], sp: 2 });
+  assert.equal(ev.data[0].sp, 2);
+  await call("PATCH", `/api/calendar-events/${ev.data[0].id}`, { status: "done" });
+  await call("POST", "/api/calendar-events", { title: "Doktor", kind: "out", date: day, startTime: "16:00", endTime: "17:00", attendeeIds: [1] });
+  // Habit with a default SP of 1: Bob's log takes it, a missed log does not count as planned.
+  const h = await call("POST", "/api/habits", { name: "Spor", color: "#10b981", kind: "good", sp: 1 });
+  assert.equal(h.data.sp, 1);
+  const log = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "planned" });
+  assert.equal(log.data.sp, 1);
+  await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "missed" });
+  // Out of the sprint dates: not counted.
+  await call("POST", "/api/calendar-events", { title: "Sonra", kind: "out", date: s1.endDate.replace(/\d\d$/, (d) => String(Number(d) + 1).padStart(2, "0")), attendeeIds: [1], sp: 5 });
+
+  const stats = (await call("GET", "/api/sprints")).data.find((s: any) => s.sprint.id === s1.id);
+  assert.deepEqual(stats.bySource, { task: { planned: 3, done: 0 }, event: { planned: 2, done: 2 }, habit: { planned: 1, done: 0 } });
+  assert.equal(stats.totalPlannedSp, 6); // the event counts once in the total
+  const alice = stats.perUser.find((p: any) => p.userId === 1);
+  const bob = stats.perUser.find((p: any) => p.userId === 2);
+  assert.deepEqual([alice.plannedSp, alice.doneSp], [5, 2]);
+  assert.deepEqual([bob.plannedSp, bob.doneSp], [3, 2]);
+  assert.deepEqual(bob.bySource.habit, { planned: 1, done: 0 });
+  // Busy hours: only the event without SP (1 h).
+  const busy = await call("GET", `/api/busy?from=${s1.startDate}&to=${s1.endDate}`);
+  assert.equal(busy.data.find((b: any) => b.userId === 1).hours, 1);
+  // A log can change its SP; the habit default does not change old logs.
+  const patched = await call("PATCH", `/api/habit-logs/${log.data.id}`, { sp: 0.5 });
+  assert.equal(patched.data.sp, 0.5);
+  await call("PATCH", `/api/habits/${h.data.id}`, { sp: 2 });
+  assert.equal((await call("PATCH", `/api/habit-logs/${log.data.id}`, { note: "x" })).data.sp, 0.5);
+});

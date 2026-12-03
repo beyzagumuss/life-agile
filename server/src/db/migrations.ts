@@ -361,4 +361,25 @@ export const MIGRATIONS: Migration[] = [
   `,
   // 17: one calendar_items table (shared date, time and status of parts, events and habit logs); a checked data move.
   migration17,
+  // 18: SP for events and habit logs (calendar_items.sp; task parts keep using the task SP), with defaults on
+  // event rules and habits. The views get the new column.
+  `
+  ALTER TABLE calendar_items ADD COLUMN sp REAL;
+  ALTER TABLE event_rules ADD COLUMN sp REAL;
+  ALTER TABLE bad_habits ADD COLUMN sp REAL;
+  DROP VIEW v_task_blocks;
+  DROP VIEW v_calendar_events;
+  DROP VIEW v_habit_logs;
+  CREATE VIEW v_task_blocks AS
+    SELECT b.id, b.task_id, b.item_id, i.date, i.end_date, i.start_time, i.end_time, i.status, i.sp, i.created_at, i.updated_at
+    FROM task_blocks b JOIN calendar_items i ON i.id = b.item_id;
+  CREATE VIEW v_calendar_events AS
+    SELECT e.id, e.title, e.note, e.kind, e.rule_id, e.occurrence_date, e.created_by, e.item_id,
+           i.date, i.end_date, i.start_time, i.end_time, i.status, i.sp, i.created_at, i.updated_at
+    FROM calendar_events e JOIN calendar_items i ON i.id = e.item_id;
+  CREATE VIEW v_habit_logs AS
+    SELECT l.id, l.habit_id, l.user_id, l.note, l.created_by, l.item_id,
+           i.date, i.end_date, i.start_time, i.end_time, i.status, i.sp, i.created_at, i.updated_at
+    FROM habit_logs l JOIN calendar_items i ON i.id = l.item_id;
+  `,
 ];

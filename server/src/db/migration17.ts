@@ -21,8 +21,8 @@ function check(ok: boolean, what: string): void {
   if (!ok) throw new Error(`migration 17 check failed: ${what}`);
 }
 
-/** The views that read a detail row with its shared fields. Recreate them when calendar_items gets a column. */
-export const ITEM_VIEWS = `
+/** The views of v17 (frozen; migration 18 recreates them with `sp`). */
+const ITEM_VIEWS = `
   CREATE VIEW v_task_blocks AS
     SELECT b.id, b.task_id, b.item_id, i.date, i.end_date, i.start_time, i.end_time, i.status, i.created_at, i.updated_at
     FROM task_blocks b JOIN calendar_items i ON i.id = b.item_id;

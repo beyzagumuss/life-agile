@@ -39,14 +39,14 @@
 ## Events
 
 - General events outside sprints: buluşma, misafir, dışarıda, meşgul, diğer. One or both people. Optional time. Optional repeat.
-- Events are information only: no SP, no metrics. The estimation step shows event hours per person and the target suggestion subtracts them (8 h = 1 day).
+- Events can have SP: it counts for each attendee and takes from the week's target. Events without SP are information only: the estimation step shows their hours per person and the target suggestion subtracts them (8 h = 1 day). The estimation step also shows "Etkinlikler: N SP · Alışkanlıklar: M SP · görevlere kalan X SP" per person.
 - An event can be marked Gerçekleşti / Gerçekleşmedi.
 - A one-off event without time can last several days (end date); it shows as one bar across the days.
 - The event form has the task view layout: title, then "kind · people · status" as plain text with pickers, then badges (day and time or several days, repeat, "only this occurrence / whole series") and a note.
 
 ## Habits (good and bad)
 
-- A person can track bad habits (for example smoking). They are not tasks: no SP, no sprint, no done/missed mark.
+- A person can track bad habits (for example smoking). They are not tasks: no sprint, no done/missed mark. A habit log can have SP (default from the habit).
 - A log is added on the calendar like an event (day, optional time) and shows there.
 - The dashboard shows per habit: this week vs last week, 30 days, clean days and the last 8 weeks. See [habits.md](habits.md).
 - A person can also track good habits (for example reading). Recurring tasks stay for duties (for example work hours). The dashboard shows streaks for good habits.

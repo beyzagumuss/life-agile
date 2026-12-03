@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
 import { WeekBars } from "../HabitBits";
 
+/** Colors of the SP sources (tasks use the primary color). */
+const SOURCE_COLOR = { event: "#f59e0b", habit: "#10b981" };
 const AXIS = { fontSize: 11, fill: "var(--muted-foreground)" };
 const TOOLTIP = {
   contentStyle: {
@@ -365,6 +367,8 @@ export default function DashboardPage() {
     target: s.perUser.reduce((a, p) => a + p.targetSp, 0),
     total: s.totalDoneSp,
   }));
+  // Done SP per source (with a person filter: that person's items).
+  const split = m.sprints.map((s) => ({ name: `S${s.sprint.number}`, task: s.bySource.task.done, event: s.bySource.event.done, habit: s.bySource.habit.done }));
   const burn = m.burndown.map((b) => ({ ...b, name: fmt(b.date, "EEE") }));
   const catTotal = Math.max(1, ...m.categories.map((c) => c.recentSp));
 
@@ -431,6 +435,23 @@ export default function DashboardPage() {
                 <Line dataKey="total" name="Tamamlanan" stroke="var(--foreground)" strokeWidth={2} dot={{ r: 4 }} />
                 <Line dataKey="target" name="Hedef" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="4 4" dot={false} />
               </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+
+        <Panel title="SP dağılımı" hint="Sprint başına tamamlanan SP: görevler, etkinlikler ve alışkanlıklar.">
+          <div className="h-56">
+            <ResponsiveContainer>
+              <BarChart data={split} margin={{ left: -20, right: 4, top: 4 }}>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={false} />
+                <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} />
+                <Tooltip {...TOOLTIP} />
+                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="task" name="Görevler" stackId="sp" fill="var(--primary)" maxBarSize={28} />
+                <Bar dataKey="event" name="Etkinlikler" stackId="sp" fill={SOURCE_COLOR.event} maxBarSize={28} />
+                <Bar dataKey="habit" name="Alışkanlıklar" stackId="sp" fill={SOURCE_COLOR.habit} radius={[4, 4, 0, 0]} maxBarSize={28} />
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </Panel>
