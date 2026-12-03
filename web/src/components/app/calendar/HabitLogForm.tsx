@@ -1,5 +1,6 @@
-// Create / edit a habit log (good or bad): a fact that happened (no done/missed mark). See openwiki/habits.md.
-import type { BadHabit, HabitKind, HabitLog } from "@shared/types.ts";
+// Create / edit a habit log. A bad habit log is a fact; a good habit log can be planned, then done or missed.
+// See openwiki/habits.md.
+import type { BadHabit, HabitKind, HabitLog, MarkStatus } from "@shared/types.ts";
 import { CircleCheck, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ export interface HabitLogDraft {
   startTime?: string | null;
   endTime?: string | null;
   note?: string;
+  status?: MarkStatus;
 }
 
 export const HABIT_COLORS: Record<HabitKind, string[]> = {
@@ -114,6 +116,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     startTime: draft.startTime ?? null,
     endTime: draft.endTime ?? null,
     note: draft.note ?? "",
+    status: draft.status ?? ("done" as MarkStatus),
   });
   const [adding, setAdding] = useState(active.length === 0);
   const [busy, setBusy] = useState(false);
@@ -126,7 +129,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     if (!d.habitId || !d.userId || busy) return;
     setBusy(true);
     try {
-      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note };
+      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, ...(kind === "good" ? { status: d.status } : {}) };
       if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
       else await api.post<HabitLog>("/api/habit-logs", body);
       onClose();
@@ -218,6 +221,32 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
             <TimePicker className="w-full" value={d.endTime} near={d.startTime} disabled={!d.startTime} onChange={(endTime) => set({ endTime })} placeholder="Bitiş" />
           </div>
         </div>
+        {kind === "good" && (
+          <div className="space-y-1.5">
+            <Label>Durum</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["planned", "Planlı"],
+                  ["done", "Yapıldı"],
+                  ["missed", "Yapılmadı"],
+                ] as const
+              ).map(([s, label]) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => set({ status: s })}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1.5 text-sm",
+                    d.status === s ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>
           <Textarea id="habit-note" rows={2} value={d.note} onChange={(e) => set({ note: e.target.value })} placeholder={K.note} />

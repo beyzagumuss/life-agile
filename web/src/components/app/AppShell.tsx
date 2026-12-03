@@ -32,7 +32,8 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "./common";
 import { DetailPanel } from "./DetailPanel";
 import { renderPanelContent } from "./TaskDialog";
-import { groupHref, groupOf, GroupTabs, rememberGroupPage } from "./WorkTabs";
+import { DayWizard } from "./today/DayWizard";
+import { groupHref, groupOf, GroupTabs, openWizard, rememberGroupPage, useWizardParam } from "./WorkTabs";
 
 // "work" = the Sprint group (Bugün, Takvim, Board, Planlama); "backlog" = Backlog and Epikler.
 // The pages of a group are tabs in the page header (GroupTabs in WorkTabs.tsx).
@@ -370,6 +371,14 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
 
       {/* Task, form or epic details: a column on wide screens, over the page on smaller ones. */}
       <DetailPanel render={renderPanelContent} />
+      <WizardHost />
     </div>
   );
+}
+
+/** Opens the day wizards from the address (?gun=planla|degerlendir): header buttons and notification links. */
+function WizardHost() {
+  const w = useWizardParam();
+  if (!w) return null;
+  return <DayWizard key={w} mode={w === "planla" ? "plan" : "reflect"} onClose={() => openWizard(null)} />;
 }

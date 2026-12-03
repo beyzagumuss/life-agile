@@ -3,7 +3,7 @@
 // drag a sprint task from the side list onto the grid to add a part.
 // Touch: tap an empty slot for the chooser, tap an item to open it, press an item for 300 ms and drag to move it.
 // Mobile: one day; tap a slot to open the slot chooser, tap an item to open it.
-import type { BadHabit, CalendarEvent, HabitLog, Task, TaskBlock, User } from "@shared/types.ts";
+import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleCheck, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,8 +35,9 @@ type Item =
   | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task; segment?: boolean }
   // `segment`: one day of a timed multi-day item (e.g. Fri 19:00 → Sat 23:30 is drawn as two day pieces).
   | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
-  // A bad habit log: a fact, never marked (status stays "planned" and it is left out of the unmarked list).
-  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: "planned"; log: HabitLog; habit: BadHabit };
+  // A habit log. Bad: a fact, never marked (status stays "planned", left out of the unmarked list).
+  // Good: its own status (planned, done, missed), marked like a task part.
+  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: MarkStatus; log: HabitLog; habit: BadHabit };
 
 /** Bands and multi-day bars: only task parts and events (habit logs are never long or multi-day). */
 type LongItem = Exclude<Item, { kind: "habit" }>;
@@ -228,8 +229,13 @@ function ItemBox({
         backgroundColor: isEvent ? undefined : `color-mix(in oklab, ${color} 18%, var(--background))`,
         ...(isEvent ? { ...hatch(color), backgroundColor: "var(--background)" } : {}),
         // Habit log: an edge in its color (bad: dashed, good: solid), so it reads as "this happened", not as planned work.
+        // A good habit that is only planned (or missed) gets a dashed outline until it is done.
         ...(isHabit
-          ? { borderLeft: `2px ${item.habit.kind === "good" ? "solid" : "dashed"} ${color}`, backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))` }
+          ? {
+              borderLeft: `2px ${item.habit.kind === "good" ? "solid" : "dashed"} ${color}`,
+              backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))`,
+              ...(item.habit.kind === "good" && item.log.status !== "done" && !unmarked ? { outline: `1px dashed ${color}`, outlineOffset: "-1px" } : {}),
+            }
           : {}),
         ...markStyle(mark),
         ...style,
@@ -538,7 +544,7 @@ export default function CalendarPage() {
     for (const l of habitLogs) {
       const habit = habits.get(l.habitId);
       if (!habit || (typeof state.view === "number" ? l.userId !== state.view : state.view === "shared")) continue;
-      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime, status: "planned", log: l, habit });
+      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime, status: habit.kind === "good" ? l.status : "planned", log: l, habit });
     }
     return out;
   }, [tasksById, events, habitLogs, state.habits, state.view, week]);
@@ -547,7 +553,7 @@ export default function CalendarPage() {
   const unmarked = useMemo(
     () =>
       items.filter((i) => {
-        if (i.kind === "habit") return false;
+        if (i.kind === "habit") return i.habit.kind === "good" && isUnmarked(i, state.today, nowMin);
         if (i.kind === "event" && i.segment)
           return items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i && isUnmarked(i.event, state.today, nowMin);
         if (i.kind === "block" && i.segment)

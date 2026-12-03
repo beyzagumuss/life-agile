@@ -1,6 +1,6 @@
 // Calendar dialogs: an empty slot (new task / existing task / event), the list of unmarked past items,
 // and the shared done/missed buttons (also used by the task view).
-import type { CalendarEvent, HabitKind, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
+import type { BadHabit, CalendarEvent, HabitKind, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
 import { CalendarHeart, Check, CircleCheck, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -165,11 +165,13 @@ export function SlotPanel({
 
 export type UnmarkedItem =
   | { kind: "block"; date: string; startTime: string | null; endTime: string | null; status: MarkStatus; block: TaskBlock; task: Task }
-  | { kind: "event"; date: string; startTime: string | null; endTime: string | null; status: MarkStatus; event: CalendarEvent };
+  | { kind: "event"; date: string; startTime: string | null; endTime: string | null; status: MarkStatus; event: CalendarEvent }
+  | { kind: "habit"; date: string; startTime: string | null; endTime: string | null; status: MarkStatus; log: HabitLog; habit: BadHabit };
 
 export function UnmarkedPanel({ items, onChanged }: { items: UnmarkedItem[]; onChanged: () => void }) {
   const mark = async (it: UnmarkedItem, status: MarkStatus) => {
     if (it.kind === "block") await api.patch(`/api/blocks/${it.block.id}`, { status });
+    else if (it.kind === "habit") await api.patch(`/api/habit-logs/${it.log.id}`, { status });
     else await api.patch(`/api/calendar-events/${it.event.id}`, { status });
     onChanged();
   };
@@ -182,10 +184,11 @@ export function UnmarkedPanel({ items, onChanged }: { items: UnmarkedItem[]; onC
       <div className="max-h-[60dvh] space-y-2 overflow-y-auto p-4">
         {items.length === 0 && <p className="text-sm text-muted-foreground">Hepsi işaretli. 👍</p>}
         {items.map((it) => {
-          const title = it.kind === "block" ? it.task.title : it.event.title;
-          const Icon = it.kind === "event" ? kindMeta(it.event.kind).icon : null;
+          const title = it.kind === "block" ? it.task.title : it.kind === "habit" ? it.habit.name : it.event.title;
+          const Icon = it.kind === "event" ? kindMeta(it.event.kind).icon : it.kind === "habit" ? CircleCheck : null;
+          const id = it.kind === "block" ? it.block.id : it.kind === "habit" ? it.log.id : it.event.id;
           return (
-            <div key={`${it.kind}-${it.kind === "block" ? it.block.id : it.event.id}`} className="space-y-2 rounded-lg border p-2.5">
+            <div key={`${it.kind}-${id}`} className="space-y-2 rounded-lg border p-2.5">
               <div className="flex items-center gap-2 text-sm">
                 {Icon && <Icon className="size-3.5 text-muted-foreground" />}
                 <span className="flex-1 truncate font-medium">{title}</span>

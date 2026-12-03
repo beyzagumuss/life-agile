@@ -208,3 +208,27 @@ test("suggest: local suggestion without a Gemini key", async () => {
   assert.equal((await post("/api/categories/suggest", {})).status, 409); // needs a Gemini key
   assert.equal((await (await post("/api/suggest", { title: "" })).json()).source, "none");
 });
+
+test("planned habits: only good habits, stats count only done logs, 404 is not cached", async () => {
+  const { app, cookie } = setup();
+  const call = (method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const good = await (await call("POST", "/api/habits", { name: "Spor", kind: "good" })).json();
+  const bad = await (await call("POST", "/api/habits", { name: "Sigara" })).json();
+  const { today } = await import("../src/domain/time.ts");
+  const d = today();
+
+  assert.equal((await call("POST", "/api/habit-logs", { habitId: bad.id, date: d, status: "planned" })).status, 400);
+  const plan = await (await call("POST", "/api/habit-logs", { habitId: good.id, date: d, startTime: "18:00", endTime: "19:00", status: "planned" })).json();
+  assert.equal(plan.status, "planned");
+
+  const stats = async () => ((await (await call("GET", "/api/habit-stats?userId=1")).json()) as any[]).find((s) => s.habitId === good.id);
+  assert.equal((await stats()).thisWeek, 0); // planned does not count
+  assert.equal((await call("PATCH", `/api/habit-logs/${plan.id}`, { status: "done" })).status, 200);
+  assert.equal((await stats()).thisWeek, 1);
+  assert.equal((await stats()).loggedToday, true);
+
+  const missing = await app.request("/_astro/missing.css");
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("cache-control"), "no-store");
+});

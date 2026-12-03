@@ -252,6 +252,7 @@ export function mapHabitLog(r: Row): HabitLog {
     startTime: r.start_time ?? null,
     endTime: r.end_time ?? null,
     note: r.note,
+    status: r.status ?? "done",
     updatedAt: r.updated_at,
   };
 }

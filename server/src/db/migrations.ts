@@ -350,4 +350,8 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE bad_habits ADD COLUMN kind TEXT NOT NULL DEFAULT 'bad' CHECK (kind IN ('bad', 'good'));
   `,
+  // 16: planned habits: a good habit log can be planned, then done or missed (like a task part). Old logs stay done.
+  `
+  ALTER TABLE habit_logs ADD COLUMN status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('planned', 'done', 'missed'));
+  `,
 ];

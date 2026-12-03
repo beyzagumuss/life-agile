@@ -147,7 +147,18 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
     );
     const blocks = allBlocks.filter((b) => b.status === "planned" && !doneTasks.has(b.task_id));
     const events = allEvents.filter((e) => e.status === "planned");
-    const counts = dayCounts(now, [...blocks, ...events], allBlocks.filter((b) => b.status === "done").length + allEvents.filter((e) => e.status === "done").length);
+    // Good habits of the user today: planned ones work like task parts (reminder, "yapıldı mı?").
+    const allHabits = db
+      .prepare(
+        `SELECT l.id, h.name AS title, l.start_time, l.end_time, NULL AS end_date, l.status FROM habit_logs l
+         JOIN bad_habits h ON h.id = l.habit_id
+         WHERE l.date = ? AND l.user_id = ? AND h.kind = 'good'
+         ORDER BY coalesce(l.start_time, '')`,
+      )
+      .all(now.date, u.id) as DayItem[];
+    const habits = allHabits.filter((h) => h.status === "planned");
+    const doneCount = [...allBlocks, ...allEvents, ...allHabits].filter((x) => x.status === "done").length;
+    const counts = dayCounts(now, [...blocks, ...events, ...habits], doneCount);
 
     // Daily summary: before the first timed item; an empty day gets a nudge at the fallback time.
     if (prefs.dailySummary) {
@@ -166,8 +177,8 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
       } else if (!items.length && counts.done === 0 && due(now, SUMMARY_FALLBACK)) {
         await notify(db, `daily:${now.date}:${u.id}`, u.id, {
           title: "Bugün için plan yok",
-          body: "Takvimin boş. Bugün sayfasından görev al.",
-          url: "/bugun",
+          body: "Takvimin boş. Günü planla: görevler, alışkanlıklar, saatler.",
+          url: "/bugun?gun=planla",
           tag: "daily",
         });
       }
@@ -177,6 +188,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
       const timed = [
         ...blocks.map((b) => ({ key: `block:${b.id}`, title: b.title, start: b.start_time, tag: `task-${b.task_id}` })),
         ...events.map((e) => ({ key: `event:${e.id}`, title: e.title, start: e.start_time, tag: `event-${e.id}` })),
+        ...habits.map((h) => ({ key: `habit:${h.id}`, title: h.title, start: h.start_time, tag: `habit-${h.id}` })),
       ];
       for (const t of timed) {
         if (!t.start) continue;
@@ -194,7 +206,11 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
 
     if (prefs.nudges) {
       // "Did you do it?": UNMARKED_AFTER_MIN after a timed one-day item ends. One tag, so a newer one replaces the older.
-      const ended = [...blocks.map((b) => ({ ...b, key: `block:${b.id}` })), ...events.map((e) => ({ ...e, key: `event:${e.id}` }))].filter(
+      const ended = [
+        ...blocks.map((b) => ({ ...b, key: `block:${b.id}` })),
+        ...events.map((e) => ({ ...e, key: `event:${e.id}` })),
+        ...habits.map((h) => ({ ...h, key: `habit:${h.id}` })),
+      ].filter(
         (x) => x.end_time && x.start_time && (!x.end_date || x.end_date === now.date) && x.end_time > x.start_time,
       );
       for (const x of ended) {
@@ -215,7 +231,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
 
     // Evening review before bedtime: mark today's items, or fill in an empty day.
     if (prefs.bedtime && due(now, eveningTime(prefs.bedtime))) {
-      await notify(db, `evening:${now.date}:${u.id}`, u.id, { ...eveningText(counts), url: "/bugun", tag: "evening" });
+      await notify(db, `evening:${now.date}:${u.id}`, u.id, { ...eveningText(counts), url: "/bugun?gun=degerlendir", tag: "evening" });
     }
   }
 

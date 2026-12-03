@@ -5,14 +5,14 @@ A habit has a kind (`bad_habits.kind`, v15):
 - **Bad** ("kötü alışkanlık"): something a person wants to do less, for example smoking. Lower is better.
 - **Good** ("iyi alışkanlık"): something a person wants to do often, for example reading or a walk. More is better; days in a row make a streak.
 
-A habit is not a task: it has no SP, no sprint and no done/missed mark. Duties with a fixed time (for example work hours) stay recurring tasks ([recurring.md](recurring.md)). Both kinds use the same tables (`bad_habits`, `habit_logs`), routes and form; the kind only changes texts, colors, icons and stats. Moving a recurring task to a good habit is a manual step (no automatic data migration).
+A habit is not a task: it has no SP and no sprint. A bad habit log has no done/missed mark; a good habit log can be planned and then marked (see [Planned good habits](#planned-good-habits)). Duties with a fixed time (for example work hours) stay recurring tasks ([recurring.md](recurring.md)). Both kinds use the same tables (`bad_habits`, `habit_logs`), routes and form; the kind only changes texts, colors, icons and stats. Moving a recurring task to a good habit is a manual step (no automatic data migration).
 
 Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/components/app/calendar/HabitLogForm.tsx`, `web/src/components/app/MotivationBanner.tsx`.
 
 ## Rules
 
 - A habit (`bad_habits`) is shared by all users: a name and a color (for example one "Sigara" for both). `bad_habits.user_id` only records who created it.
-- A log (`habit_logs`) is one time the habit happened: who did it (`user_id`, default the current user), date, optional start and end time, note. It is a fact, not a plan.
+- A log (`habit_logs`) is one time the habit happened: who did it (`user_id`, default the current user), date, optional start and end time, note, and a `status`. A bad habit log is a fact (`status` is always `done`). A good habit log can also be `planned` or `missed`.
 - An end time needs a start time and must be after it; otherwise the end time is dropped.
 - A habit with logs is archived, not deleted (`DELETE /api/habits/:id` archives it). A habit without logs is deleted. An archived habit takes no new logs, its old logs still show on the calendar, and it leaves the dashboard.
 - The Tekrarlayanlar page has two tabs, "İyi alışkanlıklar" and "Kötü alışkanlıklar" (`web/src/components/app/recurring/HabitsTab.tsx`). Each habit row shows the current user's stats (`GET /api/habit-stats?userId=`) and 8-week bars, and has rename, color, archive and a log button. Good habit: "Bugün yaptım" adds a log for today in one tap (disabled when today already has one). Bad habit: "Kaydet" opens the log form (time and note). A form at the bottom adds a habit of that kind.
@@ -63,3 +63,13 @@ Two panels:
 | Bad | Fewer logs than last week to date: "Bu hafta X N kez. … daha az." |
 
 Bugün and Takvim show the best line above the page as a closable info line (not a popup). The ✕ hides that line on this device (`localStorage` `la.motivationHidden`). The message id holds the count (`good-streak:<habit>:<days>`), so the next day or a new count shows a new line.
+
+## Planned good habits
+
+A good habit works like a task part with a mark: plan it ("18:00 spor"), then mark it done (✓) or missed (✕). "Bugün yaptım" is a done log, like a done task without a time.
+
+- `habit_logs.status` (v16): `planned`, `done` (default, all old logs) or `missed`. POST and PATCH `/api/habit-logs` take `status`; a bad habit accepts only `done` (400 "only good habits can be planned").
+- Stats and motivation lines count only `done` logs. A planned or missed log does not make a streak.
+- Bugün and the day wizards show my good-habit logs of the day as items with ✓ / ✕, and list the habits I can still plan ([today.md](today.md)).
+- Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. The log form has "Durum" (Planlı / Yapıldı / Yapılmadı) for good habits.
+- Notifications: a timed planned log gets the task reminder before its start and "Yapıldı mı?" after its end ([notifications.md](notifications.md)).

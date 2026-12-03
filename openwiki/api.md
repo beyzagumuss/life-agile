@@ -74,8 +74,8 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | GET | `/api/motivation` | Motivation lines of the current user, best first (`MotivationMessage[]`, may be empty) |
 | DELETE | `/api/habits/:id` | Archives a habit with logs, deletes one without logs. Returns `{ok, archived}` |
 | GET | `/api/habit-logs?from=&to=` | Logs in the range (max 63 days) |
-| POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?}` (`userId`: who did it, default own user). 400 for an archived habit |
-| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, userId?, date?, startTime?, endTime?, note?}` |
+| POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?, status?}` (`userId`: who did it, default own user; `status`: `planned` \| `done` \| `missed`, default `done`, only `done` for a bad habit). 400 for an archived habit |
+| PATCH/DELETE | `/api/habit-logs/:id` | `{habitId?, userId?, date?, startTime?, endTime?, note?, status?}` |
 
 ## Categories, recurring, availability
 

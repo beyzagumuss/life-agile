@@ -30,7 +30,8 @@ Times and texts of the daily jobs are pure logic in `server/src/domain/nudges.ts
 | Backup | Every day 03:00 | always | - |
 
 Notes:
-- The daily summary and the nudges open `/bugun` ([today.md](today.md)). Task and event reminders open `/takvim`.
+- The daily summary and the nudges open `/bugun` ([today.md](today.md)). The empty-day summary opens `/bugun?gun=planla` (the "Günü planla" wizard); the evening review opens `/bugun?gun=degerlendir`. Task and event reminders open `/takvim`.
+- Planned good habits with a time count as timed items: they get the reminder before the start and "Yapıldı mı?" after the end ([habits.md](habits.md#planned-good-habits)).
 - "Yapıldı mı?" notifications use one tag (`unmarked`), so a newer one replaces the older one on the device.
 - The idle and evening texts depend on today's counts (open, ended but unmarked, done).
 - A typical day with 4 timed items: 1 summary + 4 reminders + up to 4 "Yapıldı mı?" + 1 evening review. Marking items on time stops the "Yapıldı mı?" ones.

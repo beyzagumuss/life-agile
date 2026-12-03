@@ -43,6 +43,9 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### v15: good habits
 `bad_habits.kind`: `bad` (default, all old rows) or `good`. Both kinds share `bad_habits` and `habit_logs`.
 
+### v16: planned good habits
+`habit_logs.status`: `planned` | `done` | `missed`, default `done` (all old rows). Only good habits use `planned` and `missed`. Stats count only `done`. See [habits.md](habits.md#planned-good-habits).
+
 ### v12: task_embeddings
 `task_id` (PK, cascade delete), `model`, `text_hash` (SHA-1 of the embedded text), `vector` (256 float32, normalized), `updated_at`. Rebuilt when the text or the model changes. See [suggest.md](suggest.md).
 

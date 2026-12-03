@@ -91,3 +91,13 @@ test("idle nudge: only after 6 h without a visit, inside the day hours", async (
   await tick(db2, ":memory:", at("12:00"));
   assert.ok(!sent(db2).some((k) => k.startsWith("idle:")));
 });
+
+test("planned good habit: reminder before the start and 'yapıldı mı?' after the end", async () => {
+  const db = setup();
+  db.prepare("INSERT INTO bad_habits (name, color, user_id, kind) VALUES ('Spor', '#10b981', 1, 'good')").run();
+  db.prepare("INSERT INTO habit_logs (habit_id, user_id, date, start_time, end_time, status) VALUES (1, 1, ?, '18:00', '19:00', 'planned')").run(DAY);
+  await tick(db, ":memory:", at("17:50"));
+  assert.ok(sent(db).includes("habit:1:2026-12-02:1"));
+  await tick(db, ":memory:", at("19:30"));
+  assert.ok(sent(db).includes("unmarked:habit:1:1"));
+});

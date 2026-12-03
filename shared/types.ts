@@ -68,16 +68,20 @@ export interface BadHabit {
   createdDate: string;
 }
 
-/** One time a bad habit happened. A fact, not a plan: no done/missed mark. */
+/**
+ * One habit log. "done": it happened (all bad habit logs, and good habits done). A good habit can also be planned
+ * ("planned", like a task part) and then marked done or missed. Only done logs count in the stats.
+ */
 export interface HabitLog {
   id: number;
   habitId: number;
-  /** Who did it. */
+  /** Who did it (or will do it). */
   userId: number;
   date: string;
   startTime: string | null;
   endTime: string | null;
   note: string;
+  status: MarkStatus;
   updatedAt: string;
 }
 

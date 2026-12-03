@@ -67,7 +67,7 @@ data/agile.db      persistent volume
   - **Sprint:** Bugün · Takvim · Board. The planning page belongs to this group.
   - **Backlog:** Backlog · Epikler.
 - Each group item opens the view of the group used last on this device (`localStorage` `la.workPage`, `la.backlogPage`; defaults: the calendar, the backlog).
-- On the pages of a group the header shows `GroupTabs` in place of the title: the group's views as tabs and a **Planlama** button (green dot while a planning session is open). Each view keeps its own URL.
+- On the pages of a group the header shows `GroupTabs` in place of the title: the group's views as tabs and a **Sprint planlama** button (green dot while a planning session is open). The Sprint group also has **Günü planla** / **Yarını planla** and **Günü değerlendir** (day wizards, `?gun=planla|degerlendir`, opened by `WizardHost` in `AppShell.tsx`; see [today.md](today.md#day-wizards)). On narrow screens these buttons show icons only. Each view keeps its own URL.
 - Mobile bottom bar: Sprint, Backlog, Tekrarlayanlar, Dashboard, Menü (Ayarlar, theme, logout).
 - Opening the app shows the page used last on this device (`resumeLastPage` in `App.tsx`): when the first page of a browser tab or PWA session is `/`, it goes to `la.lastPage` (the path of the last page). Later visits to `/` in the same session stay on the calendar. The views inside pages keep their own saved choice: `la.todayMode`, `la.calendarMode`, `la.calendarPanel`, `la.recurringTab`, `la.backlogSort`, `la.dashUser`, `la.view` (person filter).
 - Drag and drop on touch screens: Board and Backlog (`@dnd-kit` touch sensor, press then drag), Bugün time view ([today.md](today.md)), calendar items ([calendar.md](calendar.md)).
