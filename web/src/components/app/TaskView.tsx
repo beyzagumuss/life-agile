@@ -1,12 +1,10 @@
 // Read-first task view: values are shown as text; a click on a value opens a small editor (popover or inline).
 // Each value appears once. See openwiki/requirements.md (Task dialog).
 import type { Comment, MarkStatus, Task, TaskDetail, TaskStatus } from "@shared/types.ts";
-import { tr } from "date-fns/locale";
-import { ArrowRightLeft, Ban, CalendarClock, CalendarDays, Check, CheckCheck, Flag, MoreHorizontal, Plus, Repeat, Send, Trash2, Undo2, X, Zap } from "lucide-react";
+import { ArrowRightLeft, Ban, CalendarDays, Check, CheckCheck, Flag, MoreHorizontal, Plus, Repeat, Send, Trash2, Undo2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { PanelDescription as DialogDescription, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "./DetailPanel";
@@ -24,12 +22,13 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { fmt, relativeTime, shortDate } from "@/lib/dates";
+import { fmt, relativeTime } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { MarkButtons, timeLabel } from "./calendar/CalendarDialogs";
-import { CategoryDot, EpicMark, fmtSp, SpPicker, UserAvatar } from "./common";
+import { CategoryDot, EpicMark, UserAvatar } from "./common";
+import { DueProp, PeopleProp, SpProp } from "./ItemFields";
 import { useConfirm } from "./ConfirmDialog";
 import { RuleForm, type RuleDraft } from "./recurring/RecurringPage";
 import { TaskHistory } from "./TaskHistory";
@@ -191,12 +190,6 @@ function ProgressRow({ task, onComplete }: { task: Task; onComplete: () => void 
   );
 }
 
-const toDate = (s: string) => {
-  const [y, m, d] = s.split("-").map(Number);
-  return new Date(y, m - 1, d);
-};
-const toStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 function toRuleDraft(t: Task): RuleDraft {
   return {
     title: t.title,
@@ -221,50 +214,12 @@ export type StoreState = ReturnType<typeof useStore>["state"];
  * or plain text ("inline"); a click opens a small picker, and `update` gets the change.
  */
 export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: StoreState) {
-  const users = state.users;
-  const owners = t.assigneeIds.map((uid) => users.find((u) => u.id === uid)).filter((u) => !!u);
   const category = state.categories.find((c) => c.id === t.categoryId);
   const epic = state.epics.find((e) => e.id === t.epicId);
   const overdue = t.dueDate && t.status !== "done" && t.dueDate < state.today;
-  const ownerOptions = [
-    ...users.map((u) => ({ key: String(u.id), value: [u.id], label: (<><UserAvatar user={u} className="size-5" /> {u.name}</>) })),
-    {
-      key: "both",
-      value: users.map((u) => u.id),
-      label: (
-        <>
-          <span className="flex -space-x-1.5">
-            {users.map((u) => (
-              <UserAvatar key={u.id} user={u} className="size-5 ring-1 ring-background" />
-            ))}
-          </span>
-          Ortak
-        </>
-      ),
-    },
-  ];
 
   return {
-    owner: (look: Look) => (
-      <Choice
-        look={look}
-        value={[...t.assigneeIds].sort()}
-        options={ownerOptions.map((o) => ({ ...o, value: [...o.value].sort() }))}
-        onSelect={(assigneeIds) => update({ assigneeIds })}
-        display={
-          <>
-            {look !== "inline" && (
-              <span className="flex -space-x-1.5">
-                {owners.map((u) => (
-                  <UserAvatar key={u!.id} user={u!} className="size-4 ring-1 ring-background" />
-                ))}
-              </span>
-            )}
-            {owners.length > 1 ? "Ortak" : owners[0]?.name}
-          </>
-        }
-      />
-    ),
+    owner: (look: Look) => <PeopleProp look={look} ids={t.assigneeIds} onChange={(assigneeIds) => update({ assigneeIds })} />,
     status: (look: Look, className?: string) => (
       <Choice
         look={look}
@@ -279,20 +234,7 @@ export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: 
         display={<><span className={cn("size-2 rounded-full", STATUS_DOT[t.status])} /> {STATUS_LABEL[t.status]}</>}
       />
     ),
-    sp: (look: Look) => (
-      <PopoverValue look={look} width="w-auto" display={t.sp == null ? <Muted>Puansız</Muted> : `${fmtSp(t.sp)} SP`}>
-        {(close) => (
-          <SpPicker
-            size="sm"
-            value={t.sp}
-            onChange={(sp) => {
-              update({ sp });
-              close();
-            }}
-          />
-        )}
-      </PopoverValue>
-    ),
+    sp: (look: Look) => <SpProp look={look} value={t.sp} onChange={(sp) => update({ sp })} />,
     category: (look: Look) => (
       <Choice
         look={look}
@@ -336,48 +278,7 @@ export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: 
         }
       />
     ),
-    due: (look: Look) => (
-      <PopoverValue
-        look={look}
-        width="w-auto"
-        display={
-          <>
-            <CalendarClock className="size-3.5 text-muted-foreground" />
-            {t.dueDate ? <span className={cn(overdue && "text-red-500")}>{fmt(t.dueDate, "d MMM, EEE")}</span> : <Muted>Son tarih yok</Muted>}
-          </>
-        }
-      >
-        {(close) => (
-          <div className="space-y-2">
-            <Calendar
-              mode="single"
-              locale={tr}
-              weekStartsOn={1}
-              selected={t.dueDate ? toDate(t.dueDate) : undefined}
-              defaultMonth={t.dueDate ? toDate(t.dueDate) : undefined}
-              onSelect={(d) => {
-                update({ dueDate: d ? toStr(d) : null });
-                close();
-              }}
-              className="p-0"
-            />
-            {t.dueDate && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full"
-                onClick={() => {
-                  update({ dueDate: null });
-                  close();
-                }}
-              >
-                Temizle
-              </Button>
-            )}
-          </div>
-        )}
-      </PopoverValue>
-    ),
+    due: (look: Look) => <DueProp look={look} value={t.dueDate} overdue={!!overdue} onChange={(dueDate) => update({ dueDate })} />,
   };
 }
 

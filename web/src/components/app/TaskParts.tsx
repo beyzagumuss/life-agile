@@ -1,7 +1,7 @@
 // Task dialog sections: calendar parts (split a task) and completion percentage.
 import type { Task, TaskBlock } from "@shared/types.ts";
 import { CalendarDays, Check, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
@@ -19,6 +19,11 @@ function PartRow({ block, index }: { block: TaskBlock; index: number }) {
   };
   // Local copy while the picker is open, saved on each change (the server applies the span rules).
   const [w, setW] = useState<When>({ date: block.date, endDate: block.endDate, startTime: block.startTime, endTime: block.endTime });
+  // Follow saved and remote changes without closing an open picker.
+  useEffect(
+    () => setW({ date: block.date, endDate: block.endDate, startTime: block.startTime, endTime: block.endTime }),
+    [block.date, block.endDate, block.startTime, block.endTime],
+  );
   const change = (p: Partial<When>) => {
     const next = { ...w, ...p };
     setW(next);
@@ -35,7 +40,7 @@ function PartRow({ block, index }: { block: TaskBlock; index: number }) {
             <span className="truncate">{whenLabel(w)}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="start" className="w-[22rem] max-w-[calc(100vw-2rem)] p-3">
           <WhenFields value={w} onChange={change} />
         </PopoverContent>
       </Popover>
@@ -91,8 +96,7 @@ export function PartsSection({ task }: { task: Task }) {
         )}
       </div>
       {task.blocks.map((b, i) => (
-        // key includes the values, so the inputs reset after a remote change
-        <PartRow key={`${b.id}-${b.date}-${b.startTime}-${b.endTime}`} block={b} index={i} />
+        <PartRow key={b.id} block={b} index={i} />
       ))}
       {task.blocks.length === 0 && (
         <p className="text-xs text-muted-foreground">Görevi takvimde birden çok zamana bölmek için parça ekleyin.</p>

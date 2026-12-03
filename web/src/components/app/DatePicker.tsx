@@ -23,6 +23,7 @@ export function DatePicker({
   disabled,
   className,
   size = "default",
+  icon = false,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
@@ -32,12 +33,19 @@ export function DatePicker({
   disabled?: boolean;
   className?: string;
   size?: "default" | "sm";
+  /** Only a calendar icon button (used next to the day strip of the date pickers). */
+  icon?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = value ? toDate(value) : undefined;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
+        {icon ? (
+          <Button type="button" variant="ghost" size="icon" className={cn("size-7", className)} aria-label="Takvimden gün seç">
+            <CalendarIcon className="size-4 opacity-70" />
+          </Button>
+        ) : (
         <Button
           type="button"
           variant="outline"
@@ -62,6 +70,7 @@ export function DatePicker({
             </span>
           )}
         </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar

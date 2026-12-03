@@ -19,7 +19,7 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 
 ## Calendar
 
-- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form lists only habits of that kind and has "Kim" (who did it), day, optional time and note. It can also add a new shared habit of that kind.
+- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form lists only habits of that kind. A pill row below it has "Kim" (who did it), Zaman (the one-day ruler picker, see [calendar.md](calendar.md#date-and-time-pickers-ruler-family)) and, for good habits, Durum. Then a note. It can also add a new shared habit of that kind.
 - A log shows like an event: habit color tint, a left edge (bad: dashed, with a warning icon; good: solid, with a check icon) and the photo of the person who did it. Logs without time sit in the all-day row.
 - Logs can be dragged and resized. They are never a long band or a multi-day bar.
 - Logs are not in the unmarked list, do not count as busy hours and do not affect SP or sprint metrics.

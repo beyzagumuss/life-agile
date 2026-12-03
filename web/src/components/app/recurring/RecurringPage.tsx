@@ -5,8 +5,7 @@ import { Clock, Plus, Repeat, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { TimePicker } from "../TimePicker";
-import { Label } from "@/components/ui/label";
+import { TimeProp } from "../ItemFields";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
@@ -14,7 +13,7 @@ import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { Assignees, CategoryDot, EmptyState, SpBadge } from "../common";
 import { useConfirm } from "../ConfirmDialog";
-import { Muted, PopoverValue, taskFields } from "../TaskView";
+import { PopoverValue, taskFields } from "../TaskView";
 import { HabitsTab } from "./HabitsTab";
 
 export type RuleDraft = Omit<RecurringRule, "id"> & { id?: number };
@@ -169,29 +168,7 @@ export function RuleForm({
             )}
           </PopoverValue>
           {!flex && (
-            <PopoverValue
-              look="pill"
-              width="w-64"
-              display={
-                <>
-                  <Clock className="size-3.5 text-muted-foreground" />
-                  {d.startTime ? `${d.startTime}${d.endTime ? `–${d.endTime}` : ""}` : <Muted>Saat yok · tüm gün</Muted>}
-                </>
-              }
-            >
-              {() => (
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Başlangıç</Label>
-                    <TimePicker value={d.startTime} onChange={(startTime) => set({ startTime })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Bitiş</Label>
-                    <TimePicker disabled={!d.startTime} value={d.endTime} near={d.startTime} onChange={(endTime) => set({ endTime })} />
-                  </div>
-                </div>
-              )}
-            </PopoverValue>
+            <TimeProp startTime={d.startTime} endTime={d.endTime} onChange={(startTime, endTime) => set({ startTime, endTime })} />
           )}
           {f.category("pill")}
           <button

@@ -44,7 +44,42 @@ Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00
 
 ## Date and time of an item (task part or event)
 
-Tasks and events use the same rules and the same picker (`web/src/components/app/When.tsx`, server `cleanSpan` in `server/src/domain/blocks.ts`). The picker has a "Saat" switch, "Başlangıç" (day + time), "Bitiş" (day + time) and a "Tüm günü kapla" shortcut (00:00 → 23:59). It is used in the new-task form, in each part row of the task view ("Takvim" badge) and in the event form.
+Tasks, events and habit logs use the same rules and the same picker family (`web/src/components/app/When.tsx`, server `cleanSpan` in `server/src/domain/blocks.ts`).
+
+### Date and time pickers (ruler family)
+
+All date and time inputs of the app use one set of parts in `When.tsx`. No form uses `DatePicker` or `TimePicker` directly.
+
+| Mode | Component | Where |
+|---|---|---|
+| Span: day strip + ruler | `WhenFields` | Task parts (`TaskParts.tsx`), new task, event form, habit log form (`oneDay`) |
+| Time only: ruler of one day | `TimeRangeFields` | Repeating rule times (`RecurringPage.tsx`), "Yaptım" rows of the day wizard |
+| Day only: day strip + month popup | `DayFields` | Due date "Son tarih" |
+
+The span picker, top to bottom:
+
+1. "Saatli / Saatsiz" switch and the length ("45 dk", "2 gün 3 sa").
+2. Day strip: the 7 days of a week, ‹ › for other weeks, a calendar icon for a month popup. A tap moves the item to that day and keeps its length.
+3. Saatli: a horizontal ruler over the week (36 px per hour). The range is a box:
+   - Drag the body to move it. Drag an edge to stretch it. Steps are 15 minutes.
+   - Stretch past midnight for an overnight or multi-day item. The ruler scrolls at its edges.
+   - A tap on an empty place moves the start there and keeps the length.
+   - The edge grips sit mostly outside the box, so a short box can still be moved.
+   - The change is sent once, on release.
+4. Saatsiz: 7 day cells. Tap one day, or drag over days for a multi-day bar.
+5. Summary line and two time fields for exact input.
+6. "Kaldır" when the item may have no day (`clearable`).
+
+`oneDay` (habit logs, repeating events) keeps the end on the start day. An open part picker stays open after each save (the part row follows the saved values).
+
+### Shared form fields
+
+`web/src/components/app/ItemFields.tsx` holds the property editors that tasks, events and habit logs share. Each shows as a pill (or an inline row) and opens a popover:
+
+- `WhenProp` (Zaman), `TimeProp` (Saat of a rule), `DueProp` (Son tarih).
+- `SpProp` (SP), `PeopleProp` (Kişiler; `single` for "Kim" of a log), `MarkProp` (Durum: Planlı / Yapıldı / Yapılmadı).
+
+The task panel, the event form and the habit log form use these, so a field looks and works the same everywhere.
 
 | Given | Meaning | Calendar |
 |---|---|---|
@@ -53,7 +88,7 @@ Tasks and events use the same rules and the same picker (`web/src/components/app
 | Times on one day | From start to end | On the hour grid; 8 h or more is a soft background band (`LongBand`) |
 | Times, end before start on one day | Overnight: ends the next day (21:00 → 01:00 is saved with `end_date` = next day) | Two pieces |
 | Times over several days | From start day+time to end day+time (Fri 19:00 → Sat 23:30) | One piece per day: first day from the start to 24:00, middle days whole, last day from 00:00 to the end |
-| "Tüm günü kapla" | 00:00 → 23:59 | The whole day as a band |
+| Ruler from 00:00 to 24:00 | Saved as 00:00 → 23:59 | The whole day as a band |
 
 - A day piece shows the whole span ("Cum 19:00 → Cts 23:30"), opens the item on click and cannot be dragged (edit it in the picker). It counts once in "İşaretlenmemiş".
 - Moving a multi-day item (part drag or a new start day in the picker) keeps its length.

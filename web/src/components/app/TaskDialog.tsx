@@ -1,21 +1,17 @@
 // Task dialog: new-task form and the read-first task view (TaskView.tsx).
 import type { Task } from "@shared/types.ts";
-import { CalendarDays, Layers3 } from "lucide-react";
+import { Layers3 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createCategory, spLabel, SuggestLine, useSuggestion } from "./Suggest";
-import { whenLabel, WhenFields } from "./When";
+import { WhenProp } from "./ItemFields";
 import { Button } from "@/components/ui/button";
 import { EventForm, type EventDraft } from "./calendar/EventDialog";
 import { HabitLogForm, type HabitLogDraft } from "./calendar/HabitLogForm";
 import { PanelProvider, PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle, usePanel, type PanelContent } from "./DetailPanel";
 import { EpicDetail } from "./epics/EpicDetail";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { shortDate } from "@/lib/dates";
 import { focusTask, useStore } from "@/lib/store";
-import { DatePicker } from "./DatePicker";
-import { TimePicker } from "./TimePicker";
-import { Choice, Muted, PopoverValue, taskFields, TaskView } from "./TaskView";
+import { Choice, taskFields, TaskView } from "./TaskView";
 
 export type TaskDraft = Partial<Task> & { assigneeIds?: number[]; unplanned?: boolean; endDate?: string | null };
 
@@ -207,20 +203,7 @@ function NewTask({ draft, onClose }: { draft: TaskDraft; onClose: () => void }) 
 /** Day and time of the new task (its first calendar part). */
 function ScheduleBadge({ task, onChange }: { task: TaskDraft; onChange: (patch: TaskDraft) => void }) {
   const value = { date: task.date ?? null, endDate: task.endDate ?? null, startTime: task.startTime ?? null, endTime: task.endTime ?? null };
-  return (
-    <PopoverValue
-      look="pill"
-      width="w-80"
-      display={
-        <>
-          <CalendarDays className="size-3.5 text-muted-foreground" />
-          {whenLabel(value) ?? <Muted>Takvimde yok</Muted>}
-        </>
-      }
-    >
-      {() => <WhenFields value={value} onChange={(p) => onChange(p)} clearable />}
-    </PopoverValue>
-  );
+  return <WhenProp value={value} onChange={(p) => onChange(p)} clearable />;
 }
 
 /**

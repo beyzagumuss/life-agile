@@ -13,7 +13,7 @@ import { itemTitle, useDayData, type DayData } from "@/lib/day";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CategoryDot, fmtSp, SpBadge } from "../common";
-import { TimePicker } from "../TimePicker";
+import { TimeRangeFields } from "../When";
 import { DragCard, Marks, TimeView, timeText, useDayDnd } from "./DayTimeline";
 
 export type WizardMode = "plan" | "reflect";
@@ -26,16 +26,21 @@ const REFLECT_STEPS = ["Gün", "Görevler", "İyi alışkanlıklar", "Kötü al�
 
 type Times = { startTime: string | null; endTime: string | null };
 
-/** Optional start and end time with a save button (used for "yaptım" logs). */
+/** Optional time range (ruler) with a save button (used for "yaptım" logs). */
 function TimesRow({ onSave, onCancel, saveText }: { onSave: (t?: Times) => void; onCancel: () => void; saveText: string }) {
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   return (
-    <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-      <TimePicker size="sm" className="w-24" value={start} onChange={(v) => setStart(v)} placeholder="Başlangıç" />
-      <span className="text-muted-foreground">–</span>
-      <TimePicker size="sm" className="w-24" value={end} near={start} disabled={!start} onChange={(v) => setEnd(v)} placeholder="Bitiş" />
-      <div className="ml-auto flex gap-1">
+    <div className="space-y-2 pt-2">
+      <TimeRangeFields
+        startTime={start}
+        endTime={end}
+        onChange={(s, e) => {
+          setStart(s);
+          setEnd(e);
+        }}
+      />
+      <div className="flex justify-end gap-1">
         <Button type="button" size="sm" variant="ghost" className="h-7" onClick={onCancel}>
           Vazgeç
         </Button>

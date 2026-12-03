@@ -11,10 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "../common";
 import { useConfirm } from "../ConfirmDialog";
-import { DatePicker } from "../DatePicker";
-import { TimePicker } from "../TimePicker";
+import { MarkProp, PeopleProp, WhenProp } from "../ItemFields";
 
 export interface HabitLogDraft {
   id?: number;
@@ -186,67 +184,16 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
             </Button>
           )}
         </div>
-        <div className="space-y-1.5">
-          <Label>Kim</Label>
-          <div className="flex flex-wrap gap-1.5">
-            {state.users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => set({ userId: u.id })}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm",
-                  d.userId === u.id ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
-                )}
-              >
-                <UserAvatar user={u} className="size-5" /> {u.name}
-              </button>
-            ))}
-          </div>
+        {/* Shared fields, the same as on tasks and events (ItemFields.tsx). */}
+        <div className="flex flex-wrap gap-1.5">
+          <PeopleProp single ids={d.userId ? [d.userId] : []} onChange={(ids) => set({ userId: ids[0] ?? null })} />
+          <WhenProp
+            oneDay
+            value={{ date: d.date, endDate: null, startTime: d.startTime, endTime: d.endTime }}
+            onChange={(p) => set({ ...(p.date ? { date: p.date } : {}), ...("startTime" in p ? { startTime: p.startTime ?? null } : {}), ...("endTime" in p ? { endTime: p.endTime ?? null } : {}) })}
+          />
+          {kind === "good" && <MarkProp status={d.status} onChange={(status) => set({ status })} />}
         </div>
-        <div className="space-y-1.5">
-          <Label>Gün</Label>
-          <DatePicker value={d.date} onChange={(date) => date && set({ date })} />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Saat (isteğe bağlı)</Label>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
-            <TimePicker
-              className="w-full"
-              value={d.startTime}
-              onChange={(startTime) => set({ startTime, endTime: startTime ? d.endTime : null })}
-              placeholder="Başlangıç"
-            />
-            <span className="text-muted-foreground">–</span>
-            <TimePicker className="w-full" value={d.endTime} near={d.startTime} disabled={!d.startTime} onChange={(endTime) => set({ endTime })} placeholder="Bitiş" />
-          </div>
-        </div>
-        {kind === "good" && (
-          <div className="space-y-1.5">
-            <Label>Durum</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["planned", "Planlı"],
-                  ["done", "Yapıldı"],
-                  ["missed", "Yapılmadı"],
-                ] as const
-              ).map(([s, label]) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => set({ status: s })}
-                  className={cn(
-                    "rounded-md border px-2.5 py-1.5 text-sm",
-                    d.status === s ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>
           <Textarea id="habit-note" rows={2} value={d.note} onChange={(e) => set({ note: e.target.value })} placeholder={K.note} />

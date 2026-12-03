@@ -1,22 +1,18 @@
 // Create / edit a general calendar event (optionally repeating).
 import type { CalendarEvent, EventKind, MarkStatus, RecurringFreq } from "@shared/types.ts";
-import { CalendarDays, Repeat, Trash2 } from "lucide-react";
+import { Repeat, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { fmt, shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { EVENT_KINDS, EVENT_STATUS_LABEL } from "./eventMeta";
+import { EVENT_KINDS } from "./eventMeta";
 import { useConfirm } from "../ConfirmDialog";
-import { DatePicker } from "../DatePicker";
-import { whenLabel, WhenFields } from "../When";
-import { Choice, Muted, PopoverValue, taskFields } from "../TaskView";
+import { MarkProp, PeopleProp, WhenProp } from "../ItemFields";
+import { Choice, Muted, PopoverValue } from "../TaskView";
 
 export interface EventDraft {
   id?: number;
@@ -126,13 +122,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
     onClose();
   };
 
-  const people = taskFields(
-    { assigneeIds: d.attendeeIds, status: "todo", sp: null, categoryId: null, priority: 0, dueDate: null },
-    (p) => p.assigneeIds && set({ attendeeIds: p.assigneeIds }),
-    state,
-  ).owner;
   const kind = EVENT_KINDS.find((k) => k.kind === d.kind) ?? EVENT_KINDS[0];
-  const when = whenLabel({ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime });
   const canSpan = repeat === "none" && !draft.ruleId;
   const repeatText =
     repeat === "none"
@@ -162,46 +152,23 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
             display={<><kind.icon className="size-3.5" style={{ color: kind.color }} /> {kind.label}</>}
           />
           <span className="px-0.5">·</span>
-          {people("inline")}
+          <PeopleProp look="inline" ids={d.attendeeIds} onChange={(attendeeIds) => set({ attendeeIds })} />
           {editing && (
             <>
               <span className="px-0.5">·</span>
-              <Choice
-                look="inline"
-                value={d.status}
-                options={(["planned", "done", "missed"] as MarkStatus[]).map((st) => ({ key: st, value: st, label: <>{EVENT_STATUS_LABEL[st]}</> }))}
-                onSelect={(st) => set({ status: st })}
-                display={
-                  <span className={cn(d.status === "done" && "text-emerald-600 dark:text-emerald-400", d.status === "missed" && "text-red-600 dark:text-red-400")}>
-                    {EVENT_STATUS_LABEL[d.status]}
-                  </span>
-                }
-              />
+              <MarkProp look="inline" status={d.status} onChange={(status) => set({ status })} />
             </>
           )}
         </div>
       </DialogHeader>
       <div className="space-y-4 p-4">
         <div className="flex flex-wrap gap-1.5">
-          <PopoverValue
-            look="pill"
-            width="w-80"
-            display={
-              <>
-                <CalendarDays className="size-3.5 text-muted-foreground" />
-                {when}
-              </>
-            }
-          >
-            {() => (
-              <WhenFields
-                value={{ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime }}
-                onChange={(p) => set({ ...p, date: p.date ?? d.date } as Partial<typeof d>)}
-                oneDay={!canSpan}
-                dateDisabled={wholeSeries}
-              />
-            )}
-          </PopoverValue>
+          <WhenProp
+            value={{ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime }}
+            onChange={(p) => set({ ...p, date: p.date ?? d.date } as Partial<typeof d>)}
+            oneDay={!canSpan}
+            dateDisabled={wholeSeries}
+          />
           {!editing && (
             <PopoverValue
               look="pill"
