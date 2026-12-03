@@ -4,7 +4,7 @@
 // Touch: tap an empty slot for the chooser, tap an item to open it, press an item for 300 ms and drag to move it.
 // Phones: the week scrolls sideways; tap a slot to open the slot chooser, tap an item to open it.
 import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
+import { AlertCircle, CalendarClock, Check, ChevronLeft, ChevronRight, Flag, GripVertical, PanelRight, Plus } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
 import {
   AllDayCard,
@@ -24,12 +24,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { useCalendarItems } from "@/lib/items";
-import { addDays, fmt, minutesToTime, timeToMinutes, weekDates, weekStart } from "@/lib/dates";
+import { addDays, fmt, minutesToTime, shortDate, timeToMinutes, weekDates, weekStart } from "@/lib/dates";
 import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
 import { useHolidays } from "@/lib/holidays";
-import { WEEKDAY_SHORT } from "@/lib/strings";
+import { PRIORITY_LABEL, WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { CategoryDot, PageToolbar, SpBadge, ViewTabs } from "../common";
+import { Assignees, CategoryDot, PageToolbar, SpBadge, ViewTabs } from "../common";
 import { hoverProps, markStyle, usePartnerMark } from "@/lib/hover";
 import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
@@ -952,41 +952,73 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        {/* Sprint tasks: drag onto the grid to add a part (desktop). */}
-        {!mobile && sidePanel && !detail.current && (
-          <aside className="hidden min-h-0 w-60 shrink-0 flex-col gap-2 lg:flex">
-            <h3 className="text-sm font-medium">Sprint görevleri</h3>
-            {sideTasks.length === 0 && <p className="text-xs text-muted-foreground">Açık görev yok.</p>}
-            <div className="thin-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-              {sideTasks.map((t) => (
-                <div
-                  key={t.id}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData("text/task-id", String(t.id))}
-                  onClick={() => openTask(t.id)}
-                  className="cursor-grab space-y-1 rounded-md border bg-card p-2 text-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
-                    <span className="flex-1 truncate">{t.title}</span>
-                    <SpBadge sp={t.sp} />
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                    <span>{t.blocks.length ? `${t.blocks.length} parça` : "takvimde yok"}</span>
-                    {t.progress > 0 && (
-                      <>
-                        <span className="h-1 flex-1 rounded-full bg-muted">
-                          <span className="block h-full rounded-full bg-primary" style={{ width: `${t.progress}%` }} />
-                        </span>
-                        <span className="tabular-nums">%{t.progress}</span>
-                      </>
+        {/* Sprint tasks: same card design as Bugün's side list; drag onto the grid to add a part (desktop). */}
+        {!mobile && sidePanel && !detail.current && (() => {
+          const dueOrLate = sideTasks.filter((t) => t.dueDate && t.dueDate <= state.today);
+          const rest = sideTasks.filter((t) => !(t.dueDate && t.dueDate <= state.today));
+          const renderSideTask = (t: Task) => {
+            const next = t.blocks.filter((b) => b.status === "planned" && b.date >= state.today).sort((a, b) => a.date.localeCompare(b.date))[0];
+            const late = !!t.dueDate && t.dueDate < state.today;
+            return (
+              <div
+                key={t.id}
+                draggable
+                role="button"
+                tabIndex={0}
+                onDragStart={(e) => e.dataTransfer.setData("text/task-id", String(t.id))}
+                onClick={() => openTask(t.id)}
+                onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}
+                className="flex cursor-grab items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent/40 active:cursor-grabbing"
+              >
+                <GripVertical className="-ml-1 size-3.5 shrink-0 text-muted-foreground/60" aria-hidden />
+                <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{t.title}</p>
+                  <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                    {t.priority >= 2 && (
+                      <span className={cn("flex items-center gap-0.5", t.priority === 3 ? "text-red-500" : "text-amber-500")}>
+                        <Flag className="size-3" /> {PRIORITY_LABEL[t.priority]}
+                      </span>
                     )}
-                  </div>
+                    {t.dueDate && <span className={cn(late && "font-medium text-red-500")}>Son: {shortDate(t.dueDate)}</span>}
+                    {next ? (
+                      <span className="flex items-center gap-0.5">
+                        <CalendarClock className="size-3" /> {fmt(next.date, "EEE")} planlı
+                      </span>
+                    ) : t.blocks.length > 0 ? (
+                      <span>{t.blocks.length} parça</span>
+                    ) : (
+                      <span>takvimde yok</span>
+                    )}
+                    {t.progress > 0 && <span className="tabular-nums">%{t.progress}</span>}
+                  </p>
                 </div>
-              ))}
-            </div>
-          </aside>
-        )}
+                <SpBadge sp={t.sp} />
+                <Assignees ids={t.assigneeIds} />
+              </div>
+            );
+          };
+          return (
+            <aside className="hidden min-h-0 w-72 shrink-0 flex-col gap-2 lg:flex">
+              <h3 className="text-sm font-medium">Sprint görevleri</h3>
+              {sideTasks.length === 0 && <p className="text-xs text-muted-foreground">Açık görev yok.</p>}
+              <div className="thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+                {dueOrLate.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-red-500">Son tarihi bugün veya geçmiş ({dueOrLate.length})</p>
+                    {dueOrLate.map(renderSideTask)}
+                  </div>
+                )}
+                {rest.length > 0 && (
+                  <div className="space-y-1.5">
+                    {dueOrLate.length > 0 && <p className="text-xs font-medium text-muted-foreground">Diğerleri ({rest.length})</p>}
+                    {rest.map(renderSideTask)}
+                  </div>
+                )}
+              </div>
+            </aside>
+          );
+        })()}
       </div>
 
       <Dialog open={!!panel} onOpenChange={(o) => !o && closePanel()}>
