@@ -68,6 +68,8 @@ test("progress rules", () => {
   ];
   assert.equal(computeProgress({ ...base, blocks }), 25);
   assert.equal(computeProgress({ ...base, blocks, progressManual: 80 }), 80);
+  // A checklist wins over the parts.
+  assert.equal(computeProgress({ ...base, blocks, checklistTotal: 2, checklistDone: 2 }), 100);
 });
 
 test("single part follows the task; split task tracks progress", () => {

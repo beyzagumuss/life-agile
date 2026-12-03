@@ -2,7 +2,7 @@
 // Day items, the hour grid and its drag and drop are shared with the day wizards (lib/day.ts, DayTimeline.tsx).
 import { DndContext } from "@dnd-kit/core";
 import type { BadHabit, Task } from "@shared/types.ts";
-import { CalendarClock, CalendarPlus, CircleCheck, Clock, Flag, GripVertical, List, Sun } from "lucide-react";
+import { CalendarClock, CalendarPlus, CircleCheck, Clock, Flag, GripVertical, List, Plus, Sun } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { fmt, longDate, shortDate } from "@/lib/dates";
@@ -10,7 +10,7 @@ import { onDay, useDayData } from "@/lib/day";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, EmptyState, fmtSp, SpBadge, ViewTabs } from "../common";
+import { Assignees, CategoryDot, EmptyState, fmtSp, PageToolbar, SpBadge, ViewTabs } from "../common";
 import { usePanel } from "../DetailPanel";
 import { MotivationBanner } from "../MotivationBanner";
 import { useTaskDialog } from "../TaskDialog";
@@ -62,7 +62,7 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void 
 
 export default function TodayPage() {
   const { state } = useStore();
-  const { openTask } = useTaskDialog();
+  const { openTask, openNew } = useTaskDialog();
   const panel = usePanel();
   const today = state.today;
   const [mode, setMode] = useMode();
@@ -162,18 +162,27 @@ export default function TodayPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Sun className="size-5 text-amber-500" /> {longDate(today)}
-        </h2>
-        <span className="text-sm text-muted-foreground">
-          {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} SP`}
-        </span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <ModeTabs mode={mode} onChange={setMode} />
-          <ViewTabs />
-        </div>
-      </div>
+      <PageToolbar
+        left={
+          <>
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <Sun className="size-5 text-amber-500" /> {longDate(today)}
+            </h2>
+            <span className="text-sm text-muted-foreground">
+              {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} SP`}
+            </span>
+          </>
+        }
+        right={
+          <>
+            <ModeTabs mode={mode} onChange={setMode} />
+            <ViewTabs />
+            <Button variant="outline" size="sm" className="h-8" onClick={() => openNew({ date: today, sprintId: state.activeSprint?.id ?? null })}>
+              <Plus className="size-4" /> Ekle
+            </Button>
+          </>
+        }
+      />
 
       <MotivationBanner />
 
@@ -181,11 +190,6 @@ export default function TodayPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Bugün</h3>
-            <p className="text-xs text-muted-foreground">
-              {mode === "time"
-                ? "Günün saatleri. Bir işe dokunarak aç; ✓ yapıldı, ✕ yapılmadı. Sağdan sürükleyip saate bırakabilirsin."
-                : "Bugüne yerleştirilmiş görev parçaları, etkinlikler ve alışkanlıklar. ✓ yapıldı, ✕ yapılmadı."}
-            </p>
             {items.length === 0 && mode === "list" ? (
               <EmptyState title="Bugün için plan yok.">
                 <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
@@ -203,7 +207,6 @@ export default function TodayPage() {
 
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Alabileceğin görevler</h3>
-            <p className="text-xs text-muted-foreground">Bu haftanın açık işleri; bugüne konmamış olanlar. Önce öncelik ve son tarih.</p>
             {candidates.length === 0 ? (
               <EmptyState title="Açık görev yok." />
             ) : (
@@ -225,7 +228,6 @@ export default function TodayPage() {
             {habitsToAdd.length > 0 && (
               <div className="space-y-1.5 pt-2">
                 <h3 className="text-sm font-medium">Alışkanlıklar</h3>
-                <p className="text-xs text-muted-foreground">İyi alışkanlıklarını bugüne planla; yapınca ✓ ile işaretle.</p>
                 {habitsToAdd.map(habitRow)}
               </div>
             )}

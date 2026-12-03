@@ -30,6 +30,19 @@ export function Assignees({ ids, className }: { ids: number[]; className?: strin
   );
 }
 
+/**
+ * Toolbar of the Bugün and Takvim pages: the date and navigation on the left; on the right, in the same order on both
+ * pages: page-own view switch, person filter, Ekle.
+ */
+export function PageToolbar({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{left}</div>
+      <div className="ml-auto flex flex-wrap items-center gap-2">{right}</div>
+    </div>
+  );
+}
+
 export function ViewTabs({ className }: { className?: string }) {
   const { state, setView } = useStore();
   const value = String(state.view);

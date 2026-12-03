@@ -2,21 +2,20 @@
 // Desktop: drag on the grid to open the slot chooser, drag an item to move it, drag its bottom edge to resize,
 // drag a sprint task from the side list onto the grid to add a part.
 // Touch: tap an empty slot for the chooser, tap an item to open it, press an item for 300 ms and drag to move it.
-// Mobile: one day; tap a slot to open the slot chooser, tap an item to open it.
+// Phones: the week scrolls sideways; tap a slot to open the slot chooser, tap an item to open it.
 import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleCheck, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { addDays, fmt, longDate, minutesToTime, timeToMinutes, weekDates, weekdayIndex, weekStart } from "@/lib/dates";
+import { addDays, fmt, minutesToTime, timeToMinutes, weekDates, weekStart } from "@/lib/dates";
 import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
 import { useHolidays } from "@/lib/holidays";
 import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { CategoryDot, SpBadge, UserAvatar, ViewTabs } from "../common";
+import { CategoryDot, PageToolbar, SpBadge, UserAvatar, ViewTabs } from "../common";
 import { hoverProps, markStyle, usePartnerMark } from "@/lib/hover";
 import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
@@ -405,23 +404,8 @@ export default function CalendarPage() {
   const { openTask, openNew } = useTaskDialog();
   const detail = usePanel();
   const mobile = useIsMobile();
-  // Day or week view: the last choice on this device (la.calendarMode), else by screen width (wide: week, narrow: day).
-  const [dayView, setDayViewState] = useState(() => {
-    try {
-      const saved = localStorage.getItem("la.calendarMode");
-      if (saved === "day" || saved === "week") return saved === "day";
-    } catch {}
-    return window.matchMedia("(max-width: 1023px)").matches;
-  });
-  const setDayView = (d: boolean) => {
-    try {
-      localStorage.setItem("la.calendarMode", d ? "day" : "week");
-    } catch {}
-    setDayViewState(d);
-  };
   const baseWeek = state.activeSprint?.startDate ?? weekStart(state.today);
   const [week, setWeek] = useState(baseWeek);
-  const [day, setDay] = useState(() => Math.max(0, Math.min(6, Math.round((Date.parse(state.today) - Date.parse(baseWeek)) / 86_400_000))));
   const [drag, setDrag] = useState<Drag | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [fetchedTasks, setFetchedTasks] = useState<Task[]>([]);
@@ -442,7 +426,7 @@ export default function CalendarPage() {
   }, []);
   const dates = weekDates(week);
   const holidays = useHolidays(dates[0], dates[6]);
-  const shownDays = dayView ? [day] : [0, 1, 2, 3, 4, 5, 6];
+  const shownDays = [0, 1, 2, 3, 4, 5, 6];
   // "Sprint görevleri" side panel: default open on wide screens; the choice is remembered on this device.
   const [sidePanel, setSidePanel] = useState(() => {
     try {
@@ -458,23 +442,9 @@ export default function CalendarPage() {
       } catch {}
       return !open;
     });
-  // Arrows move one week in week view and one day in day view.
-  const step = (dir: 1 | -1) => {
-    if (!dayView) return setWeek(addDays(week, 7 * dir));
-    const next = day + dir;
-    if (next < 0) {
-      setWeek(addDays(week, -7));
-      setDay(6);
-    } else if (next > 6) {
-      setWeek(addDays(week, 7));
-      setDay(0);
-    } else setDay(next);
-  };
-  const goNow = () => {
-    if (!dayView) return setWeek(baseWeek);
-    setWeek(weekStart(state.today));
-    setDay(weekdayIndex(state.today));
-  };
+  // Arrows move one week. Bugün is the day view (openwiki/today.md).
+  const step = (dir: 1 | -1) => setWeek(addDays(week, 7 * dir));
+  const goNow = () => setWeek(baseWeek);
   const v = state.versions;
 
   useEffect(() => {
@@ -767,103 +737,68 @@ export default function CalendarPage() {
     // The page fits the screen; only the calendar body scrolls (day header stays on top).
     <div className="flex h-[calc(100dvh-10rem)] flex-col gap-3 md:h-[calc(100dvh-6rem-1px)]">
       <MotivationBanner className="shrink-0" />
-      {/* Row 1: navigation and view. Row 2: person filter, new event, side panel toggle. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon" className="size-8" onClick={() => step(-1)} aria-label={dayView ? "Önceki gün" : "Önceki hafta"}>
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button variant="outline" size="sm" className="h-8" onClick={goNow}>
-            {dayView ? "Bugün" : "Bu sprint"}
-          </Button>
-          <Button variant="outline" size="icon" className="size-8" onClick={() => step(1)} aria-label={dayView ? "Sonraki gün" : "Sonraki hafta"}>
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
-        <ToggleGroup
-          type="single"
-          size="sm"
-          variant="outline"
-          value={dayView ? "day" : "week"}
-          onValueChange={(v) => v && setDayView(v === "day")}
-          aria-label="Görünüm"
-        >
-          <ToggleGroupItem value="day" className="h-8 px-2.5 text-xs">
-            Gün
-          </ToggleGroupItem>
-          <ToggleGroupItem value="week" className="h-8 px-2.5 text-xs">
-            Hafta
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <span className="text-sm font-medium">{dayView ? longDate(dates[day]) : weekLabel}</span>
-        {unmarked.length > 0 && (
-          <Button variant="outline" size="sm" className="h-8 border-amber-500/60 text-amber-700 dark:text-amber-400" onClick={() => setPanel({ type: "unmarked" })}>
-            <AlertCircle className="size-4" /> İşaretlenmemiş ({unmarked.length})
-          </Button>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <ViewTabs />
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8"
-            onClick={() =>
-              setPanel({
-                type: "slot",
-                slot: { date: dayView ? dates[day] : dates.includes(state.today) ? state.today : dates[0], startTime: null, endTime: null },
-              })
-            }
-          >
-            <Plus className="size-4" /> Ekle
-          </Button>
-          {!mobile && (
+      <PageToolbar
+        left={
+          <>
+            <div className="flex items-center gap-1">
+              <Button variant="outline" size="icon" className="size-8" onClick={() => step(-1)} aria-label="Önceki hafta">
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button variant="outline" size="sm" className="h-8" onClick={goNow}>
+                Bu sprint
+              </Button>
+              <Button variant="outline" size="icon" className="size-8" onClick={() => step(1)} aria-label="Sonraki hafta">
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+            <span className="text-sm font-medium">{weekLabel}</span>
+            {unmarked.length > 0 && (
+              <Button variant="outline" size="sm" className="h-8 border-amber-500/60 text-amber-700 dark:text-amber-400" onClick={() => setPanel({ type: "unmarked" })}>
+                <AlertCircle className="size-4" /> İşaretlenmemiş ({unmarked.length})
+              </Button>
+            )}
+          </>
+        }
+        right={
+          <>
+            <ViewTabs />
             <Button
-              variant={sidePanel ? "secondary" : "outline"}
-              size="icon"
-              className="hidden size-8 lg:inline-flex"
-              onClick={() => toggleSidePanel()}
-              aria-pressed={sidePanel}
-              title={sidePanel ? "Sprint görevlerini gizle" : "Sprint görevlerini göster"}
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={() => setPanel({ type: "slot", slot: { date: dates.includes(state.today) ? state.today : dates[0], startTime: null, endTime: null } })}
             >
-              <PanelRight className="size-4" />
+              <Plus className="size-4" /> Ekle
             </Button>
-          )}
-        </div>
-      </div>
-
-      {dayView && (
-        <div className="grid grid-cols-7 gap-1">
-          {dates.map((d, i) => (
-            <button
-              key={d}
-              onClick={() => setDay(i)}
-              className={cn(
-                "flex flex-col items-center rounded-md py-1 text-xs",
-                i === day ? "bg-primary text-primary-foreground" : d === state.today ? "text-primary underline" : "text-muted-foreground",
-              )}
-            >
-              {WEEKDAY_SHORT[i]}
-              <span className={cn("text-sm font-medium", holidayOf(d) && i !== day && "text-rose-600 dark:text-rose-400")}>{fmt(d, "d")}</span>
-            </button>
-          ))}
-        </div>
-      )}
+            {!mobile && (
+              <Button
+                variant={sidePanel ? "secondary" : "outline"}
+                size="icon"
+                className="hidden size-8 lg:inline-flex"
+                onClick={() => toggleSidePanel()}
+                aria-pressed={sidePanel}
+                title={sidePanel ? "Sprint görevlerini gizle" : "Sprint görevlerini göster"}
+              >
+                <PanelRight className="size-4" />
+              </Button>
+            )}
+          </>
+        }
+      />
 
       <div className="flex min-h-0 flex-1 gap-3">
-        <div ref={scrollRef} className="thin-scroll min-w-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border">
+        <div ref={scrollRef} className="thin-scroll min-w-0 flex-1 overflow-auto overscroll-contain rounded-lg border">
+          {/* Phones: the 7 columns keep a minimum width and the week scrolls sideways (Bugün is the day view). */}
+          <div className="min-w-[44rem] md:min-w-0">
           {/* Day headers + all-day row. The stable gutter keeps columns aligned with the scrolling grid. */}
           <div ref={headerRef} className={cn("sticky top-0 z-30 flex border-b bg-background/95 backdrop-blur", spans.length > 0 && "mb-[var(--spans-h)]")} style={{ ["--spans-h" as string]: `${spans.length * 24 + 8}px` }}>
             <div className="w-11 shrink-0 border-r text-[10px] text-muted-foreground" />
             {shownDays.map((i) => (
               <div key={i} className="min-w-0 flex-1 border-r last:border-r-0" style={{ width: colWidth }}>
-                {!dayView && (
-                  <div className={cn("px-1.5 py-1 text-center text-xs", dates[i] === state.today && "font-semibold text-primary")}>
-                    {WEEKDAY_SHORT[i]}{" "}
-                    <span className={cn(dates[i] === state.today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{fmt(dates[i], "d")}</span>
-                  </div>
-                )}
+                <div className={cn("px-1.5 py-1 text-center text-xs", dates[i] === state.today && "font-semibold text-primary")}>
+                  {WEEKDAY_SHORT[i]}{" "}
+                  <span className={cn(dates[i] === state.today && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{fmt(dates[i], "d")}</span>
+                </div>
                 <div
                   className="thin-scroll max-h-24 min-h-10 space-y-1 overflow-y-auto p-1"
                   onDragOver={(e) => e.preventDefault()}
@@ -883,11 +818,6 @@ export default function CalendarPage() {
                   {allDay(dates[i]).map((it) => (
                     <ItemBox key={it.key} item={it} compact unmarked={unmarkedKeys.has(it.key)} onClick={() => openItem(it)} />
                   ))}
-                  {dayView && (
-                    <button className="text-[11px] text-muted-foreground" onClick={() => setPanel({ type: "slot", slot: { date: dates[i], startTime: null, endTime: null } })}>
-                      + Tüm gün
-                    </button>
-                  )}
                 </div>
               </div>
             ))}
@@ -1058,13 +988,13 @@ export default function CalendarPage() {
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         {/* Sprint tasks: drag onto the grid to add a part (desktop). */}
         {!mobile && sidePanel && !detail.current && (
           <aside className="hidden min-h-0 w-60 shrink-0 flex-col gap-2 lg:flex">
             <h3 className="text-sm font-medium">Sprint görevleri</h3>
-            <p className="text-xs text-muted-foreground">Takvime sürükleyerek bir parça ekleyin. Bir görev birden çok parçaya bölünebilir.</p>
             {sideTasks.length === 0 && <p className="text-xs text-muted-foreground">Açık görev yok.</p>}
             <div className="thin-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
               {sideTasks.map((t) => (

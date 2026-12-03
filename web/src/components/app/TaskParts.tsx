@@ -106,6 +106,7 @@ const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Same rule as the server (server/src/domain/blocks.ts computeProgress) without the manual value. */
 export function autoProgress(task: Task): number {
   if (task.status === "done") return 100;
+  if (task.checklistTotal) return Math.round((task.checklistDone / task.checklistTotal) * 100);
   if (task.blocks.length) {
     const len = (b: TaskBlock) => {
       if (!b.startTime || !b.endTime) return 60;
@@ -116,7 +117,6 @@ export function autoProgress(task: Task): number {
     const done = task.blocks.filter((b) => b.status === "done").reduce((s, b) => s + len(b), 0);
     return Math.round((done / total) * 100);
   }
-  if (task.checklistTotal) return Math.round((task.checklistDone / task.checklistTotal) * 100);
   return 0;
 }
 

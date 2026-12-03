@@ -10,7 +10,7 @@ Page `/bugun`: the "Bugün" tab of the Sprint group (see [architecture.md](archi
 ## What it shows
 
 - **Motivation line:** one closable line from the person's habits, the same as on Takvim. See [habits.md](habits.md#motivation-line).
-- **Header:** the date, "N iş · M işaretli · done SP / planned SP" for today (a task counts once), and the person filter.
+- **Header** (shared `PageToolbar`, same layout as Takvim): the date, "N iş · M işaretli · done SP / planned SP" for today (a task counts once), the Liste/Zaman switch, the person filter and "Ekle" (new task for today).
 - **Zaman / Liste** (header switch, saved per device in `la.todayMode`; default Zaman):
   - **Liste:** one row per item, sorted by time (all-day first).
   - **Zaman:** all-day items on top, then an hour grid (07–23 at least, wider when an item is outside) with the timed items. Overlapping items share the width. Items of 8 hours or more are a dashed background band (like the calendar). A red line shows the time now. Items show ✓ / ✕ when there is room; a click opens the item.

@@ -27,7 +27,7 @@
 - Unplanned work ("Plan dışı", change request): a task added to the running sprint gets an orange tag. The sprint header, retro and dashboard show its count and SP.
 - A user creates a task from the board (form) or from the calendar (select a time range).
 - Recurring tasks: see [recurring.md](recurring.md). A normal task can be converted to a recurring rule ("Tekrarlayana çevir").
-- A task can be split into several calendar parts. Each part is marked done or missed. Task progress (0–100) comes from parts, checklist or a manual value. See [calendar.md](calendar.md).
+- A task can be split into several calendar parts. Each part is marked done or missed. Task progress (0–100) comes from a manual value, else the checklist, else the parts. See [calendar.md](calendar.md).
 - A missed recurring occurrence leaves the board but stays in the calendar and metrics.
 - Cancel ("Görevi iptal et", ⋯ menu, sprint tasks that are not done): the task is not needed any more. `cancelled_at` is set. It does not count anywhere (SP, stats, burndown), is never carried or sent to the backlog, and leaves grooming, estimation, the calendar and the backlog. On the board it sits muted at the end of the done column with an "İptal" tag. "İptali geri al" or a status change brings it back. A done task cannot be cancelled.
 - A task in the planned sprint that becomes done before that sprint starts moves to the active sprint (it is work of the running week) and so leaves grooming (`settleDoneTask`).
@@ -70,7 +70,7 @@ Opens in the detail panel (side column on wide screens, slide-over on mid screen
 
 - Desktop sidebar collapses to icons (toggle next to the logo, Ctrl/⌘+B, remembered on the device).
 - Details open in a side panel like Linear, not a popup ([architecture.md](architecture.md#detail-panel)).
-- Calendar toolbar: row 1 navigation (‹ Bugün/Bu sprint ›, Gün/Hafta, date, İşaretlenmemiş); row 2 person filter, "+ Ekle" and the "Sprint görevleri" panel toggle (default open from 1280 px, remembered on the device).
+- Bugün and Takvim share one toolbar (`PageToolbar` in `common.tsx`): left the date or week with navigation (‹ Bu sprint ›, İşaretlenmemiş on Takvim); right, in the same order, the page view switch (Bugün: Liste/Zaman), the person filter, "+ Ekle", and on Takvim the "Sprint görevleri" panel toggle (default open from 1280 px, remembered on the device).
 
 ## Profile photo
 
@@ -79,7 +79,7 @@ Opens in the detail panel (side column on wide screens, slide-over on mid screen
 ## Views
 
 - Board: three columns, one-row sprint header with SP done and target per person. On desktop the board fits the screen and each column scrolls on its own (column header stays visible). Recurring occurrences: per rule, the open ones up to today; when none is today, the next open one (e.g. Tuesday's class on Monday). Undated "N times a week" occurrences always show. "Gelecek tekrarlar" shows all of them. Cancelled tasks sit muted at the end of the done column.
-- Calendar (start page `/`): day or week view, 24 hours. Default by screen width: below 1024 px day view, wider week view; a "Gün / Hafta" toggle switches it for the visit. Arrows move one day or one week; "Bugün" / "Bu sprint" jump back. Week view shows the sprint week, (00:00–24:00), opens at 07:00. Shows task parts, general events and public holidays (`HOLIDAYS`, default Turkey; holiday name in the all-day row, red day number on mobile). "All day" row for items without time; multi-day items as bars across the days below it. Desktop: drag on the grid to open the slot chooser (new task / part of an existing task / event), drag an item to move it, drag its bottom edge to resize, drag a sprint task from the side list to add a part. Mobile: one day; tap a slot or an item. Past planned items without a mark get an amber dashed border and an "İşaretlenmemiş (N)" list. See [calendar.md](calendar.md).
+- Calendar (start page `/`): week view only, 24 hours (Bugün is the day view). Arrows move one week; "Bu sprint" jumps back. On phones the week scrolls sideways. Week view shows the sprint week, (00:00–24:00), opens at 07:00. Shows task parts, general events and public holidays (`HOLIDAYS`, default Turkey; holiday name in the all-day row, red day number on mobile). "All day" row for items without time; multi-day items as bars across the days below it. Desktop: drag on the grid to open the slot chooser (new task / part of an existing task / event), drag an item to move it, drag its bottom edge to resize, drag a sprint task from the side list to add a part. Phones: tap a slot or an item. Past planned items without a mark get an amber dashed border and an "İşaretlenmemiş (N)" list. See [calendar.md](calendar.md).
 - Backlog: tasks without a sprint. Two sort modes: "Akıllı" (priority, due date, then manual rank) and "Manuel" (drag).
 - Person filter on board, calendar and backlog: one tab per person, Ortak (shared only), Tümü.
 - Dashboard: past sprints and metrics. See [metrics.md](metrics.md).

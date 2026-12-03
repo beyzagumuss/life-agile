@@ -51,8 +51,8 @@ export function cleanSpan(date: string, endDate: string | null | undefined, star
 
 /**
  * Task progress 0-100:
- * done task = 100; else the manual value; else done part minutes / all part minutes
- * (missed parts stay in the total); else the checklist ratio; else 0.
+ * done task = 100; else the manual value; else the checklist ratio (when the task has a checklist);
+ * else done part minutes / all part minutes (missed parts stay in the total); else 0.
  */
 export function computeProgress(input: {
   status: string;
@@ -63,12 +63,12 @@ export function computeProgress(input: {
 }): number {
   if (input.status === "done") return 100;
   if (input.progressManual != null) return input.progressManual;
+  if (input.checklistTotal > 0) return Math.round((input.checklistDone / input.checklistTotal) * 100);
   if (input.blocks.length > 0) {
     const total = input.blocks.reduce((s, b) => s + blockMinutes(b), 0);
     const done = input.blocks.filter((b) => b.status === "done").reduce((s, b) => s + blockMinutes(b), 0);
     return Math.round((done / total) * 100);
   }
-  if (input.checklistTotal > 0) return Math.round((input.checklistDone / input.checklistTotal) * 100);
   return 0;
 }
 

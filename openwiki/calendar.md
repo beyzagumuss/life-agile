@@ -14,7 +14,7 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 ## Adding items
 
 - Touch screens: a tap on an empty slot opens the chooser and a tap on an item opens it. Press an item for 300 ms, then drag to move it (a quick swipe still scrolls; page scrolling stops while the item moves). Resize and the side-list drag are mouse only.
-- Day or week view: the last choice is saved per device (`la.calendarMode`); without one, narrow screens start with the day view.
+- Week view only (Bugün is the day view, [today.md](today.md)). On phones the 7 columns keep a minimum width and the week scrolls sideways.
 - A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, an event, or a good or bad habit log ([habits.md](habits.md)).
 - Task, event and habit-log details open in the detail panel; the chooser itself is a small dialog.
 - The "Ekle" button in the header opens the same chooser for the selected day (week view: today if shown, else Monday), without a time.
@@ -80,8 +80,8 @@ Clicking a task part opens the task view directly (`openTask(taskId, { blockId }
 
 1. Task done → 100.
 2. `progress_manual` set (user override in the task dialog) → that value.
-3. Task has parts → done part minutes / all part minutes. A part without time or end counts as 60 minutes. Missed parts stay in the total.
-4. Checklist → done items / all items.
+3. Task has a checklist → done items / all items. A checklist wins over the parts.
+4. Task has parts → done part minutes / all part minutes. A part without time or end counts as 60 minutes. Missed parts stay in the total.
 5. Else 0.
 
 ## Events
