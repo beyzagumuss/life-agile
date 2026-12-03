@@ -138,7 +138,9 @@ export function syncFutureOccurrences(
         `UPDATE tasks SET title = ?, description = ?, category_id = ?, start_time = ?, end_time = ?, updated_at = ?
          WHERE id = ?`,
       ).run(rule.title, rule.description, rule.categoryId, rule.startTime, rule.startTime ? rule.endTime : null, nowIso(), r.id);
-      db.prepare("UPDATE task_blocks SET start_time = ?, end_time = ? WHERE task_id = ? AND status = 'planned'").run(
+      db.prepare(
+        "UPDATE calendar_items SET start_time = ?, end_time = ? WHERE status = 'planned' AND id IN (SELECT item_id FROM task_blocks WHERE task_id = ?)",
+      ).run(
         rule.startTime,
         rule.startTime ? rule.endTime : null,
         r.id,

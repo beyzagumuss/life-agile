@@ -114,6 +114,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/api/items?from=&to=` | All calendar items of the range (overlap, max 62 days) as `CalendarItem[]`: `{type: "part", taskId, block}`, `{type: "event", event}`, `{type: "habit", log}`. Creates missing event occurrences first. The client hook is `useCalendarItems` (`web/src/lib/items.ts`) |
 | GET | `/api/calendar-events?from=&to=` | Events in range (max 62 days). Creates missing occurrences of event rules first |
 | POST | `/api/calendar-events` | `{title, kind, date, endDate?, startTime?, endTime?, note?, attendeeIds, repeat?: {freq, weekdaysMask}}` (`endDate` only for one-off events; max 32 days). With `repeat` it creates a rule; returns the created events |
 | PATCH | `/api/calendar-events/:id` | Any field, `status` (`planned`/`done`/`missed`) |

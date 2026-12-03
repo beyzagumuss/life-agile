@@ -2,6 +2,7 @@
 import type { MarkStatus, TaskBlock } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
+import { insertItem, updateItem } from "../db/items.ts";
 import { addDays, daysBetween } from "./time.ts";
 
 type Row = Record<string, any>;
@@ -75,13 +76,13 @@ export function computeProgress(input: {
 export function listBlocks(db: DB, taskId: number): TaskBlock[] {
   return (
     db
-      .prepare("SELECT * FROM task_blocks WHERE task_id = ? ORDER BY date, coalesce(start_time, ''), id")
+      .prepare("SELECT * FROM v_task_blocks WHERE task_id = ? ORDER BY date, coalesce(start_time, ''), id")
       .all(taskId) as Row[]
   ).map(mapBlock);
 }
 
 export function getBlock(db: DB, id: number): TaskBlock | null {
-  const r = db.prepare("SELECT * FROM task_blocks WHERE id = ?").get(id) as Row | undefined;
+  const r = db.prepare("SELECT * FROM v_task_blocks WHERE id = ?").get(id) as Row | undefined;
   return r ? mapBlock(r) : null;
 }
 
@@ -111,12 +112,8 @@ export function addBlock(
   const { endDate, start, end } = cleanSpan(b.date, b.endDate, b.startTime, b.endTime);
   const now = nowIso();
   return tx(db, () => {
-    const res = db
-      .prepare(
-        `INSERT INTO task_blocks (task_id, date, end_date, start_time, end_time, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(taskId, b.date, endDate, start, end, b.status ?? "planned", now, now);
+    const itemId = insertItem(db, "part", { date: b.date, endDate, startTime: start, endTime: end, status: b.status }, now);
+    const res = db.prepare("INSERT INTO task_blocks (task_id, item_id) VALUES (?, ?)").run(taskId, itemId);
     syncTaskSchedule(db, taskId);
     db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(now, taskId);
     return getBlock(db, Number(res.lastInsertRowid))!;
@@ -142,14 +139,7 @@ export function updateBlockTime(
   );
   const now = nowIso();
   tx(db, () => {
-    db.prepare("UPDATE task_blocks SET date = ?, end_date = ?, start_time = ?, end_time = ?, updated_at = ? WHERE id = ?").run(
-      date,
-      last,
-      start,
-      end,
-      now,
-      id,
-    );
+    updateItem(db, "part", id, { date, endDate: last, startTime: start, endTime: end }, now);
     syncTaskSchedule(db, prev.taskId);
     db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(now, prev.taskId);
   });
@@ -176,7 +166,7 @@ export function setBlockStatus(db: DB, id: number, status: MarkStatus): TaskBloc
   if (!prev) return null;
   const now = nowIso();
   tx(db, () => {
-    db.prepare("UPDATE task_blocks SET status = ?, updated_at = ? WHERE id = ?").run(status, now, id);
+    updateItem(db, "part", id, { status }, now);
     const count = (db.prepare("SELECT count(*) AS n FROM task_blocks WHERE task_id = ?").get(prev.taskId) as { n: number }).n;
     const task = db.prepare("SELECT status, started_at FROM tasks WHERE id = ?").get(prev.taskId) as Row;
     if (count === 1) {
@@ -205,8 +195,8 @@ export function followTaskStatus(db: DB, taskId: number, status: string): void {
   if (blocks.length !== 1) return;
   const b = blocks[0];
   if (status === "done" && b.status !== "done")
-    db.prepare("UPDATE task_blocks SET status = 'done', updated_at = ? WHERE id = ?").run(nowIso(), b.id);
+    updateItem(db, "part", b.id, { status: "done" });
   if (status !== "done" && b.status === "done")
-    db.prepare("UPDATE task_blocks SET status = 'planned', updated_at = ? WHERE id = ?").run(nowIso(), b.id);
+    updateItem(db, "part", b.id, { status: "planned" });
   if (status === "done") db.prepare("UPDATE tasks SET missed_at = NULL WHERE id = ?").run(taskId);
 }

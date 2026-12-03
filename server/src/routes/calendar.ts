@@ -1,11 +1,12 @@
 // Calendar routes: general events, event rules, tasks by date range, busy hours, task -> recurring.
 // See openwiki/calendar.md.
 import { Hono } from "hono";
-import type { EventKind, RecurringFreq } from "../../../shared/types.ts";
+import type { CalendarItem, EventKind, RecurringFreq } from "../../../shared/types.ts";
 import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
 import { tx } from "../db/db.ts";
-import { getRule, getSprintByStatus, getTask, listRules, listTasks, listUsers } from "../db/repo.ts";
+import { getRule, getSprintByStatus, getTask, listRules, listTasks, listUsers, mapHabitLog } from "../db/repo.ts";
+import { mapBlock } from "../domain/blocks.ts";
 import {
   busyHours,
   createEvent,
@@ -47,6 +48,21 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     const { from, to } = range(c);
     materializeEvents(db, from, to);
     return c.json(listEvents(db, from, to));
+  });
+
+  // All calendar items of a range in one list: task parts, events and habit logs (overlap with [from, to]).
+  app.get("/items", (c) => {
+    const { from, to } = range(c);
+    materializeEvents(db, from, to);
+    const overlap = "date <= ? AND coalesce(end_date, date) >= ? ORDER BY date, coalesce(start_time, ''), id";
+    const parts = (db.prepare(`SELECT * FROM v_task_blocks WHERE ${overlap}`).all(to, from) as Record<string, any>[]).map(
+      (r): CalendarItem => ({ type: "part", taskId: r.task_id, block: mapBlock(r) }),
+    );
+    const events = listEvents(db, from, to).map((event): CalendarItem => ({ type: "event", event }));
+    const logs = (db.prepare(`SELECT * FROM v_habit_logs WHERE ${overlap}`).all(to, from) as Record<string, any>[]).map(
+      (r): CalendarItem => ({ type: "habit", log: mapHabitLog(r) }),
+    );
+    return c.json([...parts, ...events, ...logs]);
   });
 
   app.post("/calendar-events", async (c) => {
@@ -195,7 +211,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     return c.json(
       listTasks(
         db,
-        "EXISTS (SELECT 1 FROM task_blocks b WHERE b.task_id = t.id AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?) ORDER BY t.id",
+        "EXISTS (SELECT 1 FROM v_task_blocks b WHERE b.task_id = t.id AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?) ORDER BY t.id",
         to,
         from,
       ),

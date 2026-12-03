@@ -1,6 +1,11 @@
 // Additive migrations. Never edit an old entry; append a new one.
+// An entry is SQL, or a function for a data move that checks itself (migration 17 only, see AGENTS.md).
+import type { DatabaseSync } from "node:sqlite";
+import { migration17 } from "./migration17.ts";
 
-export const MIGRATIONS: string[] = [
+export type Migration = string | ((db: DatabaseSync) => void);
+
+export const MIGRATIONS: Migration[] = [
   // 1: initial schema
   `
   CREATE TABLE users (
@@ -354,4 +359,6 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE habit_logs ADD COLUMN status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('planned', 'done', 'missed'));
   `,
+  // 17: one calendar_items table (shared date, time and status of parts, events and habit logs); a checked data move.
+  migration17,
 ];

@@ -46,6 +46,21 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### v16: planned good habits
 `habit_logs.status`: `planned` | `done` | `missed`, default `done` (all old rows). Only good habits use `planned` and `missed`. Stats count only `done`. See [habits.md](habits.md#planned-good-habits).
 
+### v17: calendar_items (one table for task parts, events and habit logs)
+
+Class-table inheritance. The shared fields of a calendar item live in one table; each kind keeps its own fields in its detail table.
+
+- `calendar_items`: `id`, `type` (`part` | `event` | `habit`), `date`, `end_date`, `start_time`, `end_time`, `status` (`planned` | `done` | `missed`), `created_at`, `updated_at`. Indexes (`type`, `date`) and (`date`).
+- Detail tables keep their own `id` (so API URLs, notification keys and history do not change) and get `item_id` (unique, references `calendar_items`):
+  - `task_blocks`: `id`, `task_id`, `item_id`.
+  - `calendar_events`: `id`, `title`, `note`, `kind`, `rule_id`, `occurrence_date`, `created_by`, `item_id`.
+  - `habit_logs`: `id`, `habit_id`, `user_id`, `note`, `created_by`, `item_id`.
+- Triggers: a detail row needs an `item_id` (BEFORE INSERT); deleting a detail row deletes its item (AFTER DELETE, also on cascades from `tasks` and `bad_habits`).
+- Read through the views `v_task_blocks`, `v_calendar_events`, `v_habit_logs` (detail columns plus the shared ones, same names as before v17). Recreate the views when `calendar_items` gets a new column.
+- Write with `server/src/db/items.ts`: `insertItem` (then insert the detail row with its `item_id`) and `updateItem` (shared fields of one detail row). Bulk changes use `UPDATE calendar_items … WHERE id IN (SELECT item_id FROM <detail> …)`.
+- People stay where they were: task assignees, event attendees and the log's `user_id`.
+- Migration 17 (`server/src/db/migration17.ts`) is a function: it copies the rows in id order, then checks the counts per type, no NULL or duplicate `item_id`, every shared value through the views, and `PRAGMA foreign_key_check`. A failed check throws, and the transaction rolls back to v16. This is the one non-additive migration (approved data move, see AGENTS.md).
+
 ### v12: task_embeddings
 `task_id` (PK, cascade delete), `model`, `text_hash` (SHA-1 of the embedded text), `vector` (256 float32, normalized), `updated_at`. Rebuilt when the text or the model changes. See [suggest.md](suggest.md).
 

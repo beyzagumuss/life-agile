@@ -20,7 +20,9 @@ export function migrate(db: DB): void {
   if (!row) db.prepare("INSERT INTO schema_version (version) VALUES (0)").run();
   while (version < MIGRATIONS.length) {
     tx(db, () => {
-      db.exec(MIGRATIONS[version]);
+      const m = MIGRATIONS[version];
+      if (typeof m === "string") db.exec(m);
+      else m(db);
       db.prepare("UPDATE schema_version SET version = ?").run(version + 1);
     });
     version++;

@@ -2,7 +2,8 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
-import { nowIso } from "../db/db.ts";
+import { nowIso, tx } from "../db/db.ts";
+import { insertItem, updateItem } from "../db/items.ts";
 import { getHabitLog, listHabits, mapHabit, mapHabitLog } from "../db/repo.ts";
 import { motivationMessages } from "../domain/habits.ts";
 import { activeHabitStats } from "../domain/metrics.ts";
@@ -113,7 +114,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if (!from || !to || to < from) throw new HttpError(400, "from and to required");
     if (addDays(from, 62) < to) throw new HttpError(400, "range too long");
     const rows = db
-      .prepare("SELECT * FROM habit_logs WHERE date >= ? AND date <= ? ORDER BY date, coalesce(start_time, ''), id")
+      .prepare("SELECT * FROM v_habit_logs WHERE date >= ? AND date <= ? ORDER BY date, coalesce(start_time, ''), id")
       .all(from, to) as Row[];
     return c.json(rows.map(mapHabitLog));
   });
@@ -129,10 +130,15 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const note = v.str(b.note ?? "", "note", 2000);
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
-    const res = db
-      .prepare("INSERT INTO habit_logs (habit_id, user_id, date, start_time, end_time, note, created_by, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(habitId, userId, date, startTime, endTime, note, c.get("user").id, status);
-    const log = getHabitLog(db, Number(res.lastInsertRowid))!;
+    const logId = tx(db, () => {
+      const itemId = insertItem(db, "habit", { date, startTime, endTime, status });
+      return Number(
+        db
+          .prepare("INSERT INTO habit_logs (item_id, habit_id, user_id, note, created_by) VALUES (?, ?, ?, ?, ?)")
+          .run(itemId, habitId, userId, note, c.get("user").id).lastInsertRowid,
+      );
+    });
+    const log = getHabitLog(db, logId)!;
     emit(c, "habitLog.upsert", log);
     logActivity(db, c, "create", "habitLog", log.id, status === "planned" ? `"${habit.name}" planladı` : `"${habit.name}" kaydı ekledi`);
     return c.json(log, 201);
@@ -158,9 +164,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const { startTime, endTime } = times(b, prev);
     const note = "note" in b ? v.str(b.note ?? "", "note", 2000) : prev.note;
     const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
-    db.prepare(
-      "UPDATE habit_logs SET habit_id = ?, user_id = ?, date = ?, start_time = ?, end_time = ?, note = ?, status = ?, updated_at = ? WHERE id = ?",
-    ).run(habitId, userId, date, startTime, endTime, note, status, nowIso(), id);
+    tx(db, () => {
+      db.prepare("UPDATE habit_logs SET habit_id = ?, user_id = ?, note = ? WHERE id = ?").run(habitId, userId, note, id);
+      updateItem(db, "habit", id, { date, startTime, endTime, status });
+    });
     const log = getHabitLog(db, id)!;
     emit(c, "habitLog.upsert", log);
     return c.json(log);

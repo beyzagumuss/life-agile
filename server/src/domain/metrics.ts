@@ -130,7 +130,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
 /** Stats of every non-archived habit (good and bad), from all logs or from one person's logs. */
 export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
   const logs = db.prepare(
-    `SELECT date, start_time, end_time FROM habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
+    `SELECT date, start_time, end_time FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
   );
   return listHabits(db)
     .filter((h) => !h.archived)

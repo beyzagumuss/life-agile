@@ -159,3 +159,38 @@ test("event minutes in a range: overnight, Friday evening to Saturday night, all
   assert.equal(eventMinutesIn(ev("2026-12-04", "2026-12-06", null, null), "2026-12-05", "2026-12-10"), 2 * 8 * 60);
   assert.equal(eventMinutesIn(ev("2026-12-04", null, "10:00", "12:30"), "2026-12-01", "2026-12-07"), 150);
 });
+
+test("GET /api/items lists parts, events and habit logs of a range; deletes leave no orphan items", async () => {
+  const { db, call } = setup();
+  const t = await call("POST", "/api/tasks", { title: "Rapor" });
+  const part = await call("POST", `/api/tasks/${t.data.id}/blocks`, { date: "2026-12-02", startTime: "10:00", endTime: "11:00" });
+  assert.equal(part.status, 201);
+  const ev = await call("POST", "/api/calendar-events", { title: "Doktor", kind: "out", date: "2026-12-03", endDate: "2026-12-04", attendeeIds: [1] });
+  assert.equal(ev.status, 201);
+  const h = await call("POST", "/api/habits", { name: "Spor", color: "#10b981", kind: "good" });
+  const log = await call("POST", "/api/habit-logs", { habitId: h.data.id, date: "2026-12-02", startTime: "18:00", endTime: "19:00", status: "planned" });
+  assert.equal(log.status, 201);
+  const items = await call("GET", "/api/items?from=2026-12-01&to=2026-12-07");
+  assert.deepEqual(
+    items.data.map((i: any) => i.type),
+    ["part", "event", "habit"],
+  );
+  assert.equal(items.data[0].block.startTime, "10:00");
+  assert.equal(items.data[0].taskId, t.data.id);
+  assert.equal(items.data[1].event.endDate, "2026-12-04");
+  assert.equal(items.data[2].log.status, "planned");
+  // Overlap: the two-day event shows in a range that starts on its second day.
+  assert.equal((await call("GET", "/api/items?from=2026-12-04&to=2026-12-04")).data.length, 1);
+  // Edit through the old routes, then delete.
+  await call("PATCH", `/api/habit-logs/${log.data.id}`, { status: "done", startTime: "18:30", endTime: "19:30" });
+  const after = await call("GET", "/api/items?from=2026-12-02&to=2026-12-02");
+  assert.deepEqual(
+    after.data.filter((i: any) => i.type === "habit").map((i: any) => [i.log.status, i.log.startTime]),
+    [["done", "18:30"]],
+  );
+  await call("DELETE", `/api/tasks/${t.data.id}`);
+  const evId = Array.isArray(ev.data) ? ev.data[0].id : ev.data.id;
+  assert.equal((await call("DELETE", `/api/calendar-events/${evId}`)).status, 200);
+  await call("DELETE", `/api/habit-logs/${log.data.id}`);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM calendar_items").get() as any).n, 0);
+});

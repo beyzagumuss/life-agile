@@ -7,10 +7,11 @@ import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } f
 import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
 import { AllDayCard, bandClass, BandLabel, LookTitle, lookOf, PersonMarks, timedClass, timedStyle } from "./ItemLook";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
+import { useCalendarItems } from "@/lib/items";
 import { addDays, fmt, minutesToTime, timeToMinutes, weekDates, weekStart } from "@/lib/dates";
 import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
 import { useHolidays } from "@/lib/holidays";
@@ -314,8 +315,6 @@ export default function CalendarPage() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [fetchedTasks, setFetchedTasks] = useState<Task[]>([]);
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
   const [nowMin, setNowMin] = useState(nowMinutes);
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -330,6 +329,7 @@ export default function CalendarPage() {
     return () => ro.disconnect();
   }, []);
   const dates = weekDates(week);
+  const { events, setEvents, habitLogs, setHabitLogs } = useCalendarItems(dates[0], dates[6]);
   const holidays = useHolidays(dates[0], dates[6]);
   const shownDays = [0, 1, 2, 3, 4, 5, 6];
   // "Sprint görevleri" side panel: default open on wide screens; the choice is remembered on this device.
@@ -363,15 +363,6 @@ export default function CalendarPage() {
     void api.get<Task[]>(`/api/calendar?from=${dates[0]}&to=${dates[6]}`).then(setFetchedTasks);
   }, [week, v["task.delete"], v["sprint.changed"]]);
 
-  const loadEvents = useCallback(() => {
-    void api.get<CalendarEvent[]>(`/api/calendar-events?from=${dates[0]}&to=${dates[6]}`).then(setEvents);
-  }, [week]);
-  useEffect(loadEvents, [loadEvents, v["calendarEvent.upsert"], v["calendarEvent.delete"], v["eventRules.changed"]]);
-
-  const loadHabitLogs = useCallback(() => {
-    void api.get<HabitLog[]>(`/api/habit-logs?from=${dates[0]}&to=${dates[6]}`).then(setHabitLogs);
-  }, [week]);
-  useEffect(loadHabitLogs, [loadHabitLogs, v["habitLog.upsert"], v["habitLog.delete"]]);
 
   const tasksById = useMemo(() => {
     const m = new Map<number, Task>();

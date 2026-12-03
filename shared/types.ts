@@ -38,6 +38,15 @@ export interface CalendarEvent {
   updatedAt: string;
 }
 
+/**
+ * One item of the calendar (schema v17: one calendar_items row plus its detail). GET /api/items returns these.
+ * A part carries its task id; the task itself comes from the task list.
+ */
+export type CalendarItem =
+  | { type: "part"; taskId: number; block: TaskBlock }
+  | { type: "event"; event: CalendarEvent }
+  | { type: "habit"; log: HabitLog };
+
 export interface EventRule {
   id: number;
   title: string;

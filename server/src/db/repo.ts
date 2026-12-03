@@ -48,7 +48,7 @@ export const TASK_SELECT = `
     (SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count,
     (SELECT json_group_array(json_object('id', b.id, 'taskId', b.task_id, 'date', b.date, 'endDate', b.end_date,
         'startTime', b.start_time, 'endTime', b.end_time, 'status', b.status))
-     FROM (SELECT * FROM task_blocks WHERE task_id = t.id ORDER BY date, coalesce(start_time, ''), id) b) AS blocks_json
+     FROM (SELECT * FROM v_task_blocks WHERE task_id = t.id ORDER BY date, coalesce(start_time, ''), id) b) AS blocks_json
   FROM tasks t`;
 
 export function mapTask(r: Row): Task {
@@ -258,7 +258,7 @@ export function mapHabitLog(r: Row): HabitLog {
 }
 
 export function getHabitLog(db: DB, id: number): HabitLog | null {
-  const r = db.prepare("SELECT * FROM habit_logs WHERE id = ?").get(id) as Row | undefined;
+  const r = db.prepare("SELECT * FROM v_habit_logs WHERE id = ?").get(id) as Row | undefined;
   return r ? mapHabitLog(r) : null;
 }
 

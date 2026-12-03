@@ -93,7 +93,7 @@ await part(ECE, s1Tasks[1].id, day(lastWeek, 2), "10:00", "11:00");
 await part(DENIZ, s1Tasks[3].id, day(lastWeek, 4), "19:30", "22:00");
 for (const i of [0, 1, 3]) await patch(DENIZ, s1Tasks[i].id, { status: "done" });
 await patch(ECE, s1Tasks[2].id, { status: "in_progress", progressManual: 60 });
-for (const r of db.prepare("SELECT b.id, b.date FROM task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = ? AND t.recurring_rule_id IS NOT NULL").all(s1.id) as { id: number; date: string }[])
+for (const r of db.prepare("SELECT b.id, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = ? AND t.recurring_rule_id IS NOT NULL").all(s1.id) as { id: number; date: string }[])
   await mark(DENIZ, r.id, r.date.endsWith("1") || r.date.endsWith("5") ? "missed" : "done");
 for (const [kind, text, as] of [
   ["good", "Kombi işini erken bitirdik", DENIZ],
@@ -143,7 +143,7 @@ const extra = await task(DENIZ, s2.id, { title: "Arabanın lastiklerini değişt
 await part(DENIZ, extra.id, day(thisWeek, 5), "10:00", "11:00");
 
 // Recurring occurrences of this week: past days marked.
-for (const r of db.prepare("SELECT b.id, b.date FROM task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = ? AND t.recurring_rule_id IS NOT NULL AND b.date < ?").all(s2.id, now) as { id: number; date: string }[])
+for (const r of db.prepare("SELECT b.id, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = ? AND t.recurring_rule_id IS NOT NULL AND b.date < ?").all(s2.id, now) as { id: number; date: string }[])
   await mark(DENIZ, r.id, r.date === day(thisWeek, 1) ? "missed" : "done");
 
 const thesis = await task(ECE, s2.id, { title: "Tez bölümünü yaz", who: [ECE], cat: "İş", sp: 3 });

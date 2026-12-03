@@ -2,6 +2,7 @@
 import type { CalendarEvent, EventKind, EventRule, MarkStatus, RecurringFreq } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
+import { insertItem, updateItem } from "../db/items.ts";
 import { cleanSpan, cleanTimes } from "./blocks.ts";
 import { ruleHitsDay } from "./recurrence.ts";
 import { addDays, daysBetween, weekdayIndex } from "./time.ts";
@@ -13,7 +14,7 @@ const ids = (s: string | null | undefined): number[] =>
 
 const EVENT_SELECT = `
   SELECT e.*, (SELECT group_concat(user_id) FROM calendar_event_attendees a WHERE a.event_id = e.id) AS attendee_ids
-  FROM calendar_events e`;
+  FROM v_calendar_events e`;
 
 const RULE_SELECT = `
   SELECT r.*, (SELECT group_concat(user_id) FROM event_rule_attendees a WHERE a.rule_id = r.id) AS attendee_ids
@@ -92,12 +93,10 @@ export function createEvent(db: DB, input: EventInput, userId: number, ruleId: n
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(input.date, input.endDate, input.startTime, input.endTime);
   const now = nowIso();
   return tx(db, () => {
+    const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end }, now);
     const res = db
-      .prepare(
-        `INSERT INTO calendar_events (title, note, kind, date, end_date, start_time, end_time, rule_id, occurrence_date, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(input.title, input.note, input.kind, input.date, endDate, start, end, ruleId, ruleId ? input.date : null, userId, now, now);
+      .prepare("INSERT INTO calendar_events (item_id, title, note, kind, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(itemId, input.title, input.note, input.kind, ruleId, ruleId ? input.date : null, userId);
     const id = Number(res.lastInsertRowid);
     setAttendees(db, "calendar_event_attendees", id, input.attendeeIds);
     return getEvent(db, id)!;
@@ -115,10 +114,8 @@ export function updateEvent(
   const span = prev.ruleId ? cleanTimes(next.startTime, next.endTime) : null;
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(next.date, next.endDate, next.startTime, next.endTime);
   tx(db, () => {
-    db.prepare(
-      `UPDATE calendar_events SET title = ?, note = ?, kind = ?, date = ?, end_date = ?, start_time = ?, end_time = ?, status = ?, updated_at = ?
-       WHERE id = ?`,
-    ).run(next.title, next.note, next.kind, next.date, endDate, start, end, next.status, nowIso(), id);
+    db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ? WHERE id = ?").run(next.title, next.note, next.kind, id);
+    updateItem(db, "event", id, { date: next.date, endDate, startTime: start, endTime: end, status: next.status });
     if (patch.attendeeIds) setAttendees(db, "calendar_event_attendees", id, patch.attendeeIds);
   });
   return getEvent(db, id);
@@ -157,20 +154,20 @@ export function materializeEvents(db: DB, from: string, to: string, onlyRuleId?:
   const created: number[] = [];
   const now = nowIso();
   tx(db, () => {
+    // Check first, so a skipped occurrence leaves no item row behind.
+    const exists = db.prepare("SELECT 1 FROM calendar_events WHERE rule_id = ? AND occurrence_date = ?");
     const insert = db.prepare(
-      `INSERT INTO calendar_events (title, note, kind, date, start_time, end_time, rule_id, occurrence_date, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?) ON CONFLICT DO NOTHING`,
+      "INSERT INTO calendar_events (item_id, title, note, kind, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, NULL)",
     );
     for (const rule of rules) {
       for (let i = 0; i <= days; i++) {
         const date = addDays(from, i);
         if (date < rule.startDate || !ruleHitsDay(rule, weekdayIndex(date))) continue;
-        const res = insert.run(rule.title, rule.note, rule.kind, date, rule.startTime, rule.endTime, rule.id, date, now, now);
-        if (res.changes > 0) {
-          const id = Number(res.lastInsertRowid);
-          setAttendees(db, "calendar_event_attendees", id, rule.attendeeIds);
-          created.push(id);
-        }
+        if (exists.get(rule.id, date)) continue;
+        const itemId = insertItem(db, "event", { date, startTime: rule.startTime, endTime: rule.endTime }, now);
+        const id = Number(insert.run(itemId, rule.title, rule.note, rule.kind, rule.id, date).lastInsertRowid);
+        setAttendees(db, "calendar_event_attendees", id, rule.attendeeIds);
+        created.push(id);
       }
     }
   });
@@ -194,7 +191,7 @@ export function syncFutureEvents(db: DB, ruleId: number, fromDate: string): { ch
   const removed: number[] = [];
   if (!rule) return { changed, removed };
   const rows = db
-    .prepare("SELECT id, date FROM calendar_events WHERE rule_id = ? AND status = 'planned' AND date >= ?")
+    .prepare("SELECT id, date FROM v_calendar_events WHERE rule_id = ? AND status = 'planned' AND date >= ?")
     .all(ruleId, fromDate) as { id: number; date: string }[];
   tx(db, () => {
     for (const r of rows) {
@@ -203,9 +200,8 @@ export function syncFutureEvents(db: DB, ruleId: number, fromDate: string): { ch
         removed.push(r.id);
         continue;
       }
-      db.prepare(
-        "UPDATE calendar_events SET title = ?, note = ?, kind = ?, start_time = ?, end_time = ?, updated_at = ? WHERE id = ?",
-      ).run(rule.title, rule.note, rule.kind, rule.startTime, rule.endTime, nowIso(), r.id);
+      db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ? WHERE id = ?").run(rule.title, rule.note, rule.kind, r.id);
+      updateItem(db, "event", r.id, { startTime: rule.startTime, endTime: rule.endTime });
       setAttendees(db, "calendar_event_attendees", r.id, rule.attendeeIds);
       changed.push(r.id);
     }
@@ -241,7 +237,7 @@ export function eventMinutesIn(
 export function busyHours(db: DB, userId: number, from: string, to: string): number {
   const rows = db
     .prepare(
-      `SELECT e.date, e.end_date, e.start_time, e.end_time FROM calendar_events e
+      `SELECT e.date, e.end_date, e.start_time, e.end_time FROM v_calendar_events e
        JOIN calendar_event_attendees a ON a.event_id = e.id AND a.user_id = ?
        WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed'`,
     )

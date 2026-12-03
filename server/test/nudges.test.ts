@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { MarkStatus } from "../../shared/types.ts";
 import { openDb, type DB } from "../src/db/db.ts";
+import { insertItem } from "../src/db/items.ts";
 import { getPrefs, setAssignees, touchSeen } from "../src/db/repo.ts";
 import { eveningText, eveningTime, idleText, isIdle, summaryTime } from "../src/domain/nudges.ts";
 import { tick } from "../src/jobs/scheduler.ts";
@@ -17,7 +19,8 @@ function setup(): DB {
 function addPart(db: DB, title: string, start: string | null, end: string | null, status = "planned"): void {
   const id = Number(db.prepare("INSERT INTO tasks (title) VALUES (?)").run(title).lastInsertRowid);
   setAssignees(db, id, [1]);
-  db.prepare("INSERT INTO task_blocks (task_id, date, start_time, end_time, status) VALUES (?, ?, ?, ?, ?)").run(id, DAY, start, end, status);
+  const item = insertItem(db, "part", { date: DAY, startTime: start, endTime: end, status: status as MarkStatus });
+  db.prepare("INSERT INTO task_blocks (task_id, item_id) VALUES (?, ?)").run(id, item);
 }
 
 const sent = (db: DB) => (db.prepare("SELECT key FROM sent_notifications ORDER BY key").all() as { key: string }[]).map((r) => r.key);
@@ -95,7 +98,8 @@ test("idle nudge: only after 6 h without a visit, inside the day hours", async (
 test("planned good habit: reminder before the start and 'yapıldı mı?' after the end", async () => {
   const db = setup();
   db.prepare("INSERT INTO bad_habits (name, color, user_id, kind) VALUES ('Spor', '#10b981', 1, 'good')").run();
-  db.prepare("INSERT INTO habit_logs (habit_id, user_id, date, start_time, end_time, status) VALUES (1, 1, ?, '18:00', '19:00', 'planned')").run(DAY);
+  const item = insertItem(db, "habit", { date: DAY, startTime: "18:00", endTime: "19:00", status: "planned" });
+  db.prepare("INSERT INTO habit_logs (habit_id, user_id, item_id) VALUES (1, 1, ?)").run(item);
   await tick(db, ":memory:", at("17:50"));
   assert.ok(sent(db).includes("habit:1:2026-12-02:1"));
   await tick(db, ":memory:", at("19:30"));

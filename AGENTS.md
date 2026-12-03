@@ -21,6 +21,7 @@ Self-hosted agile board for a couple or a small group (Turkish UI). Public repo:
 - Never delete or overwrite the server `data/` directory or `.env`.
 - Every new setting needs a default that keeps existing installs working without a `.env` change.
 - Database migrations are additive only (`server/src/db/migrations.ts`). Add a new migration; never edit an old one.
+  - The one exception is migration 17 (`calendar_items`, a data move the owner approved). It checks itself and rolls back on any failed check. Do not add another data move without the owner's approval.
 
 ## 5. Code layout
 - Pure logic goes to `server/src/domain/` with unit tests in `server/test/`.

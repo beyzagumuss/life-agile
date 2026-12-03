@@ -21,7 +21,7 @@ Page `/bugun`: the "Bugün" tab of the Sprint group (see [architecture.md](archi
 - **Alışkanlıklar (right, under the tasks):** good habits without a log of mine today. "Planla" adds a planned log without a time; drag one onto the grid to plan it at a time. See [habits.md](habits.md#planned-good-habits).
 - **"Bugüne al":** a task whose only part is planned on a later day gets that part moved to today (times kept); any other task gets a new all-day part for today. So "on today" always means "has a calendar part today", the same rule as the calendar.
 
-Events and task parts come from the same sources as the calendar (`/api/calendar-events`, task parts in the store), so both pages always agree.
+Events, habit logs and task parts come from the same sources as the calendar (`/api/items` through `useCalendarItems`, task parts in the store), so both pages always agree.
 
 ## Day wizards
 

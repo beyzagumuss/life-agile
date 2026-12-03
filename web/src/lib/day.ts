@@ -1,8 +1,9 @@
 // Items of one day for the Bugün page and the day wizards: task parts, events and good-habit logs, the tasks and
 // habits you can still add, and the actions on them. See openwiki/today.md.
 import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { api } from "@/lib/api";
+import { useCalendarItems } from "@/lib/items";
 import { isActiveWork, matchesView, useStore } from "@/lib/store";
 
 export type DayItem =
@@ -28,18 +29,7 @@ function byUrgency(a: Task, b: Task): number {
 
 export function useDayData(date: string) {
   const { state } = useStore();
-  const v = state.versions;
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [logs, setLogs] = useState<HabitLog[]>([]);
-
-  const loadEvents = useCallback(() => {
-    void api.get<CalendarEvent[]>(`/api/calendar-events?from=${date}&to=${date}`).then(setEvents).catch(() => {});
-  }, [date]);
-  useEffect(loadEvents, [loadEvents, v["calendarEvent.upsert"], v["calendarEvent.delete"], v["eventRules.changed"]]);
-  const loadLogs = useCallback(() => {
-    void api.get<HabitLog[]>(`/api/habit-logs?from=${date}&to=${date}`).then(setLogs).catch(() => {});
-  }, [date]);
-  useEffect(loadLogs, [loadLogs, v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"]]);
+  const { events, setEvents, habitLogs: logs, setHabitLogs: setLogs } = useCalendarItems(date, date);
 
   const tasks = useMemo(() => Object.values(state.tasks).filter((t) => !t.cancelledAt && matchesView(t, state.view)), [state.tasks, state.view]);
   const habitsById = useMemo(() => new Map(state.habits.map((h) => [h.id, h])), [state.habits]);

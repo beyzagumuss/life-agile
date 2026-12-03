@@ -178,9 +178,9 @@ export function finishPlanning(db: DB): Sprint {
       // Recurring occurrences that were not done count as missed (openwiki/calendar.md).
       const now = nowIso();
       db.prepare(
-        `UPDATE task_blocks SET status = 'missed', updated_at = ?
-         WHERE status = 'planned' AND task_id IN (
-           SELECT id FROM tasks WHERE sprint_id = ? AND recurring_rule_id IS NOT NULL AND status != 'done' AND cancelled_at IS NULL)`,
+        `UPDATE calendar_items SET status = 'missed', updated_at = ?
+         WHERE status = 'planned' AND id IN (SELECT b.item_id FROM task_blocks b WHERE b.task_id IN (
+           SELECT id FROM tasks WHERE sprint_id = ? AND recurring_rule_id IS NOT NULL AND status != 'done' AND cancelled_at IS NULL))`,
       ).run(now, active.id);
       db.prepare(
         `UPDATE tasks SET missed_at = ?

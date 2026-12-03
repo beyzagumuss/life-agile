@@ -125,7 +125,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
     const allBlocks = db
       .prepare(
         `SELECT b.id, b.start_time, b.end_time, b.end_date, b.status, t.id AS task_id, t.title, t.points AS sp
-         FROM task_blocks b JOIN tasks t ON t.id = b.task_id
+         FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
          WHERE b.date = ? AND t.cancelled_at IS NULL
            AND EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ?)
          ORDER BY coalesce(b.start_time, '')`,
@@ -133,7 +133,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
       .all(now.date, u.id) as (DayItem & { task_id: number; sp: number | null })[];
     const allEvents = db
       .prepare(
-        `SELECT e.id, e.title, e.start_time, e.end_time, e.end_date, e.status FROM calendar_events e
+        `SELECT e.id, e.title, e.start_time, e.end_time, e.end_date, e.status FROM v_calendar_events e
          WHERE e.date = ?
            AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ?)
          ORDER BY coalesce(e.start_time, '')`,
@@ -141,7 +141,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
       .all(now.date, u.id) as DayItem[];
     // A one-part task that is done has a done part; a split task may be done with planned parts left.
     const doneTasks = new Set(
-      (db.prepare("SELECT id FROM tasks WHERE status = 'done' AND id IN (SELECT task_id FROM task_blocks WHERE date = ?)").all(now.date) as { id: number }[]).map(
+      (db.prepare("SELECT id FROM tasks WHERE status = 'done' AND id IN (SELECT task_id FROM v_task_blocks WHERE date = ?)").all(now.date) as { id: number }[]).map(
         (r) => r.id,
       ),
     );
@@ -150,7 +150,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
     // Good habits of the user today: planned ones work like task parts (reminder, "yapıldı mı?").
     const allHabits = db
       .prepare(
-        `SELECT l.id, h.name AS title, l.start_time, l.end_time, NULL AS end_date, l.status FROM habit_logs l
+        `SELECT l.id, h.name AS title, l.start_time, l.end_time, NULL AS end_date, l.status FROM v_habit_logs l
          JOIN bad_habits h ON h.id = l.habit_id
          WHERE l.date = ? AND l.user_id = ? AND h.kind = 'good'
          ORDER BY coalesce(l.start_time, '')`,
