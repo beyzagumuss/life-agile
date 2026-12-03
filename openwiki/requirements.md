@@ -98,7 +98,7 @@ Opens in the detail panel (side column on wide screens, slide-over on mid screen
 
 ## Notifications
 
-- Web Push to phones (PWA). Planning reminder on Sunday 20:00, daily summary 08:30, reminder before timed tasks, partner assignment notice. Each one can be turned off per user.
+- Web Push to phones (PWA). Planning reminder on Sunday 20:00, daily summary 15 min before the first timed item (08:30 without one, also for an empty day), reminder 10 min before timed tasks, "did you do it?" and idle nudges, evening review before bedtime, partner assignment notice. Each one can be turned off per user.
 
 ## Non-functional
 

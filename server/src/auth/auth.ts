@@ -6,7 +6,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { User } from "../../../shared/types.ts";
 import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
-import { mapUser, USER_COLS } from "../db/repo.ts";
+import { mapUser, touchSeen, USER_COLS } from "../db/repo.ts";
 import { hashPassword, hashToken, PASSWORD_MAX, PASSWORD_MIN, RateLimiter, verifyPassword } from "./password.ts";
 
 export const SESSION_COOKIE = "la_session";
@@ -261,6 +261,7 @@ export function requireUser(db: DB, cfg: Config): MiddlewareHandler<AppEnv> {
     if (!user) return c.json({ error: "unauthorized" }, 401);
     if (!originOk(c, cfg)) return c.json({ error: "bad origin" }, 403);
     c.set("user", user);
+    touchSeen(db, user.id);
     c.set("clientId", c.req.header("x-client-id") ?? null);
     await next();
   };

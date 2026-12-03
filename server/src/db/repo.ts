@@ -285,7 +285,15 @@ export function getPrefs(db: DB, userId: number): NotificationPrefs {
   return {
     planningReminder: r ? !!r.planning_reminder : true,
     dailySummary: r ? !!r.daily_summary : true,
-    taskReminderMin: r ? r.task_reminder_min : 15,
+    taskReminderMin: r ? r.task_reminder_min : 10,
     partnerChanges: r ? !!r.partner_changes : true,
+    nudges: r ? !!r.nudges : true,
+    bedtime: r ? (r.bedtime ?? null) : "23:00",
   };
+}
+
+/** Records an app visit (at most one write a minute per user). Used by the idle nudge. */
+export function touchSeen(db: DB, userId: number, now = new Date()): void {
+  const cutoff = new Date(now.getTime() - 60_000).toISOString();
+  db.prepare("UPDATE users SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)").run(now.toISOString(), userId, cutoff);
 }

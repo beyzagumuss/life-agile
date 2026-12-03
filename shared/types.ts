@@ -285,6 +285,8 @@ export interface NotificationPrefs {
   dailySummary: boolean;
   taskReminderMin: number;
   partnerChanges: boolean;
+  nudges: boolean; // idle and "did you do it?" reminders
+  bedtime: string | null; // HH:MM, evening review 30 min before; null = off
 }
 
 export interface Bootstrap {

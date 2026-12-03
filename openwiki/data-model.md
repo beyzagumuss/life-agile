@@ -7,7 +7,7 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ## Tables
 
 ### users
-`id`, `email` (unique), `name`, `avatar_url`, `color`, `password_hash` (v6, scrypt string or NULL), `is_admin` (v6). Rows come from `ALLOWED_EMAILS` at start, the first-run setup, or an accepted invite. At start, if no user is admin, the oldest user becomes admin.
+`id`, `email` (unique), `name`, `avatar_url`, `color`, `password_hash` (v6, scrypt string or NULL), `is_admin` (v6), `last_seen_at` (v14, last API request, written at most once a minute; used by the idle nudge). Rows come from `ALLOWED_EMAILS` at start, the first-run setup, or an accepted invite. At start, if no user is admin, the oldest user becomes admin.
 
 ### invites (v6)
 `id`, `token_hash` (SHA-256 of the link token, unique), `email`, `name`, `created_by`, `expires_at`, `used_at`, `created_at`.
@@ -106,7 +106,7 @@ v2 also adds `tasks.progress_manual` (0–100 or NULL) and `tasks.missed_at`. Si
 `id`, `user_id`, `endpoint` (unique), `p256dh`, `auth`, `created_at`.
 
 ### notification_prefs
-`user_id`, `planning_reminder`, `daily_summary`, `task_reminder_min` (0 = off), `partner_changes`.
+`user_id`, `planning_reminder`, `daily_summary`, `task_reminder_min` (0 = off, default 10; v14 changed old 15 values to 10), `partner_changes`, `nudges` (v14, default 1), `bedtime` (v14, HH:MM, default `23:00`, NULL = evening review off).
 
 ### sent_notifications
 `key` (unique, e.g. `task-reminder:42:2026-11-16`), `sent_at`. Stops double sends.

@@ -338,4 +338,12 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (day, kind)
   );
   `,
+  // 14: nudges (idle and unmarked-item reminders), evening review before bedtime (NULL = off),
+  // last app visit per user, and task reminders 10 min before by default (was 15).
+  `
+  ALTER TABLE users ADD COLUMN last_seen_at TEXT;
+  ALTER TABLE notification_prefs ADD COLUMN nudges INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE notification_prefs ADD COLUMN bedtime TEXT DEFAULT '23:00';
+  UPDATE notification_prefs SET task_reminder_min = 10 WHERE task_reminder_min = 15;
+  `,
 ];

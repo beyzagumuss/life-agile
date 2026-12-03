@@ -47,14 +47,16 @@ export function pushRoutes(db: DB): Hono<AppEnv> {
       dailySummary: "dailySummary" in b ? !!b.dailySummary : cur.dailySummary,
       taskReminderMin: "taskReminderMin" in b ? v.int(b.taskReminderMin, "taskReminderMin", 0, 240, false)! : cur.taskReminderMin,
       partnerChanges: "partnerChanges" in b ? !!b.partnerChanges : cur.partnerChanges,
+      nudges: "nudges" in b ? !!b.nudges : cur.nudges,
+      bedtime: "bedtime" in b ? (b.bedtime == null || b.bedtime === "" ? null : v.time(b.bedtime, "bedtime")) : cur.bedtime,
     };
     db.prepare(
-      `INSERT INTO notification_prefs (user_id, planning_reminder, daily_summary, task_reminder_min, partner_changes)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO notification_prefs (user_id, planning_reminder, daily_summary, task_reminder_min, partner_changes, nudges, bedtime)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_id) DO UPDATE SET planning_reminder = excluded.planning_reminder,
          daily_summary = excluded.daily_summary, task_reminder_min = excluded.task_reminder_min,
-         partner_changes = excluded.partner_changes`,
-    ).run(c.get("user").id, +next.planningReminder, +next.dailySummary, next.taskReminderMin, +next.partnerChanges);
+         partner_changes = excluded.partner_changes, nudges = excluded.nudges, bedtime = excluded.bedtime`,
+    ).run(c.get("user").id, +next.planningReminder, +next.dailySummary, next.taskReminderMin, +next.partnerChanges, +next.nudges, next.bedtime);
     return c.json(next);
   });
 

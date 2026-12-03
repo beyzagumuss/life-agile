@@ -47,6 +47,8 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
+const BEDTIMES = ["21:00", "21:30", "22:00", "22:30", "23:00", "23:30"];
+
 function Notifications() {
   const { state } = useStore();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
@@ -115,7 +117,7 @@ function Notifications() {
           <Row label="Planlama hatırlatması" hint="Pazar 20:00, planlama başlamadıysa.">
             <Switch checked={prefs.planningReminder} onCheckedChange={(v) => update({ planningReminder: v })} />
           </Row>
-          <Row label="Günlük özet" hint="Her sabah 08:30, bugünkü görevlerin.">
+          <Row label="Günlük özet" hint="İlk saatli işten 15 dk önce; saatli iş yoksa 08:30. Gün boşsa da haber verir.">
             <Switch checked={prefs.dailySummary} onCheckedChange={(v) => update({ dailySummary: v })} />
           </Row>
           <Row label="Saatli görev hatırlatması">
@@ -135,6 +137,24 @@ function Notifications() {
           </Row>
           <Row label="Partner görev atadığında">
             <Switch checked={prefs.partnerChanges} onCheckedChange={(v) => update({ partnerChanges: v })} />
+          </Row>
+          <Row label="Gün içi hatırlatmalar" hint="Biten bir iş 30 dk içinde işaretlenmezse ya da uygulamayı 6 saattir açmadıysan (10:00–21:00).">
+            <Switch checked={prefs.nudges} onCheckedChange={(v) => update({ nudges: v })} />
+          </Row>
+          <Row label="Akşam: günü kapat" hint="Yatma saatinden 30 dk önce. Bugünü işaretle ya da boş günü doldur.">
+            <Select value={prefs.bedtime ?? "off"} onValueChange={(v) => update({ bedtime: v === "off" ? null : v })}>
+              <SelectTrigger size="sm" className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">Kapalı</SelectItem>
+                {BEDTIMES.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    Yatış {t}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Row>
         </div>
       )}
