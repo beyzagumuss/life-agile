@@ -15,7 +15,7 @@ Life Agile is a self-hosted agile board for a couple or a small group. It plans 
 | [habits.md](habits.md) | Good and bad habits: logs on the calendar, dashboard stats, motivation line |
 | [suggest.md](suggest.md) | Category and SP suggestion (vector search + Gemini), category ideas |
 | [calendar.md](calendar.md) | Task parts, events, done/missed marks, progress |
-| [today.md](today.md) | Bugün page (experiment): today's items and tasks to take |
+| [today.md](today.md) | Bugün page: today's items (list or time view) and tasks to take |
 | [realtime.md](realtime.md) | SSE events, presence, activity feed |
 | [metrics.md](metrics.md) | Dashboard metric definitions |
 | [notifications.md](notifications.md) | Web Push, reminders, scheduled jobs |

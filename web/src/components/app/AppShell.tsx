@@ -3,7 +3,6 @@ import {
   BarChart3,
   CalendarDays,
   History,
-  KanbanSquare,
   Layers3,
   ListTodo,
   LogOut,
@@ -14,7 +13,6 @@ import {
   Repeat,
   Settings,
   Sun,
-  Users,
   WifiOff,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -35,19 +33,18 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "./common";
 import { DetailPanel } from "./DetailPanel";
 import { renderPanelContent } from "./TaskDialog";
+import { rememberWorkPage, WORK_PAGES, workHref, WorkTabs } from "./WorkTabs";
 
+// "work" = the Sprint group: Bugün, Takvim, Board and Planlama, switched inside the page header (WorkTabs).
 const NAV = [
-  { page: "calendar", href: "/", icon: CalendarDays },
-  { page: "today", href: "/bugun", icon: Sun }, // EXPERIMENT: Bugün page (openwiki/today.md)
-  { page: "board", href: "/board", icon: KanbanSquare },
+  { page: "work", href: "/", icon: CalendarDays },
   { page: "backlog", href: "/backlog", icon: ListTodo },
   { page: "epics", href: "/epikler", icon: Layers3 },
-  { page: "planning", href: "/planlama", icon: Users },
   { page: "recurring", href: "/tekrarlayan", icon: Repeat },
   { page: "dashboard", href: "/dashboard", icon: BarChart3 },
   { page: "settings", href: "/ayarlar", icon: Settings },
 ];
-const MOBILE_MAIN = ["today", "board", "calendar", "backlog", "dashboard"]; // "today": EXPERIMENT (openwiki/today.md)
+const MOBILE_MAIN = ["work", "backlog", "recurring", "dashboard"];
 
 function useTheme(): [boolean, () => void] {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
@@ -171,6 +168,9 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
   const [dark, toggleTheme] = useTheme();
   const sprint = state.activeSprint;
   const title = PAGE_LABEL[page] ?? "";
+  const inWork = WORK_PAGES.includes(page);
+  const navPage = inWork ? "work" : page;
+  useEffect(() => rememberWorkPage(page), [page]);
   // Desktop sidebar can collapse to icons; remembered on this device. Ctrl/Cmd + B toggles it.
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -199,13 +199,14 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
 
   const navLink = (item: (typeof NAV)[number], compact = false) => {
     const Icon = item.icon;
-    const active = item.page === page;
+    const active = item.page === navPage;
+    const href = item.page === "work" ? workHref() : item.href;
     if (!compact && collapsed)
       return (
         <Tooltip key={item.page}>
           <TooltipTrigger asChild>
             <a
-              href={item.href}
+              href={href}
               aria-label={PAGE_LABEL[item.page]}
               className={cn(
                 "relative flex size-9 items-center justify-center rounded-md",
@@ -213,7 +214,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
               )}
             >
               <Icon className="size-4" />
-              {item.page === "planning" && state.plannedSprint?.planningStep && (
+              {item.page === "work" && state.plannedSprint?.planningStep && (
                 <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-emerald-500" />
               )}
             </a>
@@ -224,7 +225,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
     return (
       <a
         key={item.page}
-        href={item.href}
+        href={href}
         className={cn(
           compact
             ? "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]"
@@ -234,7 +235,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
       >
         <Icon className={compact ? "size-5" : "size-4"} />
         {PAGE_LABEL[item.page]}
-        {item.page === "planning" && state.plannedSprint?.planningStep && !compact && (
+        {item.page === "work" && state.plannedSprint?.planningStep && !compact && (
           <span className="ml-auto size-2 rounded-full bg-emerald-500" />
         )}
       </a>
@@ -320,7 +321,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
         <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur pt-[env(safe-area-inset-top)]">
           <PlanningBanner page={page} />
           <div className="flex h-12 items-center gap-3 px-4">
-            <h1 className="text-base font-semibold">{title}</h1>
+            {inWork ? <WorkTabs page={page} /> : <h1 className="text-base font-semibold">{title}</h1>}
             {!state.connected && (
               <span className="flex items-center gap-1 text-xs text-amber-600" title="Canlı bağlantı yok">
                 <WifiOff className="size-3.5" /> Bağlantı yok
@@ -343,15 +344,10 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
               <button
                 className={cn(
                   "flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]",
-                  MOBILE_MAIN.includes(page) ? "text-muted-foreground" : "text-foreground",
+                  MOBILE_MAIN.includes(navPage) ? "text-muted-foreground" : "text-foreground",
                 )}
               >
-                <span className="relative">
-                  <Menu className="size-5" />
-                  {state.plannedSprint?.planningStep && (
-                    <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-emerald-500" />
-                  )}
-                </span>
+                <Menu className="size-5" />
                 Menü
               </button>
             </SheetTrigger>

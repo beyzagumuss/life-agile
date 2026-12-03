@@ -1,4 +1,5 @@
-// Recurring rules: list and form. See openwiki/recurring.md.
+// Tekrarlayanlar page: duties (recurring rules, list and form), good habits and bad habits tabs.
+// See openwiki/recurring.md and openwiki/habits.md.
 import type { RecurringFreq, RecurringRule } from "@shared/types.ts";
 import { Clock, Plus, Repeat, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Assignees, CategoryDot, EmptyState, SpBadge } from "../common";
 import { useConfirm } from "../ConfirmDialog";
 import { Muted, PopoverValue, taskFields } from "../TaskView";
+import { HabitsTab } from "./HabitsTab";
 
 export type RuleDraft = Omit<RecurringRule, "id"> & { id?: number };
 type Draft = RuleDraft;
@@ -226,7 +228,54 @@ export function RuleForm({
   );
 }
 
+const TABS = [
+  { id: "sorumluluk", label: "Sorumluluklar" },
+  { id: "iyi", label: "İyi alışkanlıklar" },
+  { id: "kotu", label: "Kötü alışkanlıklar" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
+/** Tekrarlayanlar: duties (recurring task rules), good habits and bad habits. The tab is in the URL (?tab=). */
 export default function RecurringPage() {
+  const [tab, setTab] = useState<TabId>(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return TABS.find((x) => x.id === t)?.id ?? "sorumluluk";
+  });
+  const choose = (t: TabId) => {
+    setTab(t);
+    const url = new URL(window.location.href);
+    if (t === "sorumluluk") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", t);
+    history.replaceState(history.state, "", url);
+  };
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5" role="tablist" aria-label="Tekrarlayanlar">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => choose(t.id)}
+            className={cn(
+              "flex h-8 shrink-0 items-center rounded-md px-3 text-sm whitespace-nowrap transition-colors",
+              tab === t.id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "sorumluluk" && <DutiesTab />}
+      {tab === "iyi" && <HabitsTab kind="good" />}
+      {tab === "kotu" && <HabitsTab kind="bad" />}
+    </div>
+  );
+}
+
+/** Duties: recurring task rules (for example work hours). They become tasks in every sprint. */
+function DutiesTab() {
   const { state } = useStore();
   const [draft, setDraft] = useState<Draft | null>(null);
   const empty = (): Draft => ({
@@ -250,15 +299,15 @@ export default function RecurringPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <p className="text-sm text-muted-foreground">Tekrarlayan görevler her sprintte otomatik oluşur.</p>
+        <p className="text-sm text-muted-foreground">Mesai gibi zorunluluklar. Her sprintte görev olarak otomatik oluşur.</p>
         <Button size="sm" className="ml-auto" onClick={() => setDraft(empty())}>
           <Plus className="size-4" /> Ekle
         </Button>
       </div>
       {state.rules.length === 0 ? (
-        <EmptyState title="Henüz tekrarlayan görev yok.">
+        <EmptyState title="Henüz sorumluluk yok.">
           <Button variant="outline" size="sm" onClick={() => setDraft({ ...empty(), title: "Mesaiye git", startTime: "09:00", endTime: "18:00" })}>
             Örnek: Mesaiye git
           </Button>

@@ -21,6 +21,7 @@ import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
+import { WeekBars } from "../HabitBits";
 
 const AXIS = { fontSize: 11, fill: "var(--muted-foreground)" };
 const TOOLTIP = {
@@ -107,27 +108,6 @@ function SprintRow({ s }: { s: SprintStats }) {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-/** Last 8 weeks as small bars; the current week is solid. */
-function WeekBars({ h }: { h: HabitStats }) {
-  const max = Math.max(1, ...h.weekly.map((w) => w.count));
-  return (
-    <div className="flex h-9 items-end gap-0.5" aria-label="Son 8 hafta">
-      {h.weekly.map((w, i) => (
-        <div
-          key={w.weekStart}
-          title={`${shortDate(w.weekStart)} haftası: ${w.count}`}
-          className="w-2 rounded-sm"
-          style={{
-            height: `${Math.max(8, (w.count / max) * 100)}%`,
-            backgroundColor: w.count ? h.color : "var(--muted)",
-            opacity: w.count ? (i === h.weekly.length - 1 ? 1 : 0.55) : 1,
-          }}
-        />
-      ))}
     </div>
   );
 }

@@ -1,6 +1,8 @@
-# Recurring tasks
+# Recurring tasks ("Sorumluluklar")
 
-Code: `server/src/domain/recurrence.ts`, `server/src/routes/recurring.ts`.
+Code: `server/src/domain/recurrence.ts`, `server/src/routes/recurring.ts`, `web/src/components/app/recurring/RecurringPage.tsx`.
+
+Recurring rules are duties with a fixed plan, for example work hours. The UI calls them "Sorumluluklar": the first tab of the Tekrarlayanlar page. Habits are separate tabs on the same page ([habits.md](habits.md)).
 
 ## Rule
 

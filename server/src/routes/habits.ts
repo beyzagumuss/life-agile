@@ -92,6 +92,13 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
   /** Motivation lines of the current user (good news only), best first. */
   app.get("/motivation", (c) => c.json(motivationMessages(activeHabitStats(db, today(), c.get("user").id))));
 
+  /** Stats of every active habit: from one person's logs (`userId`) or from all logs. */
+  app.get("/habit-stats", (c) => {
+    const q = c.req.query("userId");
+    const userId = q ? v.int(Number(q), "userId", 1, 1e9) : null;
+    return c.json(activeHabitStats(db, today(), userId));
+  });
+
   app.get("/habit-logs", (c) => {
     const from = v.date(c.req.query("from"), "from");
     const to = v.date(c.req.query("to"), "to");

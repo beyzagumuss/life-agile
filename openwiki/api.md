@@ -70,6 +70,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 |---|---|---|
 | GET/POST | `/api/habits` | `{name, color?, kind?}` (`kind`: `bad` default, or `good`). Habits are shared ([habits.md](habits.md)) |
 | PATCH | `/api/habits/:id` | `{name?, color?, archived?, kind?}` |
+| GET | `/api/habit-stats?userId=` | `HabitStats[]` of active habits, from one person's logs or (no `userId`) from all logs |
 | GET | `/api/motivation` | Motivation lines of the current user, best first (`MotivationMessage[]`, may be empty) |
 | DELETE | `/api/habits/:id` | Archives a habit with logs, deletes one without logs. Returns `{ok, archived}` |
 | GET | `/api/habit-logs?from=&to=` | Logs in the range (max 63 days) |

@@ -1,8 +1,6 @@
-// EXPERIMENT: "Bugün" page (openwiki/today.md). Client only, no server changes (the motivation line is shared with Takvim).
-// To remove: delete web/src/components/app/today/ and web/src/pages/bugun.astro, then the "today" lines in
-// App.tsx (PAGES), AppShell.tsx (NAV) and lib/strings.ts (PAGE_LABEL), and openwiki/today.md (+ index link).
+// "Bugün" page (openwiki/today.md): list or time view of today. Client only (the motivation line is shared with Takvim).
 import type { CalendarEvent, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { CalendarClock, CalendarPlus, Check, Clock, Flag, Sun, X } from "lucide-react";
+import { CalendarClock, CalendarPlus, Check, Clock, Flag, List, Sun, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -51,6 +49,195 @@ function timeText(start: string | null, end: string | null): string {
   return end ? `${start}–${end}` : start;
 }
 
+type Mode = "list" | "time";
+const MODE_KEY = "la.todayMode";
+
+/** List or time view; remembered on this device. */
+function useMode(): [Mode, (m: Mode) => void] {
+  const [mode, setMode] = useState<Mode>(() => {
+    try {
+      return localStorage.getItem(MODE_KEY) === "time" ? "time" : "list";
+    } catch {
+      return "list";
+    }
+  });
+  const set = (m: Mode) => {
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {}
+    setMode(m);
+  };
+  return [mode, set];
+}
+
+function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
+  const item = (m: Mode, icon: React.ReactNode, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={mode === m}
+      onClick={() => onChange(m)}
+      className={cn(
+        "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors",
+        mode === m ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {icon} {label}
+    </button>
+  );
+  return (
+    <div className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Görünüm">
+      {item("list", <List className="size-3.5" />, "Liste")}
+      {item("time", <Clock className="size-3.5" />, "Zaman")}
+    </div>
+  );
+}
+
+const HOUR_PX = 56;
+const LONG_MIN = 8 * 60; // 8 hours or more: a background band, like the calendar
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const nowMin = () => {
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+/** Timed items in lanes: overlapping items share the width of their group. */
+function layout(list: { it: Item; s: number; e: number }[]) {
+  const out: { it: Item; s: number; e: number; lane: number; lanes: number }[] = [];
+  let group: typeof out = [];
+  let groupEnd = -1;
+  const flush = () => {
+    const lanes = Math.max(1, ...group.map((g) => g.lane + 1));
+    for (const g of group) out.push({ ...g, lanes });
+    group = [];
+  };
+  for (const x of [...list].sort((a, b) => a.s - b.s || b.e - a.e)) {
+    if (x.s >= groupEnd && group.length) flush();
+    const used = new Set(group.filter((g) => g.e > x.s).map((g) => g.lane));
+    let lane = 0;
+    while (used.has(lane)) lane++;
+    group.push({ ...x, lane, lanes: 1 });
+    groupEnd = Math.max(groupEnd, x.e);
+  }
+  if (group.length) flush();
+  return out;
+}
+
+/** Time view of today: all-day items on top, then an hour grid with the timed items and a "now" line. */
+function TimeView({
+  items,
+  today,
+  row,
+  open,
+  mark,
+}: {
+  items: Item[];
+  today: string;
+  row: (it: Item) => React.ReactNode;
+  open: (it: Item) => void;
+  mark: (it: Item, s: MarkStatus) => void;
+}) {
+  const { state } = useStore();
+  const [now, setNow] = useState(nowMin);
+  useEffect(() => {
+    const t = setInterval(() => setNow(nowMin()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const isToday = state.today === today;
+
+  const allDay = items.filter((i) => !i.start);
+  const timed = items
+    .filter((i) => i.start)
+    .map((it) => {
+      const s = toMin(it.start!);
+      const e = it.end && toMin(it.end) > s ? toMin(it.end) : s + 30;
+      return { it, s, e };
+    });
+  const bands = timed.filter((x) => x.e - x.s >= LONG_MIN);
+  const placed = layout(timed.filter((x) => x.e - x.s < LONG_MIN));
+
+  // Hours shown: 07–23 at least, wider when an item is outside.
+  const fromH = Math.min(7, ...timed.map((x) => Math.floor(x.s / 60)), ...(isToday ? [Math.floor(now / 60)] : []));
+  const toH = Math.max(23, ...timed.map((x) => Math.ceil(x.e / 60)), ...(isToday ? [Math.ceil((now + 1) / 60)] : []));
+  const end = Math.min(24, toH);
+  const top = (m: number) => ((m - fromH * 60) / 60) * HOUR_PX;
+
+  return (
+    <div className="space-y-2">
+      {allDay.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">Tüm gün</p>
+          {allDay.map(row)}
+        </div>
+      )}
+      <div className="relative rounded-lg border bg-card" style={{ height: (end - fromH) * HOUR_PX }}>
+        {Array.from({ length: end - fromH }, (_, i) => (
+          <div key={i} className="absolute inset-x-0 border-t border-border/60 first:border-t-0" style={{ top: i * HOUR_PX }}>
+            <span className="absolute top-0.5 left-1.5 text-[10px] text-muted-foreground tabular-nums">{String(fromH + i).padStart(2, "0")}:00</span>
+          </div>
+        ))}
+        <div className="absolute inset-y-0 right-1 left-12">
+          {bands.map(({ it, s, e }) => {
+            const title = it.kind === "part" ? it.task.title : it.event.title;
+            return (
+              <button
+                key={it.key}
+                type="button"
+                onClick={() => open(it)}
+                className={cn("absolute inset-x-0 flex items-start rounded-md border border-dashed bg-muted/40 px-2 py-1 text-left text-[11px] text-muted-foreground hover:bg-muted/70", it.status !== "planned" && "opacity-60")}
+                style={{ top: top(s), height: top(e) - top(s) }}
+                title={`${title} · ${timeText(it.start, it.end)}`}
+              >
+                <span className="font-medium text-foreground">{title}</span> · {timeText(it.start, it.end)}
+              </button>
+            );
+          })}
+          {placed.map(({ it, s, e, lane, lanes }) => {
+            const isPart = it.kind === "part";
+            const title = isPart ? it.task.title : it.event.title;
+            const meta = !isPart ? kindMeta(it.event.kind) : null;
+            const color = isPart ? (state.categories.find((c) => c.id === it.task.categoryId)?.color ?? "#64748b") : meta!.color;
+            const h = Math.max(22, top(e) - top(s) - 2);
+            return (
+              <div
+                key={it.key}
+                role="button"
+                tabIndex={0}
+                onClick={() => open(it)}
+                onKeyDown={(ev) => ev.key === "Enter" && open(it)}
+                className={cn(
+                  "absolute flex cursor-pointer gap-1.5 overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-xs shadow-sm",
+                  h < 40 ? "items-center" : "items-start",
+                  it.status !== "planned" && "opacity-60",
+                )}
+                style={{
+                  top: top(s) + 1,
+                  height: h,
+                  left: `calc(${(lane / lanes) * 100}% + 2px)`,
+                  width: `calc(${100 / lanes}% - 4px)`,
+                  borderLeftColor: color,
+                  backgroundColor: `color-mix(in oklab, ${color} 16%, var(--background))`,
+                }}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className={cn("truncate font-medium", it.status === "missed" && "line-through")}>{title}</p>
+                  {h >= 40 && <p className="truncate text-[11px] text-muted-foreground tabular-nums">{timeText(it.start, it.end)}</p>}
+                </div>
+                {h >= 34 && lanes <= 2 && <Marks status={it.status} onChange={(st) => mark(it, st)} />}
+              </div>
+            );
+          })}
+          {isToday && now >= fromH * 60 && now < end * 60 && (
+            <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-red-500" style={{ top: top(now) }}>
+              <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-red-500" />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function TodayPage() {
   const { state } = useStore();
   const { openTask } = useTaskDialog();
@@ -58,6 +245,7 @@ export default function TodayPage() {
   const today = state.today;
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const v = state.versions;
+  const [mode, setMode] = useMode();
 
   const loadEvents = useCallback(() => {
     void api.get<CalendarEvent[]>(`/api/calendar-events?from=${today}&to=${today}`).then(setEvents).catch(() => {});
@@ -193,31 +381,8 @@ export default function TodayPage() {
     );
   };
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Sun className="size-5 text-amber-500" /> {longDate(today)}
-        </h2>
-        <span className="text-sm text-muted-foreground">
-          {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} SP`}
-        </span>
-        <ViewTabs className="ml-auto" />
-      </div>
-
-      <MotivationBanner />
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-        <section className="space-y-2">
-          <h3 className="text-sm font-medium">Bugün</h3>
-          <p className="text-xs text-muted-foreground">Bugüne yerleştirilmiş görev parçaları ve etkinlikler. ✓ yapıldı, ✕ yapılmadı.</p>
-          {items.length === 0 ? (
-            <EmptyState title="Bugün için plan yok.">
-              <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
-            </EmptyState>
-          ) : (
-            <div className="space-y-1.5">
-              {items.map((it) => {
+  /** One item of the list (and the all-day row of the time view). */
+  const row = (it: Item) => {
                 const isPart = it.kind === "part";
                 const title = isPart ? it.task.title : it.event.title;
                 const meta = !isPart ? kindMeta(it.event.kind) : null;
@@ -255,7 +420,44 @@ export default function TodayPage() {
                     <Marks status={it.status} onChange={(s) => (isPart ? markPart(it.block, s) : markEvent(it.event, s))} />
                   </div>
                 );
-              })}
+  };
+
+  const open = (it: Item) =>
+    it.kind === "part" ? openTask(it.task.id, { blockId: it.block.id }) : panel.open({ kind: "event", draft: { ...it.event } });
+  const mark = (it: Item, s: MarkStatus) => (it.kind === "part" ? markPart(it.block, s) : markEvent(it.event, s));
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Sun className="size-5 text-amber-500" /> {longDate(today)}
+        </h2>
+        <span className="text-sm text-muted-foreground">
+          {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} SP`}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <ModeTabs mode={mode} onChange={setMode} />
+          <ViewTabs />
+        </div>
+      </div>
+
+      <MotivationBanner />
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Bugün</h3>
+          <p className="text-xs text-muted-foreground">
+            {mode === "time" ? "Günün saatleri. Bir işe dokunarak aç; ✓ yapıldı, ✕ yapılmadı." : "Bugüne yerleştirilmiş görev parçaları ve etkinlikler. ✓ yapıldı, ✕ yapılmadı."}
+          </p>
+          {items.length === 0 ? (
+            <EmptyState title="Bugün için plan yok.">
+              <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
+            </EmptyState>
+          ) : mode === "time" ? (
+            <TimeView items={items} today={today} row={row} open={open} mark={mark} />
+          ) : (
+            <div className="space-y-1.5">
+              {items.map(row)}
             </div>
           )}
         </section>

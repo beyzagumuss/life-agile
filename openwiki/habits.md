@@ -15,7 +15,7 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 - A log (`habit_logs`) is one time the habit happened: who did it (`user_id`, default the current user), date, optional start and end time, note. It is a fact, not a plan.
 - An end time needs a start time and must be after it; otherwise the end time is dropped.
 - A habit with logs is archived, not deleted (`DELETE /api/habits/:id` archives it). A habit without logs is deleted. An archived habit takes no new logs, its old logs still show on the calendar, and it leaves the dashboard.
-- Settings has two sections, "İyi alışkanlıklar" and "Kötü alışkanlıklar": rename, color, archive, add.
+- The Tekrarlayanlar page has two tabs, "İyi alışkanlıklar" and "Kötü alışkanlıklar" (`web/src/components/app/recurring/HabitsTab.tsx`). Each habit row shows the current user's stats (`GET /api/habit-stats?userId=`) and 8-week bars, and has rename, color, archive and a log button. Good habit: "Bugün yaptım" adds a log for today in one tap (disabled when today already has one). Bad habit: "Kaydet" opens the log form (time and note). A form at the bottom adds a habit of that kind.
 
 ## Calendar
 

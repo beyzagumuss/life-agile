@@ -8,7 +8,7 @@ import BacklogPage from "./backlog/BacklogPage";
 import CalendarPage from "./calendar/CalendarPage";
 import DashboardPage from "./dashboard/DashboardPage";
 import EpicsPage from "./epics/EpicsPage";
-import TodayPage from "./today/TodayPage"; // EXPERIMENT (openwiki/today.md)
+import TodayPage from "./today/TodayPage";
 import PlanningPage from "./planning/PlanningPage";
 import RecurringPage from "./recurring/RecurringPage";
 import SettingsPage from "./settings/SettingsPage";
@@ -17,7 +17,7 @@ import { ConfirmProvider } from "./ConfirmDialog";
 const PAGES: Record<string, () => React.ReactElement> = {
   board: BoardPage,
   calendar: CalendarPage,
-  today: TodayPage, // EXPERIMENT (openwiki/today.md)
+  today: TodayPage,
   backlog: BacklogPage,
   epics: EpicsPage,
   recurring: RecurringPage,

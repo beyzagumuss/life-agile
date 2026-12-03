@@ -38,8 +38,10 @@ export function habitStats(habit: BadHabit, logs: (string | HabitLogLite)[], tod
   const cleanDays = last ? daysBetween(last, todayDate) : daysBetween(habit.createdDate, todayDate) + 1;
 
   // Window of the 90-day runs, starting not before the habit was added.
+  // A log before the day the habit was added (filled in later) moves the start back to that log.
+  const startDay = dates[0] && dates[0] < habit.createdDate ? dates[0] : habit.createdDate;
   let from = addDays(todayDate, -(WINDOW - 1));
-  if (habit.createdDate > from) from = habit.createdDate;
+  if (startDay > from) from = startDay;
   const days = [...new Set(dates)];
   let longestClean90 = 0;
   let longestStreak90 = 0;

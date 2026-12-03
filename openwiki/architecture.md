@@ -49,15 +49,22 @@ data/agile.db      persistent volume
 | Path | Page |
 |---|---|
 | `/` | Calendar (start page) |
-| `/takvim` | Calendar (old link, same page) |
+| `/takvim` | Calendar (same page) |
+| `/bugun` | Bugün: today as a list or a time view ([today.md](today.md)) |
 | `/board` | Board |
 | `/backlog` | Backlog |
 | `/epikler` | Epics |
-| `/tekrarlayan` | Recurring rules |
+| `/tekrarlayan` | Tekrarlayanlar: tabs Sorumluluklar (recurring rules), İyi alışkanlıklar, Kötü alışkanlıklar (`?tab=iyi`, `?tab=kotu`) |
 | `/planlama` | Planning wizard |
 | `/dashboard` | Metrics |
 | `/ayarlar` | Settings |
 | `/giris` | Login |
+
+### Navigation
+
+- The main navigation (sidebar, mobile bottom bar) has one **Sprint** item for Bugün, Takvim, Board and Planlama. It opens the view used last on this device (`localStorage` `la.workPage`, default the calendar).
+- On those four pages the header shows `WorkTabs` (`web/src/components/app/WorkTabs.tsx`) in place of the title: Bugün · Takvim · Board as tabs, and a **Planlama** button (green dot while a planning session is open). Each view keeps its own URL.
+- Mobile bottom bar: Sprint, Backlog, Tekrarlayanlar, Dashboard, Menü (Epikler, Ayarlar, theme, logout).
 
 Any page takes `?task=<id>` or `?epic=<id>`: the task or epic opens in the detail panel (deep link).
 
