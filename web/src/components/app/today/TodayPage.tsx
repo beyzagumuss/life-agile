@@ -1,10 +1,23 @@
 // "Bugün" page (openwiki/today.md): list or time view of today. Client only (the motivation line is shared with Takvim).
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragMoveEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
 import type { CalendarEvent, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { CalendarClock, CalendarPlus, Check, Clock, Flag, List, Sun, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarClock, CalendarPlus, Check, Clock, Flag, GripVertical, List, Sun, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { fmt, longDate, shortDate } from "@/lib/dates";
+import { fmt, longDate, minutesToTime, shortDate } from "@/lib/dates";
 import { isActiveWork, matchesView, useStore } from "@/lib/store";
 import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -52,13 +65,13 @@ function timeText(start: string | null, end: string | null): string {
 type Mode = "list" | "time";
 const MODE_KEY = "la.todayMode";
 
-/** List or time view; remembered on this device. */
+/** Time view (default) or list view; remembered on this device. */
 function useMode(): [Mode, (m: Mode) => void] {
   const [mode, setMode] = useState<Mode>(() => {
     try {
-      return localStorage.getItem(MODE_KEY) === "time" ? "time" : "list";
+      return localStorage.getItem(MODE_KEY) === "list" ? "list" : "time";
     } catch {
-      return "list";
+      return "time";
     }
   });
   const set = (m: Mode) => {
@@ -93,6 +106,30 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void 
   );
 }
 
+/**
+ * A box that can be dragged in the time view (dnd-kit: mouse after 4 px, touch after a 250 ms press).
+ * Ids: "part:<blockId>" (a part of today) or "task:<taskId>" (a task to take).
+ */
+function DragBox({ id, disabled, className, ...rest }: { id: string; disabled?: boolean } & HTMLAttributes<HTMLDivElement>) {
+  const { setNodeRef, attributes, listeners, isDragging } = useDraggable({ id, disabled });
+  return (
+    <div
+      ref={setNodeRef}
+      {...rest}
+      {...(disabled ? {} : { ...attributes, ...listeners })}
+      className={cn(className, !disabled && "touch-manipulation [-webkit-touch-callout:none]", isDragging && "opacity-30")}
+    />
+  );
+}
+
+/** Drag state of the time view: what is dragged and where it would land ("10:15", "Tüm gün"). */
+interface DragInfo {
+  id: string;
+  title: string;
+  at: string | null;
+}
+
+const SNAP = 15;
 const HOUR_PX = 56;
 const LONG_MIN = 8 * 60; // 8 hours or more: a background band, like the calendar
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -130,13 +167,22 @@ function TimeView({
   row,
   open,
   mark,
+  gridRef,
+  fromRef,
+  drag,
 }: {
   items: Item[];
   today: string;
   row: (it: Item) => React.ReactNode;
   open: (it: Item) => void;
   mark: (it: Item, s: MarkStatus) => void;
+  /** The hour grid and its first hour, so a drop can be turned into a time. */
+  gridRef: RefObject<HTMLDivElement | null>;
+  fromRef: RefObject<number>;
+  drag: DragInfo | null;
 }) {
+  const grid = useDroppable({ id: "grid" });
+  const allDayZone = useDroppable({ id: "allday" });
   const { state } = useStore();
   const [now, setNow] = useState(nowMin);
   useEffect(() => {
@@ -161,16 +207,27 @@ function TimeView({
   const toH = Math.max(23, ...timed.map((x) => Math.ceil(x.e / 60)), ...(isToday ? [Math.ceil((now + 1) / 60)] : []));
   const end = Math.min(24, toH);
   const top = (m: number) => ((m - fromH * 60) / 60) * HOUR_PX;
+  fromRef.current = fromH;
 
   return (
     <div className="space-y-2">
-      {allDay.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Tüm gün</p>
+      {(allDay.length > 0 || drag) && (
+        <div
+          ref={allDayZone.setNodeRef}
+          className={cn("space-y-1.5 rounded-lg", drag && "min-h-12 border border-dashed p-1.5", allDayZone.isOver && "border-primary bg-primary/5")}
+        >
+          <p className="text-xs font-medium text-muted-foreground">Tüm gün{drag && " · saatsiz yapmak için buraya bırak"}</p>
           {allDay.map(row)}
         </div>
       )}
-      <div className="relative rounded-lg border bg-card" style={{ height: (end - fromH) * HOUR_PX }}>
+      <div
+        ref={(el) => {
+          grid.setNodeRef(el);
+          gridRef.current = el;
+        }}
+        className={cn("relative rounded-lg border bg-card", grid.isOver && "border-primary")}
+        style={{ height: (end - fromH) * HOUR_PX }}
+      >
         {Array.from({ length: end - fromH }, (_, i) => (
           <div key={i} className="absolute inset-x-0 border-t border-border/60 first:border-t-0" style={{ top: i * HOUR_PX }}>
             <span className="absolute top-0.5 left-1.5 text-[10px] text-muted-foreground tabular-nums">{String(fromH + i).padStart(2, "0")}:00</span>
@@ -199,8 +256,10 @@ function TimeView({
             const color = isPart ? (state.categories.find((c) => c.id === it.task.categoryId)?.color ?? "#64748b") : meta!.color;
             const h = Math.max(22, top(e) - top(s) - 2);
             return (
-              <div
+              <DragBox
                 key={it.key}
+                id={isPart ? `part:${it.block.id}` : `event:${it.event.id}`}
+                disabled={!isPart || !!it.block.endDate}
                 role="button"
                 tabIndex={0}
                 onClick={() => open(it)}
@@ -224,7 +283,7 @@ function TimeView({
                   {h >= 40 && <p className="truncate text-[11px] text-muted-foreground tabular-nums">{timeText(it.start, it.end)}</p>}
                 </div>
                 {h >= 34 && lanes <= 2 && <Marks status={it.status} onChange={(st) => mark(it, st)} />}
-              </div>
+              </DragBox>
             );
           })}
           {isToday && now >= fromH * 60 && now < end * 60 && (
@@ -333,8 +392,10 @@ export default function TodayPage() {
     const next = t.blocks.filter((b) => b.status === "planned" && b.date > today).sort((a, b) => a.date.localeCompare(b.date))[0];
     const late = t.dueDate && t.dueDate < today;
     return (
-      <div
+      <DragBox
         key={t.id}
+        id={`task:${t.id}`}
+        disabled={mode !== "time"}
         role="button"
         tabIndex={0}
         onClick={() => openTask(t.id)}
@@ -344,6 +405,7 @@ export default function TodayPage() {
           panel.current?.kind === "task" && panel.current.id === t.id && "ring-2 ring-primary/60",
         )}
       >
+        {mode === "time" && <GripVertical className="-ml-1 size-3.5 shrink-0 text-muted-foreground/60" aria-hidden />}
         <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{t.title}</p>
@@ -377,7 +439,7 @@ export default function TodayPage() {
         >
           <CalendarPlus className="size-3.5" /> <span className="hidden sm:inline">Bugüne al</span>
         </Button>
-      </div>
+      </DragBox>
     );
   };
 
@@ -389,8 +451,10 @@ export default function TodayPage() {
                 const Icon = meta?.icon;
                 const parts = isPart && it.task.blocks.length > 1 ? `${it.task.blocks.findIndex((b) => b.id === it.block.id) + 1}/${it.task.blocks.length}` : null;
                 return (
-                  <div
+                  <DragBox
                     key={it.key}
+                    id={isPart ? `part:${it.block.id}` : `event:${it.event.id}`}
+                    disabled={mode !== "time" || !isPart || !!it.block.endDate}
                     role="button"
                     tabIndex={0}
                     onClick={() => (isPart ? openTask(it.task.id, { blockId: it.block.id }) : panel.open({ kind: "event", draft: { ...it.event } }))}
@@ -418,8 +482,73 @@ export default function TodayPage() {
                     {isPart && <SpBadge sp={it.task.sp} />}
                     <Assignees ids={isPart ? it.task.assigneeIds : it.event.attendeeIds} className="hidden sm:flex" />
                     <Marks status={it.status} onChange={(s) => (isPart ? markPart(it.block, s) : markEvent(it.event, s))} />
-                  </div>
+                  </DragBox>
                 );
+  };
+
+  // Drag and drop (time view): a part or a task onto the hour grid sets its time today; onto "Tüm gün" removes the time.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const fromRef = useRef(7);
+  const [drag, setDrag] = useState<DragInfo | null>(null);
+
+  const dragged = (id: string) => {
+    const [kind, raw] = id.split(":");
+    const n = Number(raw);
+    if (kind === "part") {
+      const it = items.find((i) => i.kind === "part" && i.block.id === n);
+      return it?.kind === "part" ? { title: it.task.title, block: it.block, task: it.task } : null;
+    }
+    const t = state.tasks[n];
+    return t ? { title: t.title, block: null, task: t } : null;
+  };
+  /** Length in minutes kept by a move: the part's own length, else one hour. */
+  const lengthOf = (b: TaskBlock | null) => (b?.startTime && b.endTime && b.endTime > b.startTime ? toMin(b.endTime) - toMin(b.startTime) : 60);
+  /** Start minute from the dragged box's top edge on the grid, snapped to 15 minutes. */
+  const dropMinute = (e: DragMoveEvent | DragEndEvent, dur: number): number | null => {
+    const rect = e.active.rect.current.translated;
+    const g = gridRef.current?.getBoundingClientRect();
+    if (!rect || !g) return null;
+    const raw = fromRef.current * 60 + ((rect.top - g.top) / HOUR_PX) * 60;
+    return Math.max(0, Math.min(Math.round(raw / SNAP) * SNAP, 24 * 60 - SNAP - Math.min(dur, 24 * 60 - SNAP)));
+  };
+  const at = (e: DragMoveEvent | DragEndEvent): { min: number | null; label: string | null } => {
+    const d = dragged(String(e.active.id));
+    if (!d) return { min: null, label: null };
+    if (e.over?.id === "allday") return { min: null, label: "Tüm gün" };
+    if (e.over?.id !== "grid") return { min: null, label: null };
+    const dur = lengthOf(d.block);
+    const min = dropMinute(e, dur);
+    return min === null ? { min, label: null } : { min, label: `${minutesToTime(min)}–${minutesToTime(Math.min(min + dur, 24 * 60 - 1))}` };
+  };
+  const onDragStart = (e: DragStartEvent) => {
+    const d = dragged(String(e.active.id));
+    if (d) setDrag({ id: String(e.active.id), title: d.title, at: null });
+  };
+  const onDragMove = (e: DragMoveEvent) => {
+    const { label } = at(e);
+    setDrag((x) => (x && x.at !== label ? { ...x, at: label } : x));
+  };
+  const onDragEnd = (e: DragEndEvent) => {
+    setDrag(null);
+    const d = dragged(String(e.active.id));
+    if (!d || !e.over) return;
+    const { min } = at(e);
+    const toGrid = e.over.id === "grid" && min !== null;
+    const times = toGrid ? { startTime: minutesToTime(min!), endTime: minutesToTime(Math.min(min! + lengthOf(d.block), 24 * 60 - 1)) } : { startTime: null, endTime: null };
+    if (d.block) {
+      if (!toGrid && !d.block.startTime) return;
+      void api.patch(`/api/blocks/${d.block.id}`, { date: today, ...times });
+    } else if (!toGrid) void takeToday(d.task);
+    else {
+      // A task to take: its single later part moves to today at this time; else a new part.
+      const only = d.task.blocks.length === 1 ? d.task.blocks[0] : null;
+      if (only && only.status === "planned" && only.date > today && !only.endDate) void api.patch(`/api/blocks/${only.id}`, { date: today, ...times });
+      else void api.post(`/api/tasks/${d.task.id}/blocks`, { date: today, ...times });
+    }
   };
 
   const open = (it: Item) =>
@@ -443,6 +572,7 @@ export default function TodayPage() {
 
       <MotivationBanner />
 
+      <DndContext sensors={sensors} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <section className="space-y-2">
           <h3 className="text-sm font-medium">Bugün</h3>
@@ -454,7 +584,7 @@ export default function TodayPage() {
               <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
             </EmptyState>
           ) : mode === "time" ? (
-            <TimeView items={items} today={today} row={row} open={open} mark={mark} />
+            <TimeView items={items} today={today} row={row} open={open} mark={mark} gridRef={gridRef} fromRef={fromRef} drag={drag} />
           ) : (
             <div className="space-y-1.5">
               {items.map(row)}
@@ -485,6 +615,15 @@ export default function TodayPage() {
           )}
         </section>
       </div>
+      <DragOverlay dropAnimation={null}>
+        {drag && (
+          <div className="flex w-64 max-w-[80vw] items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm shadow-lg">
+            <span className="min-w-0 flex-1 truncate font-medium">{drag.title}</span>
+            {drag.at && <span className="shrink-0 text-xs text-primary tabular-nums">{drag.at}</span>}
+          </div>
+        )}
+      </DragOverlay>
+      </DndContext>
     </div>
   );
 }

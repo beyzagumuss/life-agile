@@ -13,6 +13,8 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 ## Adding items
 
+- Touch screens: a tap on an empty slot opens the chooser and a tap on an item opens it. Press an item for 300 ms, then drag to move it (a quick swipe still scrolls; page scrolling stops while the item moves). Resize and the side-list drag are mouse only.
+- Day or week view: the last choice is saved per device (`la.calendarMode`); without one, narrow screens start with the day view.
 - A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, an event, or a good or bad habit log ([habits.md](habits.md)).
 - Task, event and habit-log details open in the detail panel; the chooser itself is a small dialog.
 - The "Ekle" button in the header opens the same chooser for the selected day (week view: today if shown, else Monday), without a time.

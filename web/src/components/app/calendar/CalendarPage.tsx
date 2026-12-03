@@ -1,6 +1,7 @@
 // Week calendar, 24 hours. Shows task parts (blocks) and general events. See openwiki/calendar.md.
 // Desktop: drag on the grid to open the slot chooser, drag an item to move it, drag its bottom edge to resize,
 // drag a sprint task from the side list onto the grid to add a part.
+// Touch: tap an empty slot for the chooser, tap an item to open it, press an item for 300 ms and drag to move it.
 // Mobile: one day; tap a slot to open the slot chooser, tap an item to open it.
 import type { BadHabit, CalendarEvent, HabitLog, Task, TaskBlock, User } from "@shared/types.ts";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleCheck, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
@@ -44,7 +45,8 @@ const isLong = (i: Item): i is LongItem => i.kind !== "habit";
 type Drag =
   /** day..toDay: a drag that crosses into later days creates a multi-day slot (from on `day`, to on `toDay`). */
   | { kind: "create"; day: number; from: number; toDay: number; to: number }
-  | { kind: "move"; item: Item; day: number; start: number; dur: number; grab: number; moved: boolean }
+  /** touch: started by a long press on a touch screen (a release without a move does not open the item; the tap does). */
+  | { kind: "move"; item: Item; day: number; start: number; dur: number; grab: number; moved: boolean; touch?: boolean }
   | { kind: "resize"; item: Item; day: number; start: number; end: number };
 
 /** Small dialogs of the page. Task, event and habit details open in the detail panel. */
@@ -54,6 +56,7 @@ type Panel = { type: "slot"; slot: Slot } | { type: "unmarked" };
  * Events and task parts of 8 hours or more (e.g. a work day) are drawn as a day background instead of
  * a column item, so shorter items keep the full column width.
  */
+const PRESS_MS = 300; // touch: press this long to start moving an item
 const BACKGROUND_MINUTES = 8 * 60;
 const isBackground = (i: Item) => i.kind !== "habit" && !!i.startTime && !!i.endTime && itemEnd(i) - itemStart(i) >= BACKGROUND_MINUTES;
 
@@ -210,7 +213,7 @@ function ItemBox({
       }}
       onClick={onClick}
       className={cn(
-        "overflow-hidden rounded-md py-0.5 pl-1.5 text-[11px] leading-tight select-none",
+        "overflow-hidden rounded-md py-0.5 pl-1.5 text-[11px] leading-tight select-none [-webkit-touch-callout:none]",
         // Container query: the photo badges show (and take room) only when the item is at least 64 px wide.
         "@container pr-1.5",
         people.length > 1 ? "@[64px]:pr-9" : "@[64px]:pr-5",
@@ -396,8 +399,20 @@ export default function CalendarPage() {
   const { openTask, openNew } = useTaskDialog();
   const detail = usePanel();
   const mobile = useIsMobile();
-  // Day or week view. Default by screen width (wide: week, narrow: day); the toggle changes it for this visit.
-  const [dayView, setDayView] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
+  // Day or week view: the last choice on this device (la.calendarMode), else by screen width (wide: week, narrow: day).
+  const [dayView, setDayViewState] = useState(() => {
+    try {
+      const saved = localStorage.getItem("la.calendarMode");
+      if (saved === "day" || saved === "week") return saved === "day";
+    } catch {}
+    return window.matchMedia("(max-width: 1023px)").matches;
+  });
+  const setDayView = (d: boolean) => {
+    try {
+      localStorage.setItem("la.calendarMode", d ? "day" : "week");
+    } catch {}
+    setDayViewState(d);
+  };
   const baseWeek = state.activeSprint?.startDate ?? weekStart(state.today);
   const [week, setWeek] = useState(baseWeek);
   const [day, setDay] = useState(() => Math.max(0, Math.min(6, Math.round((Date.parse(state.today) - Date.parse(baseWeek)) / 86_400_000))));
@@ -609,14 +624,61 @@ export default function CalendarPage() {
     setPanel({ type: "slot", slot: { date: dates[d], startTime: minutesToTime(start), endTime: minutesToTime(Math.min(start + 60, DAY_END)) } });
   };
 
+  const startMove = (it: Item, at: { clientX: number; clientY: number }, pointerId: number, touch: boolean) => {
+    try {
+      gridRef.current!.setPointerCapture(pointerId);
+    } catch {}
+    const { min } = locate(at);
+    setDrag({ kind: "move", item: it, day: dates.indexOf(it.date), start: itemStart(it), dur: itemEnd(it) - itemStart(it), grab: min - itemStart(it), moved: false, touch });
+  };
+
+  // Touch: a press of PRESS_MS without moving starts a move, so a swipe still scrolls. A tap opens the item (onClick).
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const lastPointer = useRef<string>("mouse");
+  const justMoved = useRef(false);
+  const touchDragging = useRef(false);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => {
+    // While a touch move runs, the page must not scroll (non-passive listener, so preventDefault works).
+    const block = (ev: TouchEvent) => {
+      if (touchDragging.current && ev.cancelable) ev.preventDefault();
+    };
+    document.addEventListener("touchmove", block, { passive: false });
+    return () => document.removeEventListener("touchmove", block);
+  }, []);
+
   const onItemDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
-    if (e.button !== 0 || e.pointerType !== "mouse") return;
+    lastPointer.current = e.pointerType;
     // A day piece of a multi-day event cannot be dragged; a click opens the event.
-    if (it.kind !== "habit" && it.segment) return void openItem(it);
-    gridRef.current!.setPointerCapture(e.pointerId);
-    const { min } = locate(e);
-    setDrag({ kind: "move", item: it, day: dates.indexOf(it.date), start: itemStart(it), dur: itemEnd(it) - itemStart(it), grab: min - itemStart(it), moved: false });
+    const fixed = it.kind !== "habit" && it.segment;
+    if (e.pointerType === "mouse") {
+      if (e.button !== 0) return;
+      if (fixed) return void openItem(it);
+      return startMove(it, e, e.pointerId, false);
+    }
+    if (fixed) return;
+    cancelPress();
+    const { clientX, clientY, pointerId } = e;
+    press.current = {
+      x: clientX,
+      y: clientY,
+      timer: window.setTimeout(() => {
+        press.current = null;
+        touchDragging.current = true;
+        navigator.vibrate?.(15);
+        startMove(it, { clientX, clientY }, pointerId, true);
+      }, PRESS_MS),
+    };
+  };
+
+  /** Click (tap) on an item: touch and pen open it here; a mouse opens it on release (onUp). */
+  const onItemClick = (it: Item) => () => {
+    if (lastPointer.current === "mouse" || justMoved.current) return;
+    openItem(it);
   };
 
   const onResizeDown = (it: Item) => (e: React.PointerEvent) => {
@@ -628,6 +690,8 @@ export default function CalendarPage() {
   };
 
   const onMove = (e: React.PointerEvent) => {
+    // Moving before the long press ends: it is a scroll, not a drag.
+    if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 8) cancelPress();
     if (!drag) return;
     const { day: d, min } = locate(e);
     if (drag.kind === "create") {
@@ -644,6 +708,8 @@ export default function CalendarPage() {
   };
 
   const onUp = () => {
+    cancelPress();
+    touchDragging.current = false;
     if (!drag) return;
     const d = dates[drag.day];
     if (drag.kind === "create") {
@@ -652,8 +718,11 @@ export default function CalendarPage() {
     } else if (drag.kind === "resize") {
       moveLocal(drag.item, { date: drag.item.date, startTime: drag.item.startTime, endTime: minutesToTime(Math.min(drag.end, DAY_END)) });
     } else if (!drag.moved) {
-      openItem(drag.item);
+      if (!drag.touch) openItem(drag.item);
     } else {
+      // A tap may still fire a click after the move ends: ignore it once.
+      justMoved.current = true;
+      window.setTimeout(() => (justMoved.current = false), 400);
       moveLocal(drag.item, { date: d, startTime: minutesToTime(drag.start), endTime: minutesToTime(Math.min(drag.start + drag.dur, DAY_END)) });
     }
     setDrag(null);
@@ -856,7 +925,11 @@ export default function CalendarPage() {
                 onPointerDown={onGridDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
-                onPointerCancel={() => setDrag(null)}
+                onPointerCancel={() => {
+                  cancelPress();
+                  touchDragging.current = false;
+                  setDrag(null);
+                }}
                 onClick={onGridClick}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => onDrop(e)}
@@ -897,7 +970,10 @@ export default function CalendarPage() {
                   });
                 })}
                 {shownDays.map((i, idx) => {
-                  const list = timed(dates[i]).filter((it) => !(drag && drag.kind !== "create" && drag.item.key === it.key));
+                  // The dragged item stays in the DOM (faint): on a touch screen its touch events must keep reaching
+                  // the document, else the page scrolls and the drag stops.
+                  const list = timed(dates[i]);
+                  const draggedKey = drag && drag.kind !== "create" ? drag.item.key : null;
                   const bands = backgrounds(dates[i]);
                   const lanes = dayLanes(bands, timed(dates[i]));
                   // Items of a lane person that share hours with a band go into that person's lane; the rest use the full column.
@@ -925,10 +1001,11 @@ export default function CalendarPage() {
                           height,
                           left: `calc(${base} + (${span} - 4px) * ${l.col / l.cols} + 2px)`,
                           width: `calc((${span} - 4px) / ${l.cols} - 2px)`,
+                          ...(it.key === draggedKey ? { opacity: 0.3 } : {}),
                         }}
-                        onPointerDown={mobile ? undefined : onItemDown(it)}
+                        onPointerDown={onItemDown(it)}
                         onResizeDown={mobile ? undefined : onResizeDown(it)}
-                        onClick={mobile ? () => openItem(it) : undefined}
+                        onClick={onItemClick(it)}
                       />
                     );
                   });

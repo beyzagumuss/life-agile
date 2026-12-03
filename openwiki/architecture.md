@@ -69,6 +69,8 @@ data/agile.db      persistent volume
 - Each group item opens the view of the group used last on this device (`localStorage` `la.workPage`, `la.backlogPage`; defaults: the calendar, the backlog).
 - On the pages of a group the header shows `GroupTabs` in place of the title: the group's views as tabs and a **Planlama** button (green dot while a planning session is open). Each view keeps its own URL.
 - Mobile bottom bar: Sprint, Backlog, Tekrarlayanlar, Dashboard, Menü (Ayarlar, theme, logout).
+- Opening the app shows the page used last on this device (`resumeLastPage` in `App.tsx`): when the first page of a browser tab or PWA session is `/`, it goes to `la.lastPage` (the path of the last page). Later visits to `/` in the same session stay on the calendar. The views inside pages keep their own saved choice: `la.todayMode`, `la.calendarMode`, `la.calendarPanel`, `la.recurringTab`, `la.backlogSort`, `la.dashUser`, `la.view` (person filter).
+- Drag and drop on touch screens: Board and Backlog (`@dnd-kit` touch sensor, press then drag), Bugün time view ([today.md](today.md)), calendar items ([calendar.md](calendar.md)).
 
 Any page takes `?task=<id>` or `?epic=<id>`: the task or epic opens in the detail panel (deep link).
 

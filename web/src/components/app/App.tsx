@@ -26,6 +26,31 @@ const PAGES: Record<string, () => React.ReactElement> = {
   settings: SettingsPage,
 };
 
+const LAST_PAGE_KEY = "la.lastPage";
+const SKIP = new Set(["login", "setup", "invite"]);
+
+/**
+ * Opening the app shows the page used last on this device. "Opening" = the start page "/" as the first page of a
+ * browser tab (or PWA window) session. Later visits to "/" in the same session stay on the calendar.
+ * Returns true while it sends the browser to the last page.
+ */
+function resumeLastPage(page: string): boolean {
+  try {
+    const first = !sessionStorage.getItem("la.opened");
+    sessionStorage.setItem("la.opened", "1");
+    const last = localStorage.getItem(LAST_PAGE_KEY);
+    if (first && window.location.pathname === "/" && !window.location.search && last && last !== "/" && /^\/[a-z]+$/.test(last)) {
+      window.location.replace(last);
+      return true;
+    }
+    // Only the path: the views inside a page (tabs, modes, filters) keep their own saved choice.
+    if (!SKIP.has(page)) localStorage.setItem(LAST_PAGE_KEY, window.location.pathname);
+  } catch {}
+  return false;
+}
+
+const resuming = typeof window !== "undefined" ? { page: "", value: false } : null;
+
 function Content({ page }: { page: string }) {
   const { state } = useStore();
   if (!state.ready)
@@ -43,6 +68,12 @@ function Content({ page }: { page: string }) {
 }
 
 export default function App({ page }: { page: string }) {
+  // Once per page load: maybe go to the page used last (see resumeLastPage).
+  if (resuming && resuming.page !== page) {
+    resuming.page = page;
+    resuming.value = resumeLastPage(page);
+  }
+  if (resuming?.value) return null;
   return (
     <StoreProvider page={page}>
       <TooltipProvider delayDuration={300}>

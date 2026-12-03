@@ -235,15 +235,25 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-/** Tekrarlayanlar: duties (recurring task rules), good habits and bad habits. The tab is in the URL (?tab=). */
+/** Tekrarlayanlar: duties (recurring task rules), good habits and bad habits. The tab is in the URL (?tab=) and saved per device. */
 export default function RecurringPage() {
   const [tab, setTab] = useState<TabId>(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
-    return TABS.find((x) => x.id === t)?.id ?? "sorumluluk";
+    let t = new URLSearchParams(window.location.search).get("tab");
+    try {
+      t ??= localStorage.getItem("la.recurringTab");
+    } catch {}
+    const id = TABS.find((x) => x.id === t)?.id ?? "sorumluluk";
+    try {
+      localStorage.setItem("la.recurringTab", id);
+    } catch {}
+    return id;
   });
   const choose = (t: TabId) => {
     setTab(t);
     const url = new URL(window.location.href);
+    try {
+      localStorage.setItem("la.recurringTab", t);
+    } catch {}
     if (t === "sorumluluk") url.searchParams.delete("tab");
     else url.searchParams.set("tab", t);
     history.replaceState(history.state, "", url);
