@@ -1,6 +1,6 @@
 // Metrics dashboard. Definitions: openwiki/metrics.md.
 import type { HabitStats, Metrics, RetroItem, SprintStats } from "@shared/types.ts";
-import { ArrowDown, ArrowUp, ChevronDown, Flame, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Flame, Sparkles, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Bar,
@@ -111,9 +111,147 @@ function SprintRow({ s }: { s: SprintStats }) {
   );
 }
 
+/** Last 8 weeks as small bars; the current week is solid. */
+function WeekBars({ h }: { h: HabitStats }) {
+  const max = Math.max(1, ...h.weekly.map((w) => w.count));
+  return (
+    <div className="flex h-9 items-end gap-0.5" aria-label="Son 8 hafta">
+      {h.weekly.map((w, i) => (
+        <div
+          key={w.weekStart}
+          title={`${shortDate(w.weekStart)} haftası: ${w.count}`}
+          className="w-2 rounded-sm"
+          style={{
+            height: `${Math.max(8, (w.count / max) * 100)}%`,
+            backgroundColor: w.count ? h.color : "var(--muted)",
+            opacity: w.count ? (i === h.weekly.length - 1 ? 1 : 0.55) : 1,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Good habits: more is better. Week change (to the same weekday) is green when it rises. Definitions: openwiki/habits.md. */
+function GoodHabitsPanel({ habits, className }: { habits: HabitStats[]; className?: string }) {
+  return (
+    <Panel
+      className={className}
+      title="İyi alışkanlıklar"
+      hint="Çok olan iyidir. Seri: art arda yapılan gün. Çubuklar: son 8 hafta."
+    >
+      {habits.length === 0 && (
+        <p className="text-sm text-muted-foreground">Henüz iyi alışkanlık yok. Takvimde "Ekle → İyi alışkanlık" ile ekleyin.</p>
+      )}
+      <div className="space-y-4">
+        {habits.map((h) => {
+          const diff = h.thisWeek - h.lastWeekToDate;
+          return (
+            <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex w-48 min-w-0 items-center gap-2">
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
+                <span className="truncate text-sm font-medium">{h.name}</span>
+              </div>
+              <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
+                <div>
+                  <p>Bu hafta</p>
+                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
+                    {h.thisWeek}
+                    {diff !== 0 && (
+                      <span
+                        className={cn("flex items-center text-xs font-medium", diff > 0 ? "text-emerald-600" : "text-red-500")}
+                        title={`Geçen hafta bu güne kadar: ${h.lastWeekToDate} (bütün hafta: ${h.lastWeek})`}
+                      >
+                        {diff > 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
+                        {Math.abs(diff)}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div title="Son 30 günde yapılan gün sayısı">
+                  <p>30 gün</p>
+                  <p className="text-base font-semibold text-foreground">{h.activeDays30} g</p>
+                </div>
+                <div title={h.loggedToday ? "Bugün yapıldı" : "Bugün henüz yapılmadı"}>
+                  <p>Seri</p>
+                  <p className={cn("flex items-center gap-1 text-base font-semibold", h.streak ? "text-orange-500" : "text-muted-foreground")}>
+                    <Flame className="size-3.5" /> {h.streak} g
+                  </p>
+                </div>
+                <div title="Son 90 günde en uzun seri">
+                  <p>Rekor</p>
+                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
+                    <Trophy className="size-3.5" /> {h.longestStreak90} g
+                  </p>
+                </div>
+                <WeekBars h={h} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+/** Carry-over rate per sprint: lower is better. Definitions: openwiki/metrics.md. */
+function CarryOverPanel({ rows, className }: { rows: Metrics["carryOver"]; className?: string }) {
+  const data = rows.map((r) => ({ name: `S${r.number}`, rate: Math.round(r.rate * 100), carried: r.carried, base: r.base }));
+  const avg = rows.length ? Math.round((rows.reduce((s, r) => s + r.rate, 0) / rows.length) * 100) : null;
+  const last = rows.at(-1);
+  const prev = rows.at(-2);
+  const diff = last && prev ? Math.round((last.rate - prev.rate) * 100) : 0;
+  return (
+    <Panel className={className} title="Devreden iş oranı" hint="Bir önceki sprintten devreden işlerin oranı. Az olan iyidir.">
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">İkinci sprintten sonra burada görünür.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-6 text-xs text-muted-foreground tabular-nums">
+            <div>
+              <p>Son sprint</p>
+              <p className="flex items-center gap-1 text-base font-semibold text-foreground">
+                %{Math.round(last!.rate * 100)}
+                {diff !== 0 && (
+                  <span className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")} title="Bir önceki sprinte göre">
+                    {diff < 0 ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
+                    {Math.abs(diff)} puan
+                  </span>
+                )}
+              </p>
+              <p>
+                {last!.carried}/{last!.base} iş
+              </p>
+            </div>
+            <div>
+              <p>Ortalama</p>
+              <p className="text-base font-semibold text-foreground">%{avg}</p>
+              <p>{rows.length} sprint</p>
+            </div>
+          </div>
+          <div className="h-44">
+            <ResponsiveContainer>
+              <LineChart data={data} margin={{ left: -20, right: 8, top: 4 }}>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={false} />
+                <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} unit="%" domain={[0, "auto"]} />
+                <Tooltip
+                  {...TOOLTIP}
+                  cursor={{ stroke: "var(--border)" }}
+                  formatter={(value, _name, item) => [`%${value} (${item.payload.carried}/${item.payload.base} iş)`, "Devreden"]}
+                />
+                <Line dataKey="rate" name="Devreden" stroke="var(--foreground)" strokeWidth={2} dot={{ r: 4 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 /** Bad habits: lower is better. Week change is green when it drops. Definitions: openwiki/habits.md. */
 function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: string }) {
-  const { state } = useStore();
   return (
     <Panel
       className={className}
@@ -125,8 +263,7 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
       )}
       <div className="space-y-4">
         {habits.map((h) => {
-          const diff = h.thisWeek - h.lastWeek;
-          const max = Math.max(1, ...h.weekly.map((w) => w.count));
+          const diff = h.thisWeek - h.lastWeekToDate;
           return (
             <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex w-48 min-w-0 items-center gap-2">
@@ -141,7 +278,7 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
                     {diff !== 0 && (
                       <span
                         className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")}
-                        title={`Geçen hafta: ${h.lastWeek}`}
+                        title={`Geçen hafta bu güne kadar: ${h.lastWeekToDate} (bütün hafta: ${h.lastWeek})`}
                       >
                         {diff < 0 ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
                         {Math.abs(diff)}
@@ -159,20 +296,7 @@ function HabitsPanel({ habits, className }: { habits: HabitStats[]; className?: 
                     <Sparkles className="size-3.5" /> {h.cleanDays} g
                   </p>
                 </div>
-                <div className="flex h-9 items-end gap-0.5" aria-label="Son 8 hafta">
-                  {h.weekly.map((w, i) => (
-                    <div
-                      key={w.weekStart}
-                      title={`${shortDate(w.weekStart)} haftası: ${w.count}`}
-                      className="w-2 rounded-sm"
-                      style={{
-                        height: `${Math.max(8, (w.count / max) * 100)}%`,
-                        backgroundColor: w.count ? h.color : "var(--muted)",
-                        opacity: w.count ? (i === h.weekly.length - 1 ? 1 : 0.55) : 1,
-                      }}
-                    />
-                  ))}
-                </div>
+                <WeekBars h={h} />
               </div>
             </div>
           );
@@ -243,7 +367,8 @@ export default function DashboardPage() {
       <div className="space-y-4">
         {picker}
         <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />
-        <HabitsPanel habits={m.habits} />
+        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} />
+        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} />
       </div>
     );
 
@@ -398,7 +523,11 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <HabitsPanel habits={m.habits} className="lg:col-span-2" />
+        <CarryOverPanel rows={m.carryOver} />
+
+        <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} className="lg:col-span-2" />
+
+        <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} className="lg:col-span-2" />
 
         <Panel title="Plan dışı işler" hint="Sprint başladıktan sonra eklenen işler (change request). Pay: tamamlanan SP içindeki oranı.">
           <table className="w-full text-sm">

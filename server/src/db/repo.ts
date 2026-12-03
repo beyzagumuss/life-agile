@@ -233,6 +233,7 @@ export function mapHabit(r: Row): BadHabit {
     id: r.id,
     name: r.name,
     color: r.color,
+    kind: r.kind === "good" ? "good" : "bad",
     archived: !!r.archived_at,
     createdDate: localNow(new Date(r.created_at)).date,
   };

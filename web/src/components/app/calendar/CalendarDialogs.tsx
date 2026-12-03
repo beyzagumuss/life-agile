@@ -1,7 +1,7 @@
 // Calendar dialogs: an empty slot (new task / existing task / event), the list of unmarked past items,
 // and the shared done/missed buttons (also used by the task view).
-import type { CalendarEvent, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { CalendarHeart, Check, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
+import type { CalendarEvent, HabitKind, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
+import { CalendarHeart, Check, CircleCheck, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -55,7 +55,7 @@ export interface Slot {
   endTime: string | null;
 }
 
-/** Empty slot chooser: new task, a part for an existing task, an event, or a bad habit log. */
+/** Empty slot chooser: new task, a part for an existing task, an event, or a good or bad habit log. */
 export function SlotPanel({
   slot,
   onNewTask,
@@ -66,7 +66,7 @@ export function SlotPanel({
   slot: Slot;
   onNewTask: () => void;
   onNewEvent: () => void;
-  onNewHabit: () => void;
+  onNewHabit: (kind: HabitKind) => void;
   onClose: () => void;
 }) {
   const { state } = useStore();
@@ -116,7 +116,14 @@ export function SlotPanel({
               <span className="block text-xs text-muted-foreground">Buluşma, misafir, dışarıda, meşgul…</span>
             </span>
           </Button>
-          <Button variant="outline" className="h-auto justify-start py-3" onClick={onNewHabit}>
+          <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("good")}>
+            <CircleCheck className="size-4 text-emerald-600" />
+            <span className="text-left">
+              <span className="block font-medium">İyi alışkanlık</span>
+              <span className="block text-xs text-muted-foreground">Yaptığın bir şeyi kaydet: kitap, yürüyüş, meditasyon…</span>
+            </span>
+          </Button>
+          <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("bad")}>
             <TriangleAlert className="size-4 text-red-500" />
             <span className="text-left">
               <span className="block font-medium">Kötü alışkanlık</span>

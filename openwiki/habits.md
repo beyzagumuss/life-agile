@@ -1,6 +1,13 @@
-# Bad habits
+# Habits (good and bad)
 
-A bad habit ("kötü alışkanlık") is something a person wants to do less, for example smoking. It is not a task: it has no SP, no sprint and no done/missed mark. Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/components/app/calendar/HabitLogForm.tsx`.
+A habit has a kind (`bad_habits.kind`, v15):
+
+- **Bad** ("kötü alışkanlık"): something a person wants to do less, for example smoking. Lower is better.
+- **Good** ("iyi alışkanlık"): something a person wants to do often, for example reading or a walk. More is better; days in a row make a streak.
+
+A habit is not a task: it has no SP, no sprint and no done/missed mark. Duties with a fixed time (for example work hours) stay recurring tasks ([recurring.md](recurring.md)). Both kinds use the same tables (`bad_habits`, `habit_logs`), routes and form; the kind only changes texts, colors, icons and stats. Moving a recurring task to a good habit is a manual step (no automatic data migration).
+
+Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/components/app/calendar/HabitLogForm.tsx`, `web/src/components/app/MotivationBanner.tsx`.
 
 ## Rules
 
@@ -8,27 +15,51 @@ A bad habit ("kötü alışkanlık") is something a person wants to do less, for
 - A log (`habit_logs`) is one time the habit happened: who did it (`user_id`, default the current user), date, optional start and end time, note. It is a fact, not a plan.
 - An end time needs a start time and must be after it; otherwise the end time is dropped.
 - A habit with logs is archived, not deleted (`DELETE /api/habits/:id` archives it). A habit without logs is deleted. An archived habit takes no new logs, its old logs still show on the calendar, and it leaves the dashboard.
-- Settings ("Kötü alışkanlıklar") lists all habits: rename, color, archive, add.
+- Settings has two sections, "İyi alışkanlıklar" and "Kötü alışkanlıklar": rename, color, archive, add.
 
 ## Calendar
 
-- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "Kötü alışkanlık". The form has the habit, "Kim" (who did it), day, optional time and note. It can also add a new shared habit.
-- A log shows like an event: habit color tint, a dashed left edge, a warning icon and the photo of the person who did it. Logs without time sit in the all-day row.
+- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form lists only habits of that kind and has "Kim" (who did it), day, optional time and note. It can also add a new shared habit of that kind.
+- A log shows like an event: habit color tint, a left edge (bad: dashed, with a warning icon; good: solid, with a check icon) and the photo of the person who did it. Logs without time sit in the all-day row.
 - Logs can be dragged and resized. They are never a long band or a multi-day bar.
 - Logs are not in the unmarked list, do not count as busy hours and do not affect SP or sprint metrics.
 - The person filter shows a person's own habit logs; "Ortak" hides them.
 
 ## Dashboard stats
 
-`habitStats` (`server/src/domain/habits.ts`) per non-archived habit. Logs after today are ignored. Weeks start on Monday; days are in `APP_TIMEZONE`.
+`habitStats` (`server/src/domain/habits.ts`) per non-archived habit (`activeHabitStats` in `metrics.ts`). Logs after today are ignored. Weeks start on Monday; days are in `APP_TIMEZONE`.
 
 | Stat | Definition |
 |---|---|
 | `thisWeek` | Logs from Monday of this week to today. |
 | `lastWeek` | Logs in the previous Monday–Sunday week. |
+| `lastWeekToDate` | Logs of last week from Monday to the same weekday as today. The week arrows compare `thisWeek` with this value, so a half week is not compared with a full week. |
+| `thisWeekMinutes`, `lastWeekToDateMinutes` | Sum of log lengths (end − start; logs without both times count 0) in the same two periods. |
+| `activeDays30` | Days with at least one log in the last 30 days. |
+| `streak` | Days in a row with a log, up to today. When today has no log yet, the run up to yesterday still counts (`loggedToday` = false). |
+| `longestStreak90` | Longest run of days in a row with a log in the last 90 days. |
+| `everLogged` | The habit has at least one log. |
 | `last30` | Logs in the last 30 days (today included). |
 | `weekly` | Log count of each of the last 8 weeks, oldest first. |
 | `cleanDays` | Days since the last log (0 = logged today). Without logs: days since the habit was added, plus one. |
 | `longestClean90` | Longest run of days without a log in the last 90 days, not before the day the habit was added. |
 
-The panel shows this week (with the change from last week: green when it drops), 30 days, clean days and an 8-week bar row. Lower is better.
+Two panels:
+
+- **İyi alışkanlıklar:** this week (arrow green when it rises), 30 days (active days), streak, record (longest streak in 90 days), 8-week bars.
+- **Kötü alışkanlıklar:** this week (arrow green when it drops), 30 days, clean days, 8-week bars.
+
+## Motivation line
+
+`GET /api/motivation` returns lines from the current user's own logs (`motivationMessages`), best first. Only good news; an empty list shows nothing.
+
+| Kind | Line (first rule that applies per habit) |
+|---|---|
+| Good | Streak ≥ 2 and logged today: "İyi gidiyorsun! N gündür X hiç bırakmadın." (+ "Bu senin en uzun serin." when N ≥ 3 is the 90-day record) |
+| Good | Streak ≥ 2, not yet today: "X serin N gün. Bugün de yap, seriyi bozma." |
+| Good | This week ≥ 2 and more than last week to date: "Bu hafta N kez X. … fazla." |
+| Bad | Clean days ≥ 2 (only after a first log): "N gündür X yok. Harika gidiyorsun!" |
+| Bad | Fewer minutes than last week to date: "Bu hafta X için sadece N saat. … %P daha az." |
+| Bad | Fewer logs than last week to date: "Bu hafta X N kez. … daha az." |
+
+Bugün and Takvim show the best line above the page as a closable info line (not a popup). The ✕ hides that line on this device (`localStorage` `la.motivationHidden`). The message id holds the count (`good-streak:<habit>:<days>`), so the next day or a new count shows a new line.

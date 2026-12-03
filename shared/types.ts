@@ -52,11 +52,17 @@ export interface EventRule {
   attendeeIds: number[];
 }
 
-/** A shared bad habit (for example smoking). Each log says who did it. Archived habits keep their logs and stats. */
+export type HabitKind = "bad" | "good";
+
+/**
+ * A shared habit. "bad": something to do less (for example smoking). "good": something to do often (for example reading).
+ * Each log says who did it. Archived habits keep their logs and stats.
+ */
 export interface BadHabit {
   id: number;
   name: string;
   color: string;
+  kind: HabitKind;
   archived: boolean;
   /** Local date the habit was added (start of the clean-day count). */
   createdDate: string;
@@ -79,8 +85,14 @@ export interface HabitStats {
   habitId: number;
   name: string;
   color: string;
+  kind: HabitKind;
   thisWeek: number;
   lastWeek: number;
+  /** Logs of last week from Monday to the same weekday as today (a fair compare with this week). */
+  lastWeekToDate: number;
+  /** Logged minutes (logs with start and end time) this week and last week to the same weekday. */
+  thisWeekMinutes: number;
+  lastWeekToDateMinutes: number;
   last30: number;
   /** Last 8 weeks, oldest first; the last one is the current week. */
   weekly: { weekStart: string; count: number }[];
@@ -88,6 +100,24 @@ export interface HabitStats {
   cleanDays: number;
   /** Longest run of days without a log in the last 90 days (from the day the habit was added). */
   longestClean90: number;
+  /** True when the habit has at least one log (up to today). */
+  everLogged: boolean;
+  /** Days with a log in the last 30 days. */
+  activeDays30: number;
+  /** Days in a row with a log, up to today (or up to yesterday when today has no log yet). */
+  streak: number;
+  /** True when today already has a log. */
+  loggedToday: boolean;
+  /** Longest run of days in a row with a log in the last 90 days. */
+  longestStreak90: number;
+}
+
+/** A short motivation line for the Bugün and Takvim pages. `id` changes when the message changes. */
+export interface MotivationMessage {
+  id: string;
+  habitId: number;
+  kind: HabitKind;
+  text: string;
 }
 
 export interface User {
@@ -328,7 +358,8 @@ export interface Metrics {
   sprints: SprintStats[];
   burndown: { date: string; remaining: number | null; ideal: number }[];
   hitRate: { userId: number | null; hit: number; total: number }[];
-  carryOver: { sprintId: number; number: number; rate: number }[];
+  /** Per sprint (from the second one): carried tasks / (tasks of the previous sprint + carried). */
+  carryOver: { sprintId: number; number: number; rate: number; carried: number; base: number }[];
   recurring: { ruleId: number; title: string; done: number; missed: number; total: number; streak: number }[];
   categories: { categoryId: number | null; recentSp: number; allSp: number }[];
   estimateAccuracy: { sp: number; medianHours: number; count: number }[];

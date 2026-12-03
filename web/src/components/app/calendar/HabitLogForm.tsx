@@ -1,6 +1,6 @@
-// Create / edit a bad habit log: a fact that happened (no done/missed mark). See openwiki/habits.md.
-import type { BadHabit, HabitLog } from "@shared/types.ts";
-import { Plus, Trash2, TriangleAlert } from "lucide-react";
+// Create / edit a habit log (good or bad): a fact that happened (no done/missed mark). See openwiki/habits.md.
+import type { BadHabit, HabitKind, HabitLog } from "@shared/types.ts";
+import { CircleCheck, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
@@ -18,6 +18,8 @@ import { TimePicker } from "../TimePicker";
 export interface HabitLogDraft {
   id?: number;
   habitId?: number;
+  /** Kind for a new log; an existing log takes the kind of its habit. Default "bad". */
+  kind?: HabitKind;
   userId?: number;
   date: string;
   startTime?: string | null;
@@ -25,21 +27,44 @@ export interface HabitLogDraft {
   note?: string;
 }
 
-export const HABIT_COLORS = ["#ef4444", "#f97316", "#a855f7", "#64748b", "#0ea5e9", "#84cc16"];
+export const HABIT_COLORS: Record<HabitKind, string[]> = {
+  bad: ["#ef4444", "#f97316", "#a855f7", "#64748b", "#0ea5e9", "#84cc16"],
+  good: ["#10b981", "#0ea5e9", "#6366f1", "#f59e0b", "#14b8a6", "#84cc16"],
+};
 
-/** Small form to add a habit for the current user. */
-function NewHabit({ onCreated, onCancel }: { onCreated: (h: BadHabit) => void; onCancel?: () => void }) {
+/** Texts and icon of each habit kind. */
+export const HABIT_KIND = {
+  bad: {
+    label: "Kötü alışkanlık",
+    icon: TriangleAlert,
+    iconClass: "text-red-500",
+    hint: "Olan bir şeyi kaydedin. Dashboard haftalık sayıyı ve temiz gün serisini gösterir.",
+    example: "Örnek: Sigara, gece atıştırma, fazla ekran",
+    note: "Ne tetikledi? (isteğe bağlı)",
+  },
+  good: {
+    label: "İyi alışkanlık",
+    icon: CircleCheck,
+    iconClass: "text-emerald-600",
+    hint: "Yaptığınız bir şeyi kaydedin. Dashboard haftalık sayıyı ve gün serisini gösterir.",
+    example: "Örnek: Kitap okuma, yürüyüş, meditasyon",
+    note: "Nasıl geçti? (isteğe bağlı)",
+  },
+} as const;
+
+/** Small form to add a shared habit of one kind. */
+function NewHabit({ kind, onCreated, onCancel }: { kind: HabitKind; onCreated: (h: BadHabit) => void; onCancel?: () => void }) {
   const [name, setName] = useState("");
-  const [color, setColor] = useState(HABIT_COLORS[0]);
+  const [color, setColor] = useState(HABIT_COLORS[kind][0]);
   const create = async () => {
     if (!name.trim()) return;
-    onCreated(await api.post<BadHabit>("/api/habits", { name, color }));
+    onCreated(await api.post<BadHabit>("/api/habits", { name, color, kind }));
   };
   return (
     <div className="space-y-2 rounded-lg border p-2.5">
       <Input
         autoFocus
-        placeholder="Örnek: Sigara, gece atıştırma, fazla ekran"
+        placeholder={HABIT_KIND[kind].example}
         value={name}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
@@ -50,7 +75,7 @@ function NewHabit({ onCreated, onCancel }: { onCreated: (h: BadHabit) => void; o
         }}
       />
       <div className="flex items-center gap-1.5">
-        {HABIT_COLORS.map((c) => (
+        {HABIT_COLORS[kind].map((c) => (
           <button
             key={c}
             type="button"
@@ -79,7 +104,9 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
   const { state } = useStore();
   const ask = useConfirm();
   const me = state.me?.id;
-  const active = state.habits.filter((h) => !h.archived || h.id === draft.habitId);
+  const kind: HabitKind = state.habits.find((h) => h.id === draft.habitId)?.kind ?? draft.kind ?? "bad";
+  const K = HABIT_KIND[kind];
+  const active = state.habits.filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId));
   const [d, setD] = useState({
     habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
     userId: draft.userId ?? me ?? null,
@@ -118,9 +145,9 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     <form onSubmit={save}>
       <DialogHeader className="border-b p-4">
         <DialogTitle className="flex items-center gap-2">
-          <TriangleAlert className="size-4 text-red-500" /> {editing ? "Kötü alışkanlık kaydı" : "Kötü alışkanlık ekle"}
+          <K.icon className={cn("size-4", K.iconClass)} /> {editing ? `${K.label} kaydı` : `${K.label} ekle`}
         </DialogTitle>
-        <DialogDescription>Olan bir şeyi kaydedin. Dashboard haftalık sayıyı ve temiz gün serisini gösterir.</DialogDescription>
+        <DialogDescription>{K.hint}</DialogDescription>
       </DialogHeader>
       <div className="space-y-4 p-4">
         <div className="space-y-2">
@@ -143,6 +170,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
           </div>
           {adding ? (
             <NewHabit
+              kind={kind}
               onCancel={active.length ? () => setAdding(false) : undefined}
               onCreated={(h) => {
                 set({ habitId: h.id });
@@ -192,7 +220,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>
-          <Textarea id="habit-note" rows={2} value={d.note} onChange={(e) => set({ note: e.target.value })} placeholder="Ne tetikledi? (isteğe bağlı)" />
+          <Textarea id="habit-note" rows={2} value={d.note} onChange={(e) => set({ note: e.target.value })} placeholder={K.note} />
         </div>
       </div>
       <DialogFooter className="flex-row border-t p-4">

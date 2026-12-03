@@ -1,8 +1,8 @@
 // Dashboard metrics. Definitions: openwiki/metrics.md.
-import type { Metrics, SprintStats } from "../../../shared/types.ts";
+import type { HabitStats, Metrics, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
-import { habitStats } from "./habits.ts";
+import { habitStats, logMinutes } from "./habits.ts";
 import { assignedTo, sprintStats } from "./sprint.ts";
 import { addDays, daysBetween, localNow, today } from "./time.ts";
 
@@ -63,7 +63,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
   const carryOver: Metrics["carryOver"] = stats.slice(1).map((s, i) => {
     const prev = stats[i];
     const base = prev.taskCount + s.carriedInCount;
-    return { sprintId: s.sprint.id, number: s.sprint.number, rate: base ? s.carriedInCount / base : 0 };
+    return { sprintId: s.sprint.id, number: s.sprint.number, rate: base ? s.carriedInCount / base : 0, carried: s.carriedInCount, base };
   });
 
   const recent = stats.slice(-4).map((s) => s.sprint.id);
@@ -122,10 +122,26 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
     })
     .filter((x) => x.count > 0);
 
-  const logDates = db.prepare(`SELECT date FROM habit_logs WHERE habit_id = ? AND date <= ?${userId ? ` AND user_id = ${Number(userId)}` : ""}`);
-  const habits = listHabits(db)
-    .filter((h) => !h.archived)
-    .map((h) => habitStats(h, (logDates.all(h.id, todayDate) as { date: string }[]).map((r) => r.date), todayDate));
+  const habits = activeHabitStats(db, todayDate, userId);
 
   return { sprints: stats, burndown: burndown(db, todayDate, userId), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
+}
+
+/** Stats of every non-archived habit (good and bad), from all logs or from one person's logs. */
+export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
+  const logs = db.prepare(
+    `SELECT date, start_time, end_time FROM habit_logs WHERE habit_id = ? AND date <= ?${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
+  );
+  return listHabits(db)
+    .filter((h) => !h.archived)
+    .map((h) =>
+      habitStats(
+        h,
+        (logs.all(h.id, todayDate) as { date: string; start_time: string | null; end_time: string | null }[]).map((r) => ({
+          date: r.date,
+          minutes: logMinutes(r.start_time, r.end_time),
+        })),
+        todayDate,
+      ),
+    );
 }

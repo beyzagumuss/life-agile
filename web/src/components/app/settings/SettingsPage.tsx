@@ -1,5 +1,5 @@
 // Settings: account (photo, password, theme), people and invites, notifications (Web Push), categories, source link.
-import type { NotificationPrefs } from "@shared/types.ts";
+import type { HabitKind, NotificationPrefs } from "@shared/types.ts";
 import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -294,20 +294,24 @@ function CategoryIdeas() {
   );
 }
 
-/** Bad habits: each person sees and edits their own; a habit with logs is archived, not deleted. */
-function Habits() {
+/** Shared habits of one kind (good or bad); a habit with logs is archived, not deleted. */
+function Habits({ kind }: { kind: HabitKind }) {
   const { state } = useStore();
   const [name, setName] = useState("");
-  const [color, setColor] = useState("#ef4444");
-  const mine = state.habits;
+  const [color, setColor] = useState(kind === "good" ? "#10b981" : "#ef4444");
+  const mine = state.habits.filter((h) => h.kind === kind);
+  const label = kind === "good" ? "İyi alışkanlık" : "Kötü alışkanlık";
   const add = async (e: { preventDefault(): void }) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await api.post("/api/habits", { name, color });
+    await api.post("/api/habits", { name, color, kind });
     setName("");
   };
   return (
-    <Section title="Kötü alışkanlıklar" hint="Alışkanlıklar ortaktır; her kayıtta kimin yaptığı seçilir. Takvimde 'Ekle → Kötü alışkanlık' ile kayıt girin. Arşivlenen alışkanlık yeni kayıtta görünmez; geçmiş kayıtlar kalır.">
+    <Section
+      title={kind === "good" ? "İyi alışkanlıklar" : "Kötü alışkanlıklar"}
+      hint={`Alışkanlıklar ortaktır; her kayıtta kimin yaptığı seçilir. Takvimde 'Ekle → ${label}' ile kayıt girin. Arşivlenen alışkanlık yeni kayıtta görünmez; geçmiş kayıtlar kalır.`}
+    >
       <div className="space-y-1.5">
         {mine.length === 0 && <p className="text-sm text-muted-foreground">Henüz alışkanlık yok.</p>}
         {mine.map((h) => (
@@ -338,7 +342,7 @@ function Habits() {
       </div>
       <form onSubmit={add} className="flex items-center gap-2 border-t pt-3">
         <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 shrink-0 rounded border bg-transparent" aria-label="Renk" />
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Yeni alışkanlık (ör. sigara)" className="h-8" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "good" ? "Yeni alışkanlık (ör. kitap okuma)" : "Yeni alışkanlık (ör. sigara)"} className="h-8" />
         <Button type="submit" size="sm" variant="secondary">
           <Plus className="size-4" /> Ekle
         </Button>
@@ -400,7 +404,8 @@ export default function SettingsPage() {
       <PeopleSection />
       <Notifications />
       <Categories />
-      <Habits />
+      <Habits kind="good" />
+      <Habits kind="bad" />
       <SourceLink />
     </div>
   );

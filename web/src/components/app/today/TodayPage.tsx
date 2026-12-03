@@ -1,4 +1,4 @@
-// EXPERIMENT: "Bugün" page (openwiki/today.md). Client only, no server changes.
+// EXPERIMENT: "Bugün" page (openwiki/today.md). Client only, no server changes (the motivation line is shared with Takvim).
 // To remove: delete web/src/components/app/today/ and web/src/pages/bugun.astro, then the "today" lines in
 // App.tsx (PAGES), AppShell.tsx (NAV) and lib/strings.ts (PAGE_LABEL), and openwiki/today.md (+ index link).
 import type { CalendarEvent, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { kindMeta } from "../calendar/eventMeta";
 import { Assignees, CategoryDot, EmptyState, fmtSp, SpBadge, ViewTabs } from "../common";
 import { usePanel } from "../DetailPanel";
+import { MotivationBanner } from "../MotivationBanner";
 import { useTaskDialog } from "../TaskDialog";
 
 type Item =
@@ -203,6 +204,8 @@ export default function TodayPage() {
         </span>
         <ViewTabs className="ml-auto" />
       </div>
+
+      <MotivationBanner />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <section className="space-y-2">

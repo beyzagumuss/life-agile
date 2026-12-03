@@ -44,11 +44,13 @@
 - A one-off event without time can last several days (end date); it shows as one bar across the days.
 - The event form has the task view layout: title, then "kind · people · status" as plain text with pickers, then badges (day and time or several days, repeat, "only this occurrence / whole series") and a note.
 
-## Bad habits
+## Habits (good and bad)
 
 - A person can track bad habits (for example smoking). They are not tasks: no SP, no sprint, no done/missed mark.
 - A log is added on the calendar like an event (day, optional time) and shows there.
 - The dashboard shows per habit: this week vs last week, 30 days, clean days and the last 8 weeks. See [habits.md](habits.md).
+- A person can also track good habits (for example reading). Recurring tasks stay for duties (for example work hours). The dashboard shows streaks for good habits.
+- Bugün and Takvim show one closable motivation line from the person's habits (a streak, a clean run, less than last week).
 
 ## Task dialog
 

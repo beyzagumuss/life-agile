@@ -3,7 +3,8 @@
 // drag a sprint task from the side list onto the grid to add a part.
 // Mobile: one day; tap a slot to open the slot chooser, tap an item to open it.
 import type { BadHabit, CalendarEvent, HabitLog, Task, TaskBlock, User } from "@shared/types.ts";
-import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
+import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleCheck, PanelRight, Plus, TriangleAlert, X } from "lucide-react";
+import { MotivationBanner } from "../MotivationBanner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -194,7 +195,7 @@ function ItemBox({
   const color = isHabit ? item.habit.color : (meta?.color ?? category?.color ?? "#64748b");
   const title = isHabit ? item.habit.name : isEvent ? item.event.title : item.task.title;
   const parts = item.kind === "block" && item.task.blocks.length > 1 ? `${item.task.blocks.findIndex((b) => b.id === item.block.id) + 1}/${item.task.blocks.length}` : null;
-  const Icon = isHabit ? TriangleAlert : meta?.icon;
+  const Icon = isHabit ? (item.habit.kind === "good" ? CircleCheck : TriangleAlert) : meta?.icon;
   const people = (isHabit ? [item.log.userId] : isEvent ? item.event.attendeeIds : item.task.assigneeIds)
     .map((id) => state.users.find((u) => u.id === id))
     .filter((u): u is User => !!u);
@@ -223,8 +224,10 @@ function ItemBox({
       style={{
         backgroundColor: isEvent ? undefined : `color-mix(in oklab, ${color} 18%, var(--background))`,
         ...(isEvent ? { ...hatch(color), backgroundColor: "var(--background)" } : {}),
-        // Bad habit: a dashed edge in its color, so it reads as "this happened", not as planned work.
-        ...(isHabit ? { borderLeft: `2px dashed ${color}`, backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))` } : {}),
+        // Habit log: an edge in its color (bad: dashed, good: solid), so it reads as "this happened", not as planned work.
+        ...(isHabit
+          ? { borderLeft: `2px ${item.habit.kind === "good" ? "solid" : "dashed"} ${color}`, backgroundColor: `color-mix(in oklab, ${color} 12%, var(--background))` }
+          : {}),
         ...markStyle(mark),
         ...style,
       }}
@@ -688,6 +691,7 @@ export default function CalendarPage() {
   return (
     // The page fits the screen; only the calendar body scrolls (day header stays on top).
     <div className="flex h-[calc(100dvh-10rem)] flex-col gap-3 md:h-[calc(100dvh-6rem-1px)]">
+      <MotivationBanner className="shrink-0" />
       {/* Row 1: navigation and view. Row 2: person filter, new event, side panel toggle. */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1">
@@ -1031,10 +1035,10 @@ export default function CalendarPage() {
                 closePanel();
                 detail.open({ kind: "event", draft: { ...s } });
               }}
-              onNewHabit={() => {
+              onNewHabit={(kind) => {
                 const s = panel.slot;
                 closePanel();
-                detail.open({ kind: "habit", draft: { date: s.date, startTime: s.startTime, endTime: s.endTime } });
+                detail.open({ kind: "habit", draft: { kind, date: s.date, startTime: s.startTime, endTime: s.endTime } });
               }}
             />
           )}

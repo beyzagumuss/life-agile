@@ -6,6 +6,7 @@ Page `/bugun` ("Bugün" in the menu, also in the mobile bottom bar). Code: `web/
 
 ## What it shows
 
+- **Motivation line:** one closable line from the person's habits, the same as on Takvim. See [habits.md](habits.md#motivation-line).
 - **Header:** the date, "N iş · M işaretli · done SP / planned SP" for today (a task counts once), and the person filter.
 - **Bugün (left):** everything placed on today: task parts on this day (also multi-day parts that cover it) and calendar events, sorted by time (all-day first). Each row has ✓ (yapıldı) and ✕ (yapılmadı); a click on the active one sets it back to planned (same marks as the calendar, see [calendar.md](calendar.md)). A click on the row opens the task or event in the detail panel.
 - **Alabileceğin görevler (right):** open tasks of the running week (`isActiveWork`: not done, not cancelled, not a missed recurring copy) that have no part today. Sorted by priority, then due date, then tasks without a calendar part. Tasks with a due date of today or earlier come first in their own group.

@@ -346,4 +346,8 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE notification_prefs ADD COLUMN bedtime TEXT DEFAULT '23:00';
   UPDATE notification_prefs SET task_reminder_min = 10 WHERE task_reminder_min = 15;
   `,
+  // 15: good habits: the habit tables hold both kinds. Existing habits stay "bad".
+  `
+  ALTER TABLE bad_habits ADD COLUMN kind TEXT NOT NULL DEFAULT 'bad' CHECK (kind IN ('bad', 'good'));
+  `,
 ];

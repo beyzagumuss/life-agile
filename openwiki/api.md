@@ -64,12 +64,13 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | DELETE | `/api/epics/:id` | Deletes the epic; its tasks stay without an epic |
 | GET | `/api/epics/:id/tasks` | All tasks of the epic (all sprints and the backlog) |
 
-## Bad habits
+## Habits (good and bad)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/habits` | `{name, color?}`. Habits are shared ([habits.md](habits.md)) |
-| PATCH | `/api/habits/:id` | `{name?, color?, archived?}` |
+| GET/POST | `/api/habits` | `{name, color?, kind?}` (`kind`: `bad` default, or `good`). Habits are shared ([habits.md](habits.md)) |
+| PATCH | `/api/habits/:id` | `{name?, color?, archived?, kind?}` |
+| GET | `/api/motivation` | Motivation lines of the current user, best first (`MotivationMessage[]`, may be empty) |
 | DELETE | `/api/habits/:id` | Archives a habit with logs, deletes one without logs. Returns `{ok, archived}` |
 | GET | `/api/habit-logs?from=&to=` | Logs in the range (max 63 days) |
 | POST | `/api/habit-logs` | `{habitId, userId?, date, startTime?, endTime?, note?}` (`userId`: who did it, default own user). 400 for an archived habit |

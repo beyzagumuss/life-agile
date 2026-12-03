@@ -1,13 +1,21 @@
-// Bad habits and their logs. See openwiki/habits.md.
+// Good and bad habits, their logs and motivation lines. See openwiki/habits.md.
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso } from "../db/db.ts";
 import { getHabitLog, listHabits, mapHabit, mapHabitLog } from "../db/repo.ts";
-import { addDays } from "../domain/time.ts";
+import { motivationMessages } from "../domain/habits.ts";
+import { activeHabitStats } from "../domain/metrics.ts";
+import { addDays, today } from "../domain/time.ts";
 import { body, emit, HttpError, idParam, logActivity, v, type C } from "./common.ts";
 
-const DEFAULT_COLOR = "#ef4444";
+const DEFAULT_COLOR = { bad: "#ef4444", good: "#10b981" } as const;
+
+function habitKind(x: unknown): "bad" | "good" {
+  if (x === undefined || x === null || x === "bad") return "bad";
+  if (x === "good") return "good";
+  throw new HttpError(400, "kind must be bad or good");
+}
 
 type Row = Record<string, any>;
 
@@ -45,9 +53,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const b = await body(c);
     const name = v.str(b.name ?? "", "name", 60);
     if (!name) throw new HttpError(400, "name required");
-    const color = v.str(b.color ?? DEFAULT_COLOR, "color", 20) || DEFAULT_COLOR;
+    const kind = habitKind(b.kind);
+    const color = v.str(b.color ?? DEFAULT_COLOR[kind], "color", 20) || DEFAULT_COLOR[kind];
     // Shared habit: user_id only records who created it.
-    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id) VALUES (?, ?, ?)").run(name, color, c.get("user").id);
+    const res = db.prepare("INSERT INTO bad_habits (name, color, user_id, kind) VALUES (?, ?, ?, ?)").run(name, color, c.get("user").id, kind);
     const habit = mapHabit(getHabitRow(db, Number(res.lastInsertRowid)));
     emitHabits(db, c);
     return c.json(habit, 201);
@@ -55,14 +64,15 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
 
   app.patch("/habits/:id", async (c) => {
     const id = idParam(c);
-    getHabitRow(db, id);
+    const row = getHabitRow(db, id);
     const b = await body(c);
+    if ("kind" in b) db.prepare("UPDATE bad_habits SET kind = ? WHERE id = ?").run(habitKind(b.kind), id);
     if ("name" in b) {
       const name = v.str(b.name, "name", 60);
       if (!name) throw new HttpError(400, "name required");
       db.prepare("UPDATE bad_habits SET name = ? WHERE id = ?").run(name, id);
     }
-    if ("color" in b) db.prepare("UPDATE bad_habits SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20) || DEFAULT_COLOR, id);
+    if ("color" in b) db.prepare("UPDATE bad_habits SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20) || DEFAULT_COLOR[habitKind(row.kind)], id);
     if ("archived" in b) db.prepare("UPDATE bad_habits SET archived_at = ? WHERE id = ?").run(b.archived ? nowIso() : null, id);
     emitHabits(db, c);
     return c.json(mapHabit(getHabitRow(db, id)));
@@ -78,6 +88,9 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     emitHabits(db, c);
     return c.json({ ok: true, archived: !!used });
   });
+
+  /** Motivation lines of the current user (good news only), best first. */
+  app.get("/motivation", (c) => c.json(motivationMessages(activeHabitStats(db, today(), c.get("user").id))));
 
   app.get("/habit-logs", (c) => {
     const from = v.date(c.req.query("from"), "from");

@@ -17,7 +17,7 @@ const LABEL: Record<PanelContent["kind"], string> = {
   task: "Görev",
   newTask: "Yeni görev",
   event: "Etkinlik",
-  habit: "Kötü alışkanlık",
+  habit: "Alışkanlık",
   epic: "Epik",
 };
 
