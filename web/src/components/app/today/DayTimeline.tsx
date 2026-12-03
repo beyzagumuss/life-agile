@@ -23,7 +23,18 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { kindMeta } from "../calendar/eventMeta";
 import { Assignees, CategoryDot, SpBadge, UserAvatar } from "../common";
-import { bandClass, BandLabel, LookTitle, lookOf, PersonMarks, timedClass, timedStyle } from "../calendar/ItemLook";
+import {
+  bandClass,
+  BandLabel,
+  LONG_BAND_MINUTES,
+  LookTitle,
+  lookOf,
+  PersonMarks,
+  showOwnerStrip,
+  timedClass,
+  timedStyle,
+  totalSpanMinutes,
+} from "../calendar/ItemLook";
 import { usePanel } from "../DetailPanel";
 import { useTaskDialog } from "../TaskDialog";
 
@@ -140,7 +151,6 @@ export interface DragInfo {
 
 export const SNAP = 15;
 const HOUR_PX = 56;
-const LONG_MIN = 8 * 60; // 8 hours or more: a background band, like the calendar
 const DAY_END = 24 * 60 - 1;
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const nowMin = () => {
@@ -300,6 +310,7 @@ export function TimeView({
     return () => clearInterval(t);
   }, []);
   const isToday = state.today === date;
+  const strip = showOwnerStrip(state);
 
   const allDay = items.filter((i) => !i.start);
   const timed = items
@@ -309,8 +320,10 @@ export function TimeView({
       const e = it.end && toMin(it.end) > s ? toMin(it.end) : s + 30;
       return { it, s, e };
     });
-  const bands = timed.filter((x) => x.e - x.s >= LONG_MIN);
-  const placed = layout(timed.filter((x) => x.e - x.s < LONG_MIN));
+  const isLong = (x: { it: DayItem; s: number; e: number }) =>
+    x.it.kind !== "habit" && totalSpanMinutes(x.it.kind === "event" ? x.it.event : x.it.block) >= LONG_BAND_MINUTES;
+  const bands = timed.filter(isLong);
+  const placed = layout(timed.filter((x) => !isLong(x)));
 
   // Hours shown: 07–23 at least, wider when an item (or the drag ghost) is outside.
   const ghost = drag?.zone === "grid" && drag.min !== null ? { s: drag.min, e: Math.min(drag.min + drag.dur, DAY_END) } : null;
@@ -353,11 +366,13 @@ export function TimeView({
             const l = lookOf(state, it);
             return (
               <div key={it.key}>
-                <div className={cn("pointer-events-none absolute inset-x-0", bandClass(it.status))} style={{ top: top(s), height: top(e) - top(s) }} />
+                <div className={cn("pointer-events-none absolute inset-x-0", bandClass(it.status))} style={{ top: top(s), height: top(e) - top(s) }}>
+                  <PersonMarks people={l.people} strip={strip} photos={false} />
+                </div>
                 <button
                   type="button"
                   onClick={() => open(it)}
-                  className="absolute inset-x-0 block px-2 py-1 text-left"
+                  className={cn("absolute inset-x-0 block px-2 py-1 text-left", strip && l.people.length > 0 && "pr-2.5")}
                   style={{ top: top(s) }}
                   title={`${l.title} · ${timeText(it.start, it.end)}`}
                 >
@@ -399,7 +414,7 @@ export function TimeView({
                     <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" />
                   ))}
                 </span>
-                <PersonMarks people={l.people} strip={!l.routine} photos={false} />
+                <PersonMarks people={l.people} strip={strip} photos={false} />
                 {marks && <Marks status={it.status} onChange={(st) => mark(it, st)} />}
               </DragBox>
             );

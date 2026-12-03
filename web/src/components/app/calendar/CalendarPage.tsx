@@ -6,7 +6,19 @@
 import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
 import { MotivationBanner } from "../MotivationBanner";
-import { AllDayCard, bandClass, BandLabel, LookTitle, lookOf, PersonMarks, timedClass, timedStyle } from "./ItemLook";
+import {
+  AllDayCard,
+  bandClass,
+  BandLabel,
+  LONG_BAND_MINUTES,
+  LookTitle,
+  lookOf,
+  PersonMarks,
+  showOwnerStrip,
+  timedClass,
+  timedStyle,
+  totalSpanMinutes,
+} from "./ItemLook";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -23,7 +35,7 @@ import { compareTasks } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
 import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "./CalendarDialogs";
 import { usePanel } from "../DetailPanel";
-import { isUnmarked, kindMeta, nowMinutes } from "./eventMeta";
+import { isUnmarked, nowMinutes } from "./eventMeta";
 
 const START_H = 0;
 const END_H = 24;
@@ -59,8 +71,11 @@ type Panel = { type: "slot"; slot: Slot } | { type: "unmarked" };
  * a column item, so shorter items keep the full column width.
  */
 const PRESS_MS = 300; // touch: press this long to start moving an item
-const BACKGROUND_MINUTES = 8 * 60;
-const isBackground = (i: Item) => i.kind !== "habit" && !!i.startTime && !!i.endTime && itemEnd(i) - itemStart(i) >= BACKGROUND_MINUTES;
+const isBackground = (i: Item) => {
+  if (i.kind === "habit") return false;
+  const whole = i.kind === "event" ? i.event : i.block;
+  return totalSpanMinutes(whole) >= LONG_BAND_MINUTES;
+};
 
 const snap = (m: number) => Math.round(m / SNAP) * SNAP;
 const clampMin = (m: number) => Math.max(START_H * 60, Math.min(END_H * 60, m));
@@ -144,6 +159,54 @@ function dayLanes(bands: Item[], timedItems: Item[]): number[] {
   return people.size >= 2 ? [...people].sort((a, b) => a - b) : [];
 }
 
+/**
+ * Assigns each timed item on a day to a person lane (0..lanes.length-1) or -1 (full column).
+ * Items overlapping a band enter their owner's lane, and any remaining item that overlaps a laned
+ * item also enters a lane so full-width and laned items never collide.
+ */
+function assignLanes(bands: Item[], list: Item[], lanes: number[]): Map<string, number> {
+  const map = new Map<string, number>();
+  if (lanes.length === 0) {
+    for (const it of list) map.set(it.key, -1);
+    return map;
+  }
+  const laned: Item[] = [];
+  for (const it of list) {
+    const li = lanes.indexOf(ownerOf(it) ?? -1);
+    if (li >= 0 && bands.some((b) => overlaps(b, it))) {
+      map.set(it.key, li);
+      laned.push(it);
+    } else {
+      map.set(it.key, -1);
+    }
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const it of list) {
+      if (map.get(it.key) !== -1) continue;
+      if (!laned.some((x) => overlaps(x, it))) continue;
+      let target = lanes.indexOf(ownerOf(it) ?? -1);
+      if (target < 0) {
+        let best = 0;
+        let bestCount = Infinity;
+        for (let l = 0; l < lanes.length; l++) {
+          const c = laned.filter((x) => map.get(x.key) === l && overlaps(x, it)).length;
+          if (c < bestCount) {
+            bestCount = c;
+            best = l;
+          }
+        }
+        target = best;
+      }
+      map.set(it.key, target);
+      laned.push(it);
+      changed = true;
+    }
+  }
+  return map;
+}
+
 /** A timed item on the hour grid, or (compact) an all-day card. The look is shared with Bugün (ItemLook.tsx). */
 function ItemBox({
   item,
@@ -169,6 +232,7 @@ function ItemBox({
   const mark = usePartnerMark(markKey);
   const share = hoverProps(markKey);
   const l = lookOf(state, item);
+  const strip = showOwnerStrip(state);
   const height = typeof style?.height === "number" ? style.height : 40;
   const common = {
     onPointerEnter: share.onPointerEnter,
@@ -186,12 +250,12 @@ function ItemBox({
     ghost ? "pointer-events-none opacity-70 shadow-lg" : "cursor-pointer",
     mark && "ring-2",
   );
-  if (compact) return <AllDayCard {...common} l={l} className={states} style={{ ...markStyle(mark), ...style }} />;
+  if (compact) return <AllDayCard {...common} l={l} strip={strip} className={states} style={{ ...markStyle(mark), ...style }} />;
   return (
     <div {...common} className={cn(timedClass(l), "absolute", states)} style={{ ...timedStyle(l), ...markStyle(mark), ...style }}>
       <LookTitle l={l} />
       {height >= 30 && <p className="truncate text-muted-foreground">{itemTime(item)}</p>}
-      <PersonMarks people={l.people} strip={!l.routine} />
+      <PersonMarks people={l.people} strip={strip} />
       {mark && !ghost && (
         <span
           className="pointer-events-none absolute bottom-0.5 left-1.5 rounded px-1 text-[9px] leading-tight font-medium text-white"
@@ -244,9 +308,12 @@ function LongBand({
   const top = ((itemStart(item) - START_H * 60) / 60) * HOUR_PX;
   const height = ((itemEnd(item) - itemStart(item)) / 60) * HOUR_PX;
   const l = lookOf(state, item);
+  const strip = showOwnerStrip(state);
   return (
     <>
-      <div className={cn("pointer-events-none absolute", bandClass(item.status))} style={{ top, height, ...lane }} />
+      <div className={cn("pointer-events-none absolute", bandClass(item.status))} style={{ top, height, ...lane }}>
+        <PersonMarks people={l.people} strip={strip} photos={false} />
+      </div>
       <div className="pointer-events-none absolute" style={{ top: top + ((labelAt - itemStart(item)) / 60) * HOUR_PX, ...lane }}>
         <button
           type="button"
@@ -254,6 +321,7 @@ function LongBand({
           title={`${l.title} · ${itemTime(item)}`}
           className={cn(
             "pointer-events-auto block w-full px-2 py-1 text-left",
+            strip && l.people.length > 0 && "pr-2.5",
             unmarked && "outline-2 outline-offset-[-2px] outline-amber-500 outline-dashed",
           )}
         >
@@ -267,40 +335,38 @@ function LongBand({
 /** A multi-day task part or event as one bar across its days. */
 function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; style: React.CSSProperties; cutStart: boolean; cutEnd: boolean; onClick: () => void }) {
   const { state } = useStore();
-  const isEvent = item.kind === "event";
-  const meta = isEvent ? kindMeta(item.event.kind) : null;
-  const category = !isEvent ? state.categories.find((c) => c.id === item.task.categoryId) : null;
-  const color = meta?.color ?? category?.color ?? "#64748b";
-  const title = isEvent ? item.event.title : item.task.title;
-  const Icon = meta?.icon;
-  const ids = isEvent ? item.event.attendeeIds : item.task.assigneeIds;
+  const l = lookOf(state, item);
+  const strip = showOwnerStrip(state);
+  const Icon = l.icon;
   return (
     <button
       type="button"
       onClick={onClick}
-      title={`${title} · ${fmt(item.date, "d MMM")} – ${fmt(item.endDate!, "d MMM")}`}
+      title={`${l.title} · ${fmt(item.date, "d MMM")} – ${fmt(item.endDate!, "d MMM")}`}
       className={cn(
         "relative flex h-5 min-w-0 items-center gap-1 overflow-hidden px-1.5 text-left text-[11px] font-medium",
         cutStart ? "rounded-l-none" : "rounded-l-md",
         cutEnd ? "rounded-r-none" : "rounded-r-md",
+        l.routine && "border border-dashed bg-muted/40 text-muted-foreground",
+        strip && l.people.length > 0 && "pr-2",
         item.status === "done" && "opacity-55",
         item.status === "missed" && "text-red-600 line-through opacity-60 dark:text-red-400",
       )}
-      style={{ ...style, backgroundColor: `color-mix(in oklab, ${color} 20%, var(--background))`, borderLeft: `3px solid ${color}` }}
+      style={{ ...style, ...timedStyle(l) }}
     >
       {item.status === "done" && <Check className="size-3 shrink-0 text-emerald-600" />}
-      {Icon && <Icon className="size-3 shrink-0" />}
-      {!isEvent && category && <CategoryDot category={category} className="size-1.5" />}
-      <span className="truncate">{title}</span>
+      {Icon && <Icon className="size-3 shrink-0" style={{ color: l.iconColor }} />}
+      {l.category && <CategoryDot category={l.category} className="size-1.5" />}
+      <span className="truncate">{l.title}</span>
       <span className="shrink-0 font-normal text-muted-foreground">
         {fmt(item.date, "d")}–{fmt(item.endDate!, "d MMM")}
       </span>
       <span className="ml-auto flex shrink-0 -space-x-1">
-        {ids.map((id) => {
-          const u = state.users.find((x) => x.id === id);
-          return u ? <span key={id} className="size-2 rounded-full ring-1 ring-background" style={{ background: u.color }} /> : null;
-        })}
+        {l.people.map((u) => (
+          <span key={u.id} className="size-2 rounded-full ring-1 ring-background" style={{ background: u.color }} />
+        ))}
       </span>
+      <PersonMarks people={l.people} strip={strip} photos={false} />
     </button>
   );
 }
@@ -777,10 +843,7 @@ export default function CalendarPage() {
                   const bands = backgrounds(dates[i]);
                   const dayItems = timed(dates[i]);
                   const lanes = dayLanes(bands, dayItems);
-                  const laneOfItem = (x: Item) => {
-                    const l = lanes.indexOf(ownerOf(x) ?? -1);
-                    return l >= 0 && bands.some((b) => overlaps(b, x)) ? l : -1;
-                  };
+                  const assigned = assignLanes(bands, dayItems, lanes);
                   return bands.map((it) => {
                     const li = lanes.indexOf(ownerOf(it) ?? -1);
                     const lane =
@@ -788,7 +851,10 @@ export default function CalendarPage() {
                         ? { left: `calc(${colWidth} * ${idx} + ${colWidth} * ${li / lanes.length})`, width: `calc(${colWidth} / ${lanes.length})` }
                         : { left: `calc(${colWidth} * ${idx})`, width: colWidth };
                     // Items drawn over this band: same lane, or full-column items (all items when the band is full width).
-                    const over = dayItems.filter((x) => (li < 0 ? true : laneOfItem(x) === li || laneOfItem(x) === -1) && overlaps(it, x));
+                    const over = dayItems.filter((x) => {
+                      const xl = assigned.get(x.key) ?? -1;
+                      return (li < 0 ? true : xl === li || xl === -1) && overlaps(it, x);
+                    });
                     return (
                       <LongBand
                         key={it.key}
@@ -807,14 +873,13 @@ export default function CalendarPage() {
                   const list = timed(dates[i]);
                   const draggedKey = drag && drag.kind !== "create" ? drag.item.key : null;
                   const bands = backgrounds(dates[i]);
-                  const lanes = dayLanes(bands, timed(dates[i]));
-                  // Items of a lane person that share hours with a band go into that person's lane; the rest use the full column.
-                  const laneOf = (it: Item) => {
-                    const li = lanes.indexOf(ownerOf(it) ?? -1);
-                    return li >= 0 && bands.some((b) => overlaps(b, it)) ? li : -1;
-                  };
+                  const lanes = dayLanes(bands, list);
+                  const assigned = assignLanes(bands, list, lanes);
                   const groups = new Map<number, Item[]>();
-                  for (const it of list) groups.set(laneOf(it), [...(groups.get(laneOf(it)) ?? []), it]);
+                  for (const it of list) {
+                    const lane = assigned.get(it.key) ?? -1;
+                    groups.set(lane, [...(groups.get(lane) ?? []), it]);
+                  }
                   const lay = new Map<string, { col: number; cols: number; lane: number }>();
                   for (const [lane, group] of groups) for (const [k, v] of layoutDay(group)) lay.set(k, { ...v, lane });
                   return list.map((it) => {

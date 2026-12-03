@@ -21,7 +21,8 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 ## Who
 
-- Every calendar item shows its people with one soft person-color strip on the right edge (two colors for shared items) and small photos. The category is the small dot before the title.
+- Every calendar item (tasks, events, habits, routines and long bands) shows its people with one soft person-color strip on the right edge (two colors for shared items) and small photos. No item has a left border line.
+- When the view filters to a single person (or only one user exists), the right-side owner strip is hidden.
 - Photo badges (uploaded photo, else Google photo, else initial) sit in the top-right corner when the item is at least 64 px wide (CSS container query). Narrow items show only the strip, so the title stays readable.
 - Events show the same badges; there is no second attendee row.
 
@@ -29,17 +30,18 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 Bugün's time view and Takvim draw items with the same pieces (`web/src/components/app/calendar/ItemLook.tsx`, `lookOf`):
 
-- **Timed box:** a 3 px left edge in the category color (event: kind color; habit: habit color), a light tint of that color, the title line (status ✓ / ✕, icon or category dot, title, part number "2/3"), the time, and the person marks (color strip on the right, photos). Bugün also shows the ✓ / ✕ buttons when there is room.
-- **Routine:** items from a repeating rule (a task with a recurring rule, an event with a rule) are default things. They are drawn quiet: dashed outline, muted background, no color fill. Items of 8 hours or more are routine bands (below).
-- **All-day card:** Bugün's row look (bordered card, title line, photos). In a Takvim week column it is compact and shows the status icon instead of the buttons.
-- **Planned good habit:** dashed outline in the habit color until it is done.
+- **Unified tint colors:** sprint tasks are blue, events are violet (the icon shows the event kind), good habits are emerald, bad habits are red, and routines (repeating duties) stay muted gray with a dashed border. No item uses a left edge bar.
+- **Timed box:** tinted background by item category, the title line (status ✓ / ✕, icon or category dot, title, part number "2/3"), the time, and the person marks (right strip when multiple people can appear, photos). Bugün also shows the ✓ / ✕ buttons when there is room.
+- **Routine:** items from a repeating rule (a task with a recurring rule, an event with a rule) are default things. They are drawn quiet: dashed outline, muted gray background, right-side owner strip when applicable. Items of 8 hours or more are long bands (below).
+- **All-day card:** tinted by item category with a right-side owner strip (hidden in single-person view) and small photos. In a Takvim week column it is compact and shows the status icon instead of the buttons.
+- **Planned good habit:** dashed outline in the good-habit color until it is done.
 
 ## Long events and long task parts
 
-Timed events and task parts of 8 hours or more (for example "İstanbul'dayım 00:15–23:59" or a 09:00–18:00 work day such as a recurring "mesai") are drawn as a background band over their hours, not as a column item (`LongBand`). The band is quiet: a dashed outline, a muted background and a small label "Mesai · 09:00–18:00" with the photos on the right. No person-color fill.
+Timed events and task parts whose total span is 8 hours or more (for example "İstanbul'dayım 00:15–23:59", a 09:00–18:00 work day, or a multi-day event spanning across midnight) are drawn as a background band on every day they cover, not as a column item (`LongBand`). Total duration is judged from the full item span (`totalSpanMinutes`), so a shorter evening or morning slice of a multi-day long item still renders as a background band. The band is quiet: a dashed outline, a muted background, the right-side owner strip (unless filtered to one person) and a small label "Mesai · 09:00–18:00" with the photos on the right.
 
 - Labels: each band has a title like a task item (title, then hours; photos top right when the lane is wide enough) at its start. When an item drawn over the band covers that place, the label moves down to the first free place in the band, 6 px below that item (`freeLabelMinute`), so labels never cover the text of other items. A click opens the item (a task opens with its part line for done / missed).
-- Person lanes (`dayLanes`): on a day with bands, when a band and another person's item (or two people's bands) share hours, the column splits into one lane per person (ordered by user id). A person's bands and their own items that overlap a band sit in that person's lane, so someone's class never sits inside the other person's work day; a person's own task may sit inside their own band. Shared items and items outside band hours use the full column.
+- Person lanes (`dayLanes`, `assignLanes`): on a day with bands, when a band and another person's item (or two people's bands) share hours, the column splits into one lane per person (ordered by user id). A person's bands and items that overlap a band sit in that person's lane; any item overlapping an already-laned item also enters a lane so full-width items never collide with laned items. Shared items and items outside band hours that do not collide with laned items use the full column.
 - Long items cannot be dragged or resized on the grid; edit them in their dialog.
 
 ## Date and time of an item (task part or event)
@@ -58,17 +60,15 @@ All date and time inputs of the app use one set of parts in `When.tsx`. No form 
 
 The span picker, top to bottom:
 
-1. "Saatli / Saatsiz" switch and the length ("45 dk", "2 gün 3 sa").
-2. Day strip: the 7 days of a week, ‹ › for other weeks, a calendar icon for a month popup. A tap moves the item to that day and keeps its length.
-3. Saatli: a horizontal ruler over the week (36 px per hour). The range is a box:
+1. Day strip: the 7 days of a week, ‹ › for other weeks, a calendar icon for a month popup, and "Kaldır" when the item may have no day (`clearable`). A tap moves the item to that day and keeps its timed length.
+2. Horizontal ruler over the week (36 px per hour), always shown below the day strip once a day is picked (no "Saatli / Saatsiz" toggle):
+   - When untimed, the ruler is empty; tapping it creates a 1-hour range.
    - Drag the body to move it. Drag an edge to stretch it. Steps are 15 minutes.
-   - Stretch past midnight for an overnight or multi-day item. The ruler scrolls at its edges.
+   - Stretch past midnight for an overnight or multi-day item (multi-day items always have times; there is no untimed multi-day picker). The ruler scrolls at its edges.
    - A tap on an empty place moves the start there and keeps the length.
    - The edge grips sit mostly outside the box, so a short box can still be moved.
    - The change is sent once, on release.
-4. Saatsiz: 7 day cells. Tap one day, or drag over days for a multi-day bar.
-5. Summary line and two time fields for exact input.
-6. "Kaldır" when the item may have no day (`clearable`).
+3. Summary line with duration and two time fields for exact input. Clearing the start time removes the time (and `endDate`) to make a single-day all-day item.
 
 `oneDay` (habit logs, repeating events) keeps the end on the start day. An open part picker stays open after each save (the part row follows the saved values).
 

@@ -2,10 +2,24 @@
 // Both pages keep their own placing, dragging and clicks; only the look lives here. See openwiki/calendar.md (Look).
 import type { BadHabit, CalendarEvent, Category, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
 import { Check, CircleCheck, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { daysBetween, timeToMinutes } from "@/lib/dates";
 import type { State as AppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CategoryDot, UserAvatar } from "../common";
 import { kindMeta } from "./eventMeta";
+
+/** Timed items of 8 hours or more (total span across days) render as a background band. */
+export const LONG_BAND_MINUTES = 8 * 60;
+
+/** Total duration of a timed span in minutes (across multiple days when endDate is set). */
+export function totalSpanMinutes(span: { date: string; endDate?: string | null; startTime: string | null; endTime: string | null }): number {
+  if (!span.startTime) return 0;
+  const multi = !!span.endDate && span.endDate > span.date;
+  if (!multi && !span.endTime) return 0;
+  const days = multi ? daysBetween(span.date, span.endDate!) : 0;
+  const endMin = span.endTime ? timeToMinutes(span.endTime) : 24 * 60 - 1;
+  return days * 1440 + endMin - timeToMinutes(span.startTime);
+}
 
 /** The item shapes of both pages: a task part ("part" on Bugün, "block" on Takvim), an event or a habit log. */
 export type LookSource =
@@ -15,7 +29,7 @@ export type LookSource =
 
 export interface Look {
   title: string;
-  /** Edge and tint color: category (task), kind (event) or habit color. */
+  /** Unified background tint color by item kind (task, event, good habit, bad habit). */
   color: string;
   icon: LucideIcon | null;
   iconColor: string | undefined;
@@ -30,6 +44,19 @@ export interface Look {
   parts: string | null;
 }
 
+/** Fixed calendar tint colors by item category (routines use muted gray). */
+export const ITEM_COLORS = {
+  task: "#3b82f6",
+  event: "#8b5cf6",
+  goodHabit: "#10b981",
+  badHabit: "#ef4444",
+} as const;
+
+/** Show the right-side owner strip only when more than one person can appear in the current view. */
+export function showOwnerStrip(state: AppState): boolean {
+  return typeof state.view !== "number" && state.users.length > 1;
+}
+
 export function lookOf(state: AppState, it: LookSource): Look {
   const user = (id: number) => state.users.find((u) => u.id === id);
   const users = (ids: number[]) => ids.map(user).filter((u): u is User => !!u);
@@ -37,7 +64,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
     const meta = kindMeta(it.event.kind);
     return {
       title: it.event.title,
-      color: meta.color,
+      color: ITEM_COLORS.event,
       icon: meta.icon,
       iconColor: meta.color,
       category: null,
@@ -50,11 +77,12 @@ export function lookOf(state: AppState, it: LookSource): Look {
   }
   if (it.kind === "habit") {
     const good = it.habit.kind === "good";
+    const color = good ? ITEM_COLORS.goodHabit : ITEM_COLORS.badHabit;
     return {
       title: it.habit.name,
-      color: it.habit.color,
+      color,
       icon: good ? CircleCheck : TriangleAlert,
-      iconColor: it.habit.color,
+      iconColor: color,
       category: null,
       people: users([it.log.userId]),
       status: it.status,
@@ -67,7 +95,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
   const n = it.task.blocks.length;
   return {
     title: it.task.title,
-    color: category?.color ?? "#64748b",
+    color: ITEM_COLORS.task,
     icon: null,
     iconColor: undefined,
     category,
@@ -83,7 +111,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
 export function timedClass(l: Look): string {
   return cn(
     "@container overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] leading-tight shadow-sm",
-    l.routine ? "border border-dashed bg-muted/40 text-muted-foreground shadow-none" : "border-l-[3px]",
+    l.routine && "border border-dashed bg-muted/40 text-muted-foreground shadow-none",
     l.people.length > 1 ? "@[64px]:pr-9" : l.people.length ? "@[64px]:pr-5" : "",
     l.status !== "planned" && "opacity-60",
   );
@@ -92,7 +120,6 @@ export function timedClass(l: Look): string {
 export function timedStyle(l: Look): React.CSSProperties {
   if (l.routine) return {};
   return {
-    borderLeftColor: l.color,
     backgroundColor: `color-mix(in oklab, ${l.color} 16%, var(--background))`,
     ...(l.dashed ? { outline: `1px dashed ${l.color}`, outlineOffset: "-1px" } : {}),
   };
@@ -141,7 +168,7 @@ export function PersonMarks({ people, strip = true, photos = true }: { people: U
 
 /** Background of a routine band (8 hours or more, e.g. a work day): dashed and quiet. */
 export function bandClass(status: MarkStatus): string {
-  return cn("rounded-md border border-dashed bg-muted/40", status !== "planned" && "opacity-60");
+  return cn("overflow-hidden rounded-md border border-dashed bg-muted/40", status !== "planned" && "opacity-60");
 }
 
 /** Label of a routine band: "Mesai · 09:00–18:00" with the photos on the right. */
@@ -163,18 +190,26 @@ export function BandLabel({ l, time }: { l: Look; time: string }) {
   );
 }
 
-/** Compact all-day card (a week column): the Bugün row look without the mark buttons. */
-export function AllDayCard({ l, className, ...rest }: { l: Look } & React.HTMLAttributes<HTMLDivElement>) {
+/** Compact all-day card (a week column): tinted by item category with a right-side owner strip. */
+export function AllDayCard({
+  l,
+  strip = true,
+  className,
+  style,
+  ...rest
+}: { l: Look; strip?: boolean } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...rest}
       className={cn(
-        "flex min-w-0 items-center gap-1 rounded-md border bg-card px-1.5 py-1 text-[11px] leading-tight",
-        l.routine && "border-dashed bg-muted/40 text-muted-foreground",
+        "relative flex min-w-0 items-center gap-1 overflow-hidden rounded-md border px-1.5 py-1 text-[11px] leading-tight",
+        l.routine ? "border-dashed bg-muted/40 text-muted-foreground" : "border-transparent",
         l.dashed && "border-dashed",
+        strip && l.people.length > 0 && "pr-2",
         l.status !== "planned" && "opacity-60",
         className,
       )}
+      style={{ ...timedStyle(l), ...style }}
     >
       <LookTitle l={l} className="flex-1" />
       <span className="flex shrink-0 -space-x-1">
@@ -182,6 +217,7 @@ export function AllDayCard({ l, className, ...rest }: { l: Look } & React.HTMLAt
           <UserAvatar key={u.id} user={u} className="size-3.5 text-[7px] ring-1 ring-background" />
         ))}
       </span>
+      <PersonMarks people={l.people} strip={strip} photos={false} />
     </div>
   );
 }

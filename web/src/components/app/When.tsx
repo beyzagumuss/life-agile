@@ -3,12 +3,10 @@
 // - TimeRangeFields: ruler of one day without dates (repeating rule times, a log on a fixed day).
 // - DayFields: day strip + month popup, no time (due date).
 // Span rules (same as the server, cleanSpan in server/src/domain/blocks.ts):
-// - no time, one day: "some time that day" (all-day row);
-// - no time, several days: a bar across the days;
+// - no time: one day ("some time that day", all-day row); multi-day always has times;
 // - times: from start day + time to end day + time; on one day an end before the start means the next day.
 import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Switch } from "@/components/ui/switch";
 import { addDays, daysBetween, fmt, minutesToTime, shortDate, timeToMinutes, weekStart } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { WEEKDAY_SHORT } from "@/lib/strings";
@@ -91,6 +89,7 @@ function Ruler({
   value,
   onChange,
   limit,
+  focusMin = 8 * 60,
 }: {
   from: string;
   days: number;
@@ -98,6 +97,8 @@ function Ruler({
   onChange: (s: number, e: number) => void;
   /** [min, max] minutes the range must stay in (one day for repeating events). */
   limit?: [number, number];
+  /** Scroll position in minutes when value is null. */
+  focusMin?: number;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -109,14 +110,14 @@ function Ruler({
   const range = live ?? value;
   const px = (m: number) => (m / 60) * PX_H;
 
-  // Open centered on the range (or 08:00 of the first day).
+  // Open centered on the range (or focusMin when untimed).
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const at = value ? value[0] : 8 * 60;
+    const at = value ? value[0] : focusMin;
     el.scrollLeft = Math.max(0, px(at) - el.clientWidth / 3);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, days]);
+  }, [from, days, focusMin]);
 
   const minuteAt = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
@@ -229,60 +230,6 @@ function Ruler({
   );
 }
 
-/** Day cells of one week for untimed items: tap a day, or drag over days for a multi-day bar. */
-function DayCells({ from, value, onChange }: { from: string; value: [number, number] | null; onChange: (a: number, b: number) => void }) {
-  const [live, setLive] = useState<[number, number] | null>(null);
-  const anchor = useRef<number | null>(null);
-  const picked = useRef<[number, number] | null>(null);
-  const cells = useRef<HTMLDivElement>(null);
-  const idxAt = (x: number) => {
-    const r = cells.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(6, Math.floor(((x - r.left) / r.width) * 7)));
-  };
-  const range = live ?? value;
-  return (
-    <div
-      ref={cells}
-      className="grid touch-none grid-cols-7 gap-1 select-none"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        anchor.current = idxAt(e.clientX);
-        picked.current = [anchor.current, anchor.current];
-        setLive(picked.current);
-      }}
-      onPointerMove={(e) => {
-        if (anchor.current === null) return;
-        const i = idxAt(e.clientX);
-        picked.current = [Math.min(anchor.current, i), Math.max(anchor.current, i)];
-        setLive(picked.current);
-      }}
-      onPointerUp={() => {
-        if (picked.current) onChange(picked.current[0], picked.current[1]);
-        anchor.current = null;
-        picked.current = null;
-        setLive(null);
-      }}
-    >
-      {Array.from({ length: 7 }, (_, i) => {
-        const on = range && i >= range[0] && i <= range[1];
-        return (
-          <div
-            key={i}
-            className={cn(
-              "flex h-10 items-center justify-center rounded-md border text-[11px]",
-              on ? "border-primary bg-primary/20 font-medium" : "bg-muted/30 text-muted-foreground",
-              on && range && i > range[0] && "rounded-l-none",
-              on && range && i < range[1] && "rounded-r-none",
-            )}
-          >
-            {fmt(addDays(from, i), "d")}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** The 7 days of a week as buttons, with ‹ › and a month popup. */
 function DayStrip({
   week,
@@ -352,28 +299,39 @@ function DayStrip({
   );
 }
 
-function TimedSwitch({ timed, disabled, onChange }: { timed: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className="flex items-center gap-2 text-sm">
-      <Switch checked={timed} disabled={disabled} onCheckedChange={onChange} />
-      {timed ? "Saatli" : "Saatsiz"}
-    </label>
-  );
-}
-
-/** Start and end time fields under a ruler, for exact input and keyboard use. */
-function TimeInputs({ start, end, onChange }: { start: string; end: string | null; onChange: (start: string, end: string | null) => void }) {
+/** Start and end time fields under a ruler, for exact input and keyboard use. Clearing start removes the time. */
+function TimeInputs({
+  start,
+  end,
+  clearable = true,
+  onChange,
+}: {
+  start: string | null;
+  end: string | null;
+  clearable?: boolean;
+  onChange: (start: string | null, end: string | null) => void;
+}) {
   return (
     <div className="flex items-center gap-1.5">
-      <TimePicker size="sm" className="w-24" clearable={false} value={start} onChange={(t) => t && onChange(t, end)} />
+      <TimePicker
+        size="sm"
+        className="w-28"
+        clearable={clearable}
+        value={start}
+        onChange={(t) => {
+          if (!t) onChange(null, null);
+          else onChange(t, start ? end : minutesToTime(Math.min(timeToMinutes(t) + 60, DAY - 1)));
+        }}
+      />
       <span className="text-muted-foreground">–</span>
-      <TimePicker size="sm" className="w-28" value={end} near={start} onChange={(t) => onChange(start, t)} />
+      <TimePicker size="sm" className="w-28" disabled={!start} value={end} near={start} onChange={(t) => start && onChange(start, t)} />
     </div>
   );
 }
 
 /**
- * Day and time of a calendar item: Saatli/Saatsiz switch, day strip, ruler (timed) or day cells (untimed), summary.
+ * Day and time of a calendar item: day strip, then ruler and time inputs directly below.
+ * Without a time it is a single-day all-day item; multi-day items always have times (stretch on the ruler).
  * `clearable`: the item may have no day (a task not on the calendar). `oneDay`: the end stays on the start day
  * (a repeating event). `dateDisabled`: only the time can change.
  */
@@ -392,42 +350,25 @@ export function WhenFields({
 }) {
   const { state } = useStore();
   const { date, startTime, endTime } = value;
-  const endDate = value.endDate && date && value.endDate > date ? value.endDate : null;
   const timed = !!startTime;
+  const endDate = timed && value.endDate && date && value.endDate > date ? value.endDate : null;
   const [week, setWeek] = useState(() => weekStart(date ?? state.today));
   useEffect(() => {
     if (date && (date < week || date > addDays(week, 6))) setWeek(weekStart(date));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
-  // Picking a day keeps the times and the length of a multi-day item.
+  // Picking a day keeps the times and the length of a timed multi-day item.
   const pick = (d: string) => {
-    const len = endDate && date ? daysBetween(date, endDate) : 0;
+    const len = timed && endDate && date ? daysBetween(date, endDate) : 0;
     onChange({ date: d, endDate: len > 0 ? addDays(d, len) : null });
   };
   const abs = toAbs({ ...value, endDate }, week);
-  const dayRange: [number, number] | null = date
-    ? [daysBetween(week, date), daysBetween(week, endDate ?? date)]
-    : null;
   const startDay = date ? daysBetween(week, date) : 0;
   const total = abs ? abs[1] - abs[0] : 0;
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <TimedSwitch
-          timed={timed}
-          disabled={!date}
-          onChange={(on) =>
-            onChange(on ? { startTime: "09:00", endTime: "10:00", endDate: null } : { startTime: null, endTime: null })
-          }
-        />
-        {date && (
-          <span className="truncate text-xs text-muted-foreground">
-            {timed ? durationText(total) : endDate ? `${daysBetween(date, endDate) + 1} gün` : "gün içinde"}
-          </span>
-        )}
-      </div>
       {!dateDisabled && (
         <DayStrip
           week={week}
@@ -438,34 +379,35 @@ export function WhenFields({
           onClear={() => onChange({ date: null, endDate: null, startTime: null, endTime: null })}
         />
       )}
-      {date && timed && (
-        <Ruler
-          from={week}
-          days={7}
-          value={abs}
-          limit={oneDay ? [startDay * DAY, startDay * DAY + DAY - 1] : undefined}
-          onChange={(s, e) => onChange(fromAbs(s, e, week))}
-        />
-      )}
-      {date && !timed && !oneDay && !dateDisabled && (
-        <DayCells
-          from={week}
-          value={dayRange}
-          onChange={(a, b) => onChange({ date: addDays(week, a), endDate: b > a ? addDays(week, b) : null })}
-        />
-      )}
       {date && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium">{whenLabel({ date, endDate, startTime, endTime })}</span>
-          {timed && <TimeInputs start={startTime!} end={endTime} onChange={(s, e) => onChange({ startTime: s, endTime: e })} />}
-        </div>
+        <>
+          <Ruler
+            from={week}
+            days={7}
+            value={abs}
+            focusMin={startDay * DAY + 8 * 60}
+            limit={oneDay ? [startDay * DAY, startDay * DAY + DAY - 1] : undefined}
+            onChange={(s, e) => onChange(fromAbs(s, e, week))}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-sm font-medium">{whenLabel({ date, endDate, startTime, endTime })}</span>
+              {timed && <span className="ml-1.5 text-xs text-muted-foreground">· {durationText(total)}</span>}
+            </div>
+            <TimeInputs
+              start={startTime}
+              end={endTime}
+              onChange={(s, e) => onChange(s ? { startTime: s, endTime: e } : { startTime: null, endTime: null, endDate: null })}
+            />
+          </div>
+        </>
       )}
       {!date && <p className="text-sm text-muted-foreground">Takvimde yok. Bir gün seçin.</p>}
     </div>
   );
 }
 
-/** Start and end time of one day without a date (repeating rule, a log on a fixed day). Saatsiz = no time. */
+/** Start and end time of one day without a date (repeating rule, a log on a fixed day). Empty start = no time. */
 export function TimeRangeFields({
   startTime,
   endTime,
@@ -481,30 +423,28 @@ export function TimeRangeFields({
   const abs = startTime ? toAbs({ date: BASE, endDate: null, startTime, endTime }, BASE) : null;
   return (
     <div className="space-y-3">
-      {allowNone && (
-        <div className="flex items-center justify-between gap-2">
-          <TimedSwitch timed={!!startTime} onChange={(on) => (on ? onChange("09:00", "10:00") : onChange(null, null))} />
-          {abs && <span className="text-xs text-muted-foreground">{durationText(abs[1] - abs[0])}</span>}
-        </div>
-      )}
-      {(startTime || !allowNone) && (
-        <>
-          <Ruler
-            from={BASE}
-            days={1}
-            value={abs ?? [9 * 60, 10 * 60]}
-            limit={[0, DAY - 1]}
-            onChange={(s, e) => onChange(minutesToTime(s), minutesToTime(Math.min(e, DAY - 1)))}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              <Clock className="size-3.5 text-muted-foreground" />
-              {startTime ?? "09:00"}–{endTime ?? ""}
-            </span>
-            <TimeInputs start={startTime ?? "09:00"} end={endTime} onChange={(s, e) => onChange(s, e)} />
-          </div>
-        </>
-      )}
+      <Ruler
+        from={BASE}
+        days={1}
+        value={abs ?? (allowNone ? null : [9 * 60, 10 * 60])}
+        limit={[0, DAY - 1]}
+        onChange={(s, e) => onChange(minutesToTime(s), minutesToTime(Math.min(e, DAY - 1)))}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-sm font-medium">
+          <Clock className="size-3.5 text-muted-foreground" />
+          {startTime ? (
+            <>
+              {startTime}
+              {endTime ? `–${endTime}` : ""}
+              {abs && <span className="text-xs font-normal text-muted-foreground">· {durationText(abs[1] - abs[0])}</span>}
+            </>
+          ) : (
+            <span className="font-normal text-muted-foreground">Saat yok</span>
+          )}
+        </span>
+        <TimeInputs clearable={allowNone} start={startTime} end={endTime} onChange={(s, e) => onChange(s, e)} />
+      </div>
     </div>
   );
 }
