@@ -171,13 +171,16 @@ export function DetailPanel({ render }: { render: (c: PanelContent, close: () =>
     <div
       className={cn(
         "flex flex-col bg-background",
-        wide && "sticky top-0 h-dvh w-[28rem] shrink-0 border-l",
-        !wide && mid && "fixed inset-y-0 right-0 z-40 w-[min(28rem,92vw)] border-l shadow-2xl",
-        !mid && "fixed inset-0 z-40 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+        // Wide: a column that grows with the screen (28rem at 1280 px, 30% of the width, max 48rem). It opens by
+        // growing from zero width (the page slides aside); the content keeps its final width meanwhile.
+        wide && "detail-column sticky top-0 h-dvh shrink-0 overflow-hidden border-l",
+        !wide && mid && "fixed inset-y-0 right-0 z-40 w-[min(28rem,92vw)] border-l shadow-2xl animate-in slide-in-from-right duration-200 ease-out",
+        !mid && "fixed inset-0 z-40 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-right duration-200 ease-out",
       )}
       role="complementary"
       aria-label={LABEL[current.kind]}
     >
+      <div className={cn("flex min-h-0 flex-1 flex-col", wide && "w-[var(--detail-w)]")}>
       <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
         {depth > 1 ? (
           <Button variant="ghost" size="icon" className="size-8" onClick={back} aria-label="Geri">
@@ -198,12 +201,13 @@ export function DetailPanel({ render }: { render: (c: PanelContent, close: () =>
       <div key={key} className="thin-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {render(current, close)}
       </div>
+      </div>
     </div>
   );
   if (wide) return frame;
   return (
     <>
-      {mid && <div className="fixed inset-0 z-40 bg-black/30" onClick={close} aria-hidden />}
+      {mid && <div className="fixed inset-0 z-40 bg-black/30 animate-in fade-in duration-200" onClick={close} aria-hidden />}
       {frame}
     </>
   );

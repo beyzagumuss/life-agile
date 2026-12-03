@@ -80,9 +80,9 @@ Tasks, the new-task form, event and habit-log forms and epics open in one detail
 
 | Width | Panel |
 |---|---|
-| ≥1280 px | A fixed column right of the page (28rem). The page shrinks and stays usable; a click on another item swaps the content. |
-| 768–1279 px | Slides over the page from the right with a dim background; a click on the background closes it. |
-| <768 px | Full screen with a back arrow. |
+| ≥1280 px | A fixed column right of the page: `clamp(28rem, 30vw, 48rem)` (448 px at 1280, 768 px at 2560; `.detail-column` in `global.css`). It opens by growing from zero width (220 ms), so the page slides aside. The page shrinks and stays usable; a click on another item swaps the content without the animation. |
+| 768–1279 px | Slides in over the page from the right (200 ms) with a fading dim background; a click on the background closes it. |
+| <768 px | Full screen, slides in from the right, with a back arrow. |
 
 - The page stays mounted under the panel, so closing returns to the same scroll place.
 - Opening adds one history entry and sets `?task=` / `?epic=`; swapping content replaces it. Close, Escape and the browser back button close the panel.

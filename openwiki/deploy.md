@@ -52,6 +52,10 @@ networks:
     external: true
 ```
 
+### Caching behind a CDN
+
+The server sends `Cache-Control: public, max-age=31536000, immutable` for hashed files in `/_astro/`, `no-cache` for pages, and `no-store` for every 404. A CDN (for example Cloudflare) must not keep a 404: during a deploy a new asset can be requested a moment before it exists, and a cached 404 breaks the page (unstyled page, `text/plain` CSS, missing script) until it expires. If that happens on an old install, purge the CDN cache for `/_astro/*`. A new build with changed CSS also gets new file names.
+
 ## Update
 
 ```bash

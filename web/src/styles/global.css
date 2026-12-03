@@ -124,3 +124,20 @@
     background-color: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
   }
 }
+
+/* Detail panel column on wide screens (DetailPanel.tsx): width grows with the screen; it opens by growing. */
+.detail-column {
+  --detail-w: clamp(28rem, 30vw, 48rem);
+  width: var(--detail-w);
+  animation: detail-open 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes detail-open {
+  from {
+    width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-column {
+    animation: none;
+  }
+}

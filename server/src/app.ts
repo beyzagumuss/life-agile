@@ -98,7 +98,9 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
     const isPublic = PUBLIC_FILES.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p));
     if (!isPublic && !userFromSession(db, getCookie(c, SESSION_COOKIE))) return c.redirect("/giris");
     const file = resolveFile(root, path);
-    if (!file) return c.text("Not found", 404);
+    // A 404 must never be cached (CDN or browser): during a deploy a new asset can be asked for a moment
+    // before it exists, and a cached 404 would then break the page for hours.
+    if (!file) return c.text("Not found", 404, { "cache-control": "no-store" });
     const ext = extname(file);
     const headers: Record<string, string> = { "content-type": MIME[ext] ?? "application/octet-stream" };
     headers["cache-control"] = path.startsWith("/_astro/") ? "public, max-age=31536000, immutable" : "no-cache";
