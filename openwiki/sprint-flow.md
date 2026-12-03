@@ -19,9 +19,10 @@ Code: `server/src/domain/sprint.ts`, `server/src/routes/planning.ts`, `web/src/c
 Both users see the same step. `planning_step` is stored on the planned sprint and broadcast by SSE. Any user can move to the next or previous step.
 
 ### 1. Retro (`retro`)
-- Shows the active sprint result: SP done vs target per person, carry-over count.
+- Shows the closing (active) sprint result in the sprint report below.
 - Three columns: İyi giden (`good`), Kötü giden (`bad`), Aksiyonlar (`try`). Both users add and delete items live. The text box grows with the text; Enter adds, Shift+Enter makes a new line; on phones a send button adds.
 - An action can become a backlog task with one click (`retro_items.task_id`, v8); the card then shows the task state.
+- At the top: "Sprint verisi", the sprint report of the closing sprint (SP per person and source, burndown, open tasks, missed items, habits; see [metrics.md](metrics.md#sprint-report)). It is open by default and folds away.
 - Above the columns: the actions of the previous retro with their task state, to check them.
 - Skipped for the first sprint.
 

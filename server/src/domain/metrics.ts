@@ -1,5 +1,5 @@
 // Dashboard metrics. Definitions: openwiki/metrics.md.
-import type { HabitStats, Metrics, SprintStats } from "../../../shared/types.ts";
+import type { HabitStats, Metrics, Sprint, SprintReport, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
 import { habitStats, logMinutes } from "./habits.ts";
@@ -14,8 +14,14 @@ function median(values: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-export function burndown(db: DB, todayDate = today(), userId?: number | null): Metrics["burndown"] {
-  const active = getSprintByStatus(db, "active");
+/** Remaining task SP per day of a sprint (default: the active one). Days after today have no value. */
+export function burndown(
+  db: DB,
+  todayDate = today(),
+  userId?: number | null,
+  sprint: Sprint | null = getSprintByStatus(db, "active"),
+): Metrics["burndown"] {
+  const active = sprint;
   if (!active) return [];
   const tasks = db
     .prepare(`SELECT points AS sp, status, done_at FROM tasks WHERE sprint_id = ? AND cancelled_at IS NULL${assignedTo("tasks.id", userId)}`)
@@ -23,7 +29,11 @@ export function burndown(db: DB, todayDate = today(), userId?: number | null): M
   const planned = tasks.reduce((s, t) => s + (t.sp ?? 0), 0);
   const doneByDate = tasks
     .filter((t) => t.status === "done" && t.done_at)
-    .map((t) => ({ sp: t.sp ?? 0, date: localNow(new Date(t.done_at!)).date }));
+    // Work done after the last day (before the sprint closed) counts on the last day.
+    .map((t) => {
+      const date = localNow(new Date(t.done_at!)).date;
+      return { sp: t.sp ?? 0, date: date > active.endDate ? active.endDate : date };
+    });
   const days = daysBetween(active.startDate, active.endDate) + 1;
   return Array.from({ length: days }, (_, i) => {
     const date = addDays(active.startDate, i);
@@ -34,6 +44,55 @@ export function burndown(db: DB, todayDate = today(), userId?: number | null): M
       ideal: Math.round((planned * (days - 1 - i)) / (days - 1) * 10) / 10,
     };
   });
+}
+
+/** One sprint's report: stats, burndown, open tasks, missed and unmarked items, habits. With userId: that person's. */
+export function sprintReport(db: DB, sprint: Sprint, userId: number | null = null, todayDate = today()): SprintReport {
+  const u = userId ? Number(userId) : null;
+  const { startDate: from, endDate: to } = sprint;
+  const open = db
+    .prepare(
+      `SELECT id, title, points AS sp FROM tasks
+       WHERE sprint_id = ? AND status != 'done' AND cancelled_at IS NULL AND recurring_rule_id IS NULL${assignedTo("tasks.id", u)}
+       ORDER BY id`,
+    )
+    .all(sprint.id) as { id: number; title: string; sp: number | null }[];
+  // Parts of the sprint's tasks, events and habit logs in the sprint dates, with the person filter.
+  const items = (where: string) =>
+    db
+      .prepare(
+        `SELECT 'part' AS type, t.title, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
+           WHERE t.sprint_id = ? AND t.cancelled_at IS NULL AND ${where}${assignedTo("t.id", u)}
+         UNION ALL
+         SELECT 'event', e.title, e.date FROM v_calendar_events e
+           WHERE e.date >= ? AND e.date <= ? AND ${where.replaceAll("b.", "e.")}${
+             u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ${u})` : ""
+           }
+         UNION ALL
+         SELECT 'habit', h.name, l.date FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+           WHERE l.date >= ? AND l.date <= ? AND ${where.replaceAll("b.", "l.")}${u ? ` AND l.user_id = ${u}` : ""}
+         ORDER BY 3, 2`,
+      )
+      .all(sprint.id, from, to, from, to) as { type: "part" | "event" | "habit"; title: string; date: string }[];
+  const missed = items("b.status = 'missed'");
+  const unmarked = items(`b.status = 'planned' AND b.date < '${todayDate}'`).length;
+  const habits = db
+    .prepare(
+      `SELECT h.id AS habitId, h.name, h.color, h.kind,
+         sum(CASE WHEN l.status = 'done' THEN 1 ELSE 0 END) AS done, sum(CASE WHEN l.status = 'missed' THEN 1 ELSE 0 END) AS missed
+       FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+       WHERE l.date >= ? AND l.date <= ?${u ? ` AND l.user_id = ${u}` : ""}
+       GROUP BY h.id ORDER BY h.kind DESC, h.id`,
+    )
+    .all(from, to) as SprintReport["habits"];
+  return {
+    stats: sprintStats(db, sprint, u),
+    burndown: burndown(db, todayDate, u, sprint),
+    open: { count: open.length, sp: open.reduce((s, t) => s + (t.sp ?? 0), 0), tasks: open },
+    missed,
+    unmarked,
+    habits: habits.map((h) => ({ ...h })),
+  };
 }
 
 /**

@@ -232,3 +232,36 @@ test("SP for events and habit logs: each attendee and the log's person; split by
   await call("PATCH", `/api/habits/${h.data.id}`, { sp: 2 });
   assert.equal((await call("PATCH", `/api/habit-logs/${log.data.id}`, { note: "x" })).data.sp, 0.5);
 });
+
+test("sprint report: open tasks, missed and unmarked items, habits, person filter", async () => {
+  const { db, call } = setup();
+  const s1 = startPlanning(db, "2026-11-11");
+  finishPlanning(db);
+  const day = s1.startDate;
+  const done = await call("POST", "/api/tasks", { title: "Bitti", sp: 2, sprintId: s1.id, assigneeIds: [1] });
+  await call("PATCH", `/api/tasks/${done.data.id}`, { status: "done" });
+  const open = await call("POST", "/api/tasks", { title: "Açık", sp: 3, sprintId: s1.id, assigneeIds: [2] });
+  const part = await call("POST", `/api/tasks/${open.data.id}/blocks`, { date: day, startTime: "09:00", endTime: "10:00" });
+  await call("PATCH", `/api/blocks/${part.data.id}`, { status: "missed" });
+  await call("POST", `/api/tasks/${open.data.id}/blocks`, { date: day }); // planned, in the past: unmarked
+  const ev = await call("POST", "/api/calendar-events", { title: "Toplantı", kind: "meet", date: day, attendeeIds: [1] });
+  await call("PATCH", `/api/calendar-events/${ev.data[0].id}`, { status: "missed" });
+  const h = await call("POST", "/api/habits", { name: "Spor", color: "#10b981", kind: "good" });
+  await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 1, date: day, status: "done" });
+  await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "missed" });
+
+  const r = await call("GET", `/api/sprints/${s1.id}/report`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.open, { count: 1, sp: 3, tasks: [{ id: open.data.id, title: "Açık", sp: 3 }] });
+  assert.deepEqual(r.data.missed.map((m: any) => m.type).sort(), ["event", "habit", "part"]);
+  assert.equal(r.data.unmarked, s1.startDate < today() ? 1 : 0);
+  assert.deepEqual(r.data.habits.map((x: any) => [x.name, x.done, x.missed]), [["Spor", 1, 1]]);
+  assert.equal(r.data.burndown.length, 7);
+  assert.equal(r.data.stats.sprint.id, s1.id);
+  // Person filter: Alice has no open task and only her event is missed.
+  const a = await call("GET", `/api/sprints/${s1.id}/report?userId=1`);
+  assert.equal(a.data.open.count, 0);
+  assert.deepEqual(a.data.missed.map((m: any) => m.type), ["event"]);
+  assert.deepEqual(a.data.habits.map((x: any) => [x.done, x.missed]), [[1, 0]]);
+  assert.equal((await call("GET", "/api/sprints/999/report")).status, 404);
+});

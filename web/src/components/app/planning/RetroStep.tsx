@@ -1,5 +1,5 @@
 import type { RetroItem, RetroKind, SprintStats } from "@shared/types.ts";
-import { ArrowRight, Check, ListPlus, Send, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ListPlus, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { fmtSp, UserAvatar } from "../common";
 import { useTaskDialog } from "../TaskDialog";
 import { goStep } from "./PlanningPage";
+import { SprintReport, useSprintReport } from "../dashboard/SprintReport";
 
 const KINDS: RetroKind[] = ["good", "bad", "try"];
 const KIND_STYLE: Record<RetroKind, string> = {
@@ -178,53 +179,31 @@ export function RetroStep() {
   const active = state.activeSprint!;
   const items = useRetro(active.id);
   const all = useSprintStats();
-  const stats = all.find((s) => s.sprint.id === active.id);
+  const report = useSprintReport(active.id);
+  const [showData, setShowData] = useState(true);
   // The actions of the previous retro, to check them now.
   const prev = all.filter((s) => s.sprint.status === "closed").at(-1);
   const prevActions = useRetro(prev?.sprint.id).filter((i) => i.kind === "try");
   return (
     <div className="space-y-5">
-      {stats && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {stats.perUser.map((p) => {
-            const u = state.users.find((x) => x.id === p.userId);
-            const hit = p.targetSp > 0 && p.doneSp >= p.targetSp;
-            return (
-              <div key={p.userId} className="rounded-lg border p-3">
-                <p className="text-xs text-muted-foreground">{u?.name}</p>
-                <p className="text-xl font-semibold tabular-nums">
-                  {fmtSp(p.doneSp)}
-                  <span className="text-sm font-normal text-muted-foreground"> / {p.targetSp} SP</span>
-                </p>
-                <p className={cn("text-xs", hit ? "text-emerald-600" : "text-muted-foreground")}>
-                  {hit ? "Hedef tuttu" : "Hedefin altında"}
-                </p>
-              </div>
-            );
-          })}
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Tamamlanan görev</p>
-            <p className="text-xl font-semibold tabular-nums">
-              {stats.doneCount}
-              <span className="text-sm font-normal text-muted-foreground"> / {stats.taskCount}</span>
-            </p>
-          </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Toplam SP</p>
-            <p className="text-xl font-semibold tabular-nums">
-              {fmtSp(stats.totalDoneSp)}
-              <span className="text-sm font-normal text-muted-foreground"> / {fmtSp(stats.totalPlannedSp)}</span>
-            </p>
-          </div>
-          <div className="rounded-lg border p-3">
-            <p className="text-xs text-muted-foreground">Plan dışı iş</p>
-            <p className="text-xl font-semibold tabular-nums">
-              {stats.unplannedCount}
-              <span className="text-sm font-normal text-muted-foreground"> iş · {fmtSp(stats.unplannedSp)} SP</span>
-            </p>
-          </div>
-        </div>
-      )}
+      {/* The closing sprint's data, so the talk is based on numbers. It folds away to give room to the notes. */}
+      <section className="rounded-lg border">
+        <button
+          type="button"
+          onClick={() => setShowData((x) => !x)}
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-medium hover:bg-accent/50"
+          aria-expanded={showData}
+        >
+          <ChevronDown className={cn("size-4 transition-transform", !showData && "-rotate-90")} />
+          Sprint verisi · Sprint {active.number}
+          {report && (
+            <span className="ml-auto text-xs font-normal text-muted-foreground">
+              {fmtSp(report.stats.totalDoneSp)} / {fmtSp(report.stats.totalPlannedSp)} SP · {report.open.count} açık iş · {report.missed.length} kaçan
+            </span>
+          )}
+        </button>
+        {showData && (report ? <SprintReport report={report} className="border-t p-3" /> : <p className="border-t p-3 text-sm text-muted-foreground">Yükleniyor…</p>)}
+      </section>
       {prev && prevActions.length > 0 && (
         <section className="space-y-2 rounded-lg border p-3">
           <h3 className="text-sm font-medium">Geçen retronun aksiyonları · Sprint {prev.sprint.number}</h3>

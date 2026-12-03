@@ -16,46 +16,24 @@ import {
 } from "recharts";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
-import { fmt, shortDate } from "@/lib/dates";
+import { shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
 import { WeekBars } from "../HabitBits";
 
-/** Colors of the SP sources (tasks use the primary color). */
-const SOURCE_COLOR = { event: "#f59e0b", habit: "#10b981" };
-const AXIS = { fontSize: 11, fill: "var(--muted-foreground)" };
-const TOOLTIP = {
-  contentStyle: {
-    background: "var(--popover)",
-    border: "1px solid var(--border)",
-    borderRadius: 8,
-    fontSize: 12,
-    color: "var(--popover-foreground)",
-  },
-  labelStyle: { color: "var(--muted-foreground)" },
-  cursor: { fill: "var(--muted)", opacity: 0.5 },
-};
+import { AXIS, Panel, SOURCE_COLOR, Tile, TOOLTIP } from "./parts";
+import { SprintReport, useSprintReport } from "./SprintReport";
 
-function Tile({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+/** The active sprint's report (the same view as the retro step), full width. */
+function CurrentSprint({ sprintId, number, person }: { sprintId: number; number: number; person: number | null }) {
+  const report = useSprintReport(sprintId, person);
+  if (!report) return null;
   return (
-    <div className="rounded-lg border p-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-2xl font-semibold tabular-nums">{value}</p>
-      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
-    </div>
-  );
-}
-
-function Panel({ title, hint, children, className }: { title: string; hint?: string; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={cn("space-y-3 rounded-lg border p-4", className)}>
-      <div>
-        <h3 className="text-sm font-medium">{title}</h3>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {children}
+    <section className="space-y-3 rounded-lg border p-4 lg:col-span-2">
+      <h3 className="text-sm font-medium">Bu sprint · Sprint {number}</h3>
+      <SprintReport report={report} />
     </section>
   );
 }
@@ -369,7 +347,6 @@ export default function DashboardPage() {
   }));
   // Done SP per source (with a person filter: that person's items).
   const split = m.sprints.map((s) => ({ name: `S${s.sprint.number}`, task: s.bySource.task.done, event: s.bySource.event.done, habit: s.bySource.habit.done }));
-  const burn = m.burndown.map((b) => ({ ...b, name: fmt(b.date, "EEE") }));
   const catTotal = Math.max(1, ...m.categories.map((c) => c.recentSp));
 
   return (
@@ -456,23 +433,7 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        {burn.length > 0 && (
-          <Panel title="Burndown" hint="Aktif sprintte kalan SP ve ideal çizgi.">
-            <div className="h-56">
-              <ResponsiveContainer>
-                <LineChart data={burn} margin={{ left: -20, right: 8, top: 4 }}>
-                  <CartesianGrid vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="name" tick={AXIS} tickLine={false} axisLine={false} />
-                  <YAxis tick={AXIS} tickLine={false} axisLine={false} allowDecimals={false} />
-                  <Tooltip {...TOOLTIP} cursor={{ stroke: "var(--border)" }} />
-                  <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} />
-                  <Line dataKey="ideal" name="İdeal" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="4 4" dot={false} />
-                  <Line dataKey="remaining" name="Kalan" stroke="var(--foreground)" strokeWidth={2} dot={{ r: 4 }} connectNulls={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </Panel>
-        )}
+        {current && <CurrentSprint sprintId={current.sprint.id} number={current.sprint.number} person={person} />}
 
         <Panel title="Kategoriler" hint="Son 4 sprintte tamamlanan SP.">
           {m.categories.length === 0 && <p className="text-sm text-muted-foreground">Henüz tamamlanan görev yok.</p>}

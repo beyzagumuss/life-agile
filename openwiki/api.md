@@ -96,6 +96,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/sprints` | All sprints with members and SP stats |
+| GET | `/api/sprints/:id/report?userId=` | `SprintReport` of one sprint: stats, burndown, open tasks, missed and unmarked items, habits. See [metrics.md](metrics.md#sprint-report) |
 | GET | `/api/sprints/:id/tasks` | Tasks of any sprint (also closed) |
 | PATCH | `/api/sprints/:id` | `{goal}` |
 | PUT | `/api/sprints/:id/members/:userId` | `{targetSp}` |

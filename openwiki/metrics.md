@@ -17,7 +17,8 @@ The dashboard has a selector "Toplam · <person> · <person>" (saved per device 
 | Velocity | SP done per sprint (tasks, events and habit logs): total and per person. Line for the target. |
 | SP dağılımı | Done SP per sprint as stacked bars: tasks, events, habit logs (`SprintStats.bySource`). The person filter applies. |
 | Target hit rate | Share of closed sprints where SP done ≥ target, per person and total. |
-| Burndown | Active sprint: remaining SP at the end of each day vs ideal line. Remaining = planned SP − SP done until that day (`done_at`). |
+| Burndown | Remaining task SP at the end of each day vs ideal line. Remaining = planned SP − SP done until that day (`done_at`). Work done after the last day (before close) counts on the last day. Shown in the sprint report. |
+| Bu sprint | The sprint report of the active sprint (see below). |
 | Carry-over rate | Per sprint: tasks with `carried_from_sprint_id` = previous sprint / (tasks in the previous sprint + carried tasks). Tile: last sprint. Panel "Devreden iş oranı": a line per sprint, the last sprint with its change from the sprint before (green when it drops), the average, and carried/base task counts. Lower is better. |
 | Recurring compliance | Per rule, last 4 sprints: done / counted occurrences, missed count. Counted = past days plus today when marked. Current streak. |
 | Category distribution | SP done per category, last 4 sprints and all time. |
@@ -28,3 +29,14 @@ The dashboard has a selector "Toplam · <person> · <person>" (saved per device 
 | Unplanned work | Per sprint: tasks with `unplanned_at`, their SP, done SP and the share of done SP that was unplanned. |
 
 The past sprint list shows goal, SP per person, target, and retro items.
+
+## Sprint report
+
+One view of one sprint's numbers (`web/src/components/app/dashboard/SprintReport.tsx`, data from `GET /api/sprints/:id/report`, `sprintReport` in `server/src/domain/metrics.ts`). The retro step shows it for the sprint that closes, so the team talks about data; the dashboard shows it for the active sprint. The person filter applies.
+
+- Tiles: done / target SP per person, total SP and done tasks, unplanned work, open tasks (they go back to the backlog at close).
+- Burndown of that sprint.
+- SP split: planned and done SP of tasks, events and habit logs, and per person.
+- Open tasks (not recurring), with SP. A click opens the task.
+- Missed: parts of the sprint's tasks, events and habit logs in the sprint dates marked "Yapılmadı". The count of past planned items that nobody marked.
+- Habits: logs per habit in the sprint dates (good: done and missed; bad: count).

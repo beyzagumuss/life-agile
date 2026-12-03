@@ -382,6 +382,20 @@ export interface SprintStats {
   unplannedDoneSp: number;
 }
 
+/** One sprint's numbers for its retro and the dashboard (GET /api/sprints/:id/report). See openwiki/metrics.md. */
+export interface SprintReport {
+  stats: SprintStats;
+  burndown: Metrics["burndown"];
+  /** Tasks not done (not recurring): they go back to the backlog at close. */
+  open: { count: number; sp: number; tasks: { id: number; title: string; sp: number | null }[] };
+  /** Parts, events and habit logs marked missed in the sprint dates. */
+  missed: { type: "part" | "event" | "habit"; title: string; date: string }[];
+  /** Planned items of past days that nobody marked. */
+  unmarked: number;
+  /** Habit logs in the sprint dates (done only; a missed planned good habit counts in `missed`). */
+  habits: { habitId: number; name: string; color: string; kind: HabitKind; done: number; missed: number }[];
+}
+
 export interface Metrics {
   sprints: SprintStats[];
   burndown: { date: string; remaining: number | null; ideal: number }[];
