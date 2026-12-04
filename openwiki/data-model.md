@@ -77,6 +77,10 @@ See [focus.md](focus.md).
 - `break_activities`: `id`, `user_id`, `category` (same list as `break_category`), `name` (for example "Ahşap"), `habit_id`, `archived`, `created_at`. Phase 2.
 - `focus_prefs`: `user_id`, `share_stats` (default 0), `check_min` (default 120). Phase 2 and 4.
 
+### v21: focus reminders and auto stop
+- `focus_reminders`: `id`, `session_id` (cascade), `remind_at`, `note`, `sent_at`.
+- `focus_sessions.stop_limit_at`: latest end the user can give to an auto-stopped session. `focus_sessions.stop_resolved` (default 1): 0 while the app must ask "Ne zaman bitirdin?".
+
 ### v12: task_embeddings
 `task_id` (PK, cascade delete), `model`, `text_hash` (SHA-1 of the embedded text), `vector` (256 float32, normalized), `updated_at`. Rebuilt when the text or the model changes. See [suggest.md](suggest.md).
 

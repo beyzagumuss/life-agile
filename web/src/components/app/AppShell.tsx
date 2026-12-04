@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "./common";
 import { DetailPanel } from "./DetailPanel";
 import { FocusHost } from "./focus/FocusDialogs";
-import { FocusMobileBar, FocusSidebar } from "./focus/FocusWidget";
+import { FocusMobileBar, FocusSidebar, PartnerFocus } from "./focus/FocusWidget";
 import { renderPanelContent } from "./TaskDialog";
 import { DayWizard } from "./today/DayWizard";
 import { groupHref, groupOf, GroupTabs, openWizard, rememberGroupPage, useWizardParam } from "./WorkTabs";
@@ -92,7 +92,11 @@ function PartnerPresence() {
         />
       </span>
       <span className="hidden truncate sm:inline">
-        {online ? (
+        {state.focus[partner.id] ? (
+          <span className="inline-flex min-w-0 items-center gap-1">
+            {partner.name} · <PartnerFocus userId={partner.id} />
+          </span>
+        ) : online ? (
           <>
             {partner.name} · {PAGE_LABEL[p?.page ?? ""] ?? "çevrimiçi"}
             {task && <> · <span className="text-foreground">{task.title}</span></>}

@@ -74,3 +74,35 @@ export function dayList(byDay: Map<string, Totals>, from: string, to: string): F
 export function minutesLost(ms: number): number {
   return Math.round(ms / MIN);
 }
+
+export const CHECK_EVERY_MIN = 60;
+export const CHECK_ANSWER_MIN = 15;
+export const BREAK_GRACE_MIN = 30;
+export const REVIEW_NUDGE_MIN = 30;
+
+export function checkAt(startedAt: string, lastConfirmedAt: string | null, firstMin: number): number {
+  const first = lastConfirmedAt === null || lastConfirmedAt === startedAt;
+  return Date.parse(lastConfirmedAt ?? startedAt) + (first ? firstMin : CHECK_EVERY_MIN) * MIN;
+}
+
+export type CheckState = "none" | "ask" | "stop";
+
+export function checkState(at: number, now: number): CheckState {
+  if (now < at) return "none";
+  return now < at + CHECK_ANSWER_MIN * MIN ? "ask" : "stop";
+}
+
+export function breakEnd(startedAt: string, breakMin: number): number {
+  return Date.parse(startedAt) + breakMin * MIN;
+}
+
+export type BreakState = "running" | "over" | "stop";
+
+export function breakState(end: number, now: number): BreakState {
+  if (now < end) return "running";
+  return now < end + BREAK_GRACE_MIN * MIN ? "over" : "stop";
+}
+
+export function needsCheck(mode: string, phase: string | null): boolean {
+  return (mode === "open" && phase === "work") || phase === "interrupted";
+}

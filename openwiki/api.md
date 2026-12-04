@@ -143,14 +143,26 @@ See [focus.md](focus.md). All routes act on the current user's sessions.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/focus/current` | Running session (`FocusSession`) or `null`. Closes a timed block whose end has passed |
-| POST | `/api/focus/start` | `{mode: open\|timed, workMin?, taskIds?, activeTaskId?, note?, blockId?}`. 409 when one is running |
+| POST | `/api/focus/start` | `{mode: open\|timed, workMin?, rounds?: [{workMin, breakMin}], expectedMin?, breakMin?, taskIds?, activeTaskId?, note?, blockId?}`. `rounds` (1 to 12, the last `breakMin` may be null) is the rhythm of a timed session. `expectedMin` (open) sets the first check. 409 when one is running |
 | POST | `/api/focus/current/switch` | `{taskId\|null}`. Only in `work` |
 | POST/DELETE | `/api/focus/current/tasks`, `/api/focus/current/tasks/:taskId` | Add or remove a named task |
 | POST | `/api/focus/current/interrupt` | `{reason: phone\|person\|urgent\|other, note?}`. Only in `work` |
 | POST | `/api/focus/current/resume` | `{extend?}`. `extend` adds the interruption minutes to a timed block |
 | POST | `/api/focus/current/stop` | Closes the open segment, phase `review` |
 | POST | `/api/focus/current/extend` | `{minutes}`. Timed only, in `work` or `review` (work goes on) |
-| POST | `/api/focus/current/finish` | `{note?, results?: [{taskId, outcome: done\|progress, note?}], lostMin?, overtimeMin?}`. Needs a note or a result |
+| POST | `/api/focus/current/finish` | From `review`: `{note?, results?: [{taskId, outcome: done\|progress, note?}], lostMin?, overtimeMin?}`, needs a note or a result. From `break`: `{breakCategory?, breakActivityId?, note?}`. Removes rounds without time and unsent reminders |
+| POST | `/api/focus/current/break` | Same body as finish from `review`, plus `breakMin?` (default: the round's break). Saves the block answers and opens a break |
+| POST | `/api/focus/current/next` | `{breakCategory, breakActivityId?, note?}` (category required). Closes the break and starts the next round (a new one when the plan has no more) |
+| PUT | `/api/focus/current/plan` | `{breakMin?, rounds?}`. Timed only. Sets the break of the current round and replaces the later rounds |
+| POST | `/api/focus/current/confirm` | "Still working": moves the next check |
+| POST | `/api/focus/current/reminders` | `{minutes}` or `{time: HH:MM}`, `note?` |
+| DELETE | `/api/focus/reminders/:id` | Own reminder |
+| GET | `/api/focus/stopped` | Latest auto-stopped session that waits for its end time: `{session, limitAt}` or `null` |
+| POST | `/api/focus/sessions/:id/resolve` | `{endedAt?, note?}`. Extends the last work segment up to `limitAt` |
+| GET/POST | `/api/focus/activities` | Own break kinds with `lastUsedAt`. POST `{category, name, habitId?}` |
+| PATCH/DELETE | `/api/focus/activities/:id` | `{name?, habitId?, archived?}`. DELETE archives a used kind, else deletes it |
+| GET | `/api/focus/recent-plans` | Up to 5 different rhythms of the latest timed sessions |
+| GET/PATCH | `/api/focus/prefs` | `{checkMin (30 to 480), shareStats}` |
 | POST | `/api/focus/current/cancel` | `{reason}` (required) |
 | GET | `/api/focus/range?from=&to=` | `{days: [{date, workMs, breakMs, interruptionMs}], sessions}`. At most 62 days |
 | POST | `/api/focus/sessions` | Manual entry `{date, startTime, endTime, taskId?, note?}`. End before start = next day; max 16 h; not in the future |

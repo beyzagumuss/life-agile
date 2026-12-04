@@ -1,4 +1,4 @@
-import type { FocusOutcome, FocusSession, InterruptReason, Task } from "@shared/types.ts";
+import type { FocusOutcome, FocusPlanRound, FocusSession, InterruptReason, Task } from "@shared/types.ts";
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
-import { durationLabel, onFocusUi, sessionTaskIds, type StartRequest } from "@/lib/focus";
+import { durationLabel, onFocusUi, sessionTaskIds, useNow, type StartRequest } from "@/lib/focus";
 import { useStore } from "@/lib/store";
 import { INTERRUPT_LABEL, OUTCOME_LABEL } from "@/lib/strings";
+import { NextDialog, PlanDialog, RemindDialog, RhythmEditor, StoppedDialog, validRounds, type Stopped } from "./FocusBreak";
 import { TaskPicker } from "./TaskPicker";
 
-const PRESETS = [25, 45, 50, 60, 90];
+const EXPECT = [60, 90, 120, 180, 240];
 const EXTEND = [10, 15, 25];
 
 function TaskChips({ ids, onRemove, first }: { ids: number[]; onRemove: (id: number) => void; first?: string }) {
@@ -36,21 +37,22 @@ function TaskChips({ ids, onRemove, first }: { ids: number[]; onRemove: (id: num
 function StartDialog({ req, onClose }: { req: StartRequest; onClose: () => void }) {
   const { state } = useStore();
   const [mode, setMode] = useState<"open" | "timed">(req.mode ?? (req.workMin ? "timed" : "open"));
-  const [minutes, setMinutes] = useState(String(req.workMin ?? 50));
+  const [rounds, setRounds] = useState<FocusPlanRound[]>(req.rounds ?? [{ workMin: req.workMin ?? 50, breakMin: null }]);
+  const [expected, setExpected] = useState<number | null>(null);
   const [taskIds, setTaskIds] = useState<number[]>(req.taskIds ?? []);
   const [picking, setPicking] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const running = state.me ? state.focus[state.me.id] : undefined;
-  const workMin = Number(minutes);
-  const validMin = Number.isInteger(workMin) && workMin >= 1 && workMin <= 600;
+  const validMin = validRounds(rounds);
 
   const start = async () => {
     setBusy(true);
     try {
       await api.post("/api/focus/start", {
         mode,
-        workMin: mode === "timed" ? workMin : undefined,
+        rounds: mode === "timed" ? rounds : undefined,
+        expectedMin: mode === "open" ? (expected ?? undefined) : undefined,
         taskIds,
         note: note.trim() || undefined,
         blockId: req.blockId,
@@ -79,19 +81,18 @@ function StartDialog({ req, onClose }: { req: StartRequest; onClose: () => void 
               Süreli
             </ToggleGroupItem>
           </ToggleGroup>
-          {mode === "timed" && (
-            <div className="space-y-2">
+          {mode === "timed" ? (
+            <RhythmEditor rounds={rounds} onChange={setRounds} />
+          ) : (
+            <div className="space-y-1.5">
+              <p className="text-sm text-muted-foreground">Ne kadar sürer? Bu süre dolunca "Hâlâ çalışıyor musun?" diye sorarım.</p>
               <div className="flex flex-wrap gap-1.5">
-                {PRESETS.map((p) => (
-                  <Button key={p} type="button" size="sm" variant={workMin === p ? "default" : "outline"} onClick={() => setMinutes(String(p))}>
-                    {p} dk
+                {EXPECT.map((m) => (
+                  <Button key={m} type="button" size="sm" variant={expected === m ? "default" : "outline"} onClick={() => setExpected(expected === m ? null : m)}>
+                    {durationLabel(m * 60_000)}
                   </Button>
                 ))}
               </div>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Input type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className="h-8 w-24" />
-                dakika
-              </label>
             </div>
           )}
           <div className="space-y-2">
@@ -221,9 +222,16 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [breakMin, setBreakMin] = useState("");
+  const live = state.me ? state.focus[state.me.id] : undefined;
 
   useEffect(() => {
-    void api.get<FocusSession | null>("/api/focus/current").then(setSession);
+    void api.get<FocusSession | null>("/api/focus/current").then((s) => {
+      setSession(s);
+      const last = s?.segments[s.segments.length - 1];
+      const cur = s?.rounds.find((r) => r.id === last?.roundId);
+      setBreakMin(String(cur?.breakMin ?? 10));
+    });
   }, []);
 
   if (!session) return <p className="p-2 text-sm text-muted-foreground">Yükleniyor…</p>;
@@ -232,22 +240,28 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const ready = note.trim().length > 0 || results.length > 0;
   const num = (s: string) => (s.trim() === "" ? 0 : Math.max(0, Math.min(600, Math.round(Number(s)) || 0)));
 
-  const finish = async () => {
+  const hasNext = !!live && live.roundIdx < live.roundCount - 1;
+  const brk = Math.round(Number(breakMin));
+  const validBreak = Number.isInteger(brk) && brk >= 1 && brk <= 240;
+  const finish = async (toBreak: boolean) => {
     setBusy(true);
     try {
-      const done = await api.post<FocusSession>("/api/focus/current/finish", {
+      const payload = {
         note: note.trim(),
         results,
         lostMin: num(lostMin),
         overtimeMin: session.mode === "timed" ? num(overtimeMin) : 0,
-      });
+      };
+      const done = toBreak
+        ? await api.post<FocusSession>("/api/focus/current/break", { ...payload, breakMin: brk })
+        : await api.post<FocusSession>("/api/focus/current/finish", payload);
       for (const r of results) {
         const t = state.tasks[r.taskId];
         if (!t) continue;
         if (r.outcome === "done" && t.status !== "done") await patchTask(t.id, { status: "done" });
         if (r.outcome === "progress" && t.status === "todo") await patchTask(t.id, { status: "in_progress" });
       }
-      toast.success(`Kaydedildi · ${durationLabel(done.workMs)} çalışma`);
+      toast.success(toBreak ? `Ara başladı · ${brk} dk` : `Kaydedildi · ${durationLabel(done.workMs)} çalışma`);
       onClose();
     } finally {
       setBusy(false);
@@ -322,6 +336,12 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
             </label>
           )}
         </div>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          Ara:
+          <Input type="number" min={1} max={240} value={breakMin} onChange={(e) => setBreakMin(e.target.value)} className="h-8 w-20" />
+          dk
+          {hasNext && live && <span className="text-xs">· sonra tur {live.roundIdx + 2}/{live.roundCount}</span>}
+        </label>
         {cancelling && (
           <div className="space-y-2 rounded-md border border-destructive/40 p-2.5">
             <Input autoFocus placeholder="İptal sebebi" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
@@ -336,6 +356,16 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
+      {session.mode === "timed" && !cancelling && (
+        <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+          Devam etmek istersen:
+          {EXTEND.map((m) => (
+            <Button key={m} variant="outline" size="sm" onClick={() => void extend(m)}>
+              +{m} dk
+            </Button>
+          ))}
+        </div>
+      )}
       <DialogFooter className="flex-wrap gap-2 sm:justify-between">
         {!cancelling ? (
           <Button variant="ghost" className="text-muted-foreground" onClick={() => setCancelling(true)}>
@@ -345,14 +375,11 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
           <span />
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          {session.mode === "timed" &&
-            EXTEND.map((m) => (
-              <Button key={m} variant="outline" size="sm" onClick={() => void extend(m)}>
-                +{m} dk
-              </Button>
-            ))}
-          <Button disabled={!ready || busy} onClick={() => void finish()}>
+          <Button variant={hasNext ? "outline" : "default"} disabled={!ready || busy} onClick={() => void finish(false)}>
             Kaydet ve bitir
+          </Button>
+          <Button variant={hasNext ? "default" : "outline"} disabled={!ready || busy || !validBreak} onClick={() => void finish(true)}>
+            Kaydet, araya geç
           </Button>
         </div>
       </DialogFooter>
@@ -360,27 +387,52 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-type Open = { kind: "start"; req: StartRequest } | { kind: "interrupt" } | { kind: "review" } | { kind: "switch" } | null;
+type Open =
+  | { kind: "start"; req: StartRequest }
+  | { kind: "interrupt" }
+  | { kind: "review" }
+  | { kind: "switch" }
+  | { kind: "next" }
+  | { kind: "plan" }
+  | { kind: "remind" }
+  | { kind: "stopped"; stopped: Stopped }
+  | null;
 
 export function FocusHost() {
   const { state } = useStore();
   const [open, setOpen] = useState<Open>(null);
-  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [dismissedBreak, setDismissedBreak] = useState<string | null>(null);
   const live = state.me ? state.focus[state.me.id] : undefined;
+  const now = useNow(5000, live?.phase === "break");
+  const breakOver = live?.phase === "break" && !!live.breakEndsAt && Date.parse(live.breakEndsAt) <= now;
 
   useEffect(() => onFocusUi((r) => setOpen(r)), []);
 
   useEffect(() => {
-    if (live?.phase === "review" && dismissed !== live.sessionId && open?.kind !== "review") setOpen({ kind: "review" });
-  }, [live?.phase, live?.sessionId, dismissed, open?.kind]);
+    if (!state.me || live) return;
+    void api.get<Stopped | null>("/api/focus/stopped").then((s) => s && setOpen((o) => o ?? { kind: "stopped", stopped: s }));
+  }, [state.me?.id, live?.sessionId]);
+
+  useEffect(() => {
+    if (breakOver && live && dismissedBreak !== live.phaseStartedAt && !open) setOpen({ kind: "next" });
+  }, [breakOver, live?.phaseStartedAt, dismissedBreak, open]);
+
+  useEffect(() => {
+    if (live?.phase === "review" && dismissed !== `${live.sessionId}-${live.roundIdx}` && open?.kind !== "review") setOpen({ kind: "review" });
+  }, [live?.phase, live?.sessionId, live?.roundIdx, dismissed, open?.kind]);
 
   useEffect(() => {
     if (open?.kind === "review" && live?.phase !== "review") setOpen(null);
     if ((open?.kind === "interrupt" || open?.kind === "switch") && live?.phase !== "work") setOpen(null);
+    if (open?.kind === "next" && live?.phase !== "break") setOpen(null);
+    if ((open?.kind === "plan" || open?.kind === "remind") && !live) setOpen(null);
   }, [live?.phase, open?.kind]);
 
   const close = () => {
-    if (open?.kind === "review" && live) setDismissed(live.sessionId);
+    if (open?.kind === "review" && live) setDismissed(`${live.sessionId}-${live.roundIdx}`);
+    if (open?.kind === "next" && live) setDismissedBreak(live.phaseStartedAt);
+    if (open?.kind === "stopped") return;
     setOpen(null);
   };
 
@@ -390,7 +442,11 @@ export function FocusHost() {
         {open?.kind === "start" && <StartDialog req={open.req} onClose={() => setOpen(null)} />}
         {open?.kind === "interrupt" && <InterruptDialog onClose={() => setOpen(null)} />}
         {open?.kind === "switch" && <SwitchDialog onClose={() => setOpen(null)} />}
-        {open?.kind === "review" && live && <ReviewDialog key={live.sessionId} onClose={() => setOpen(null)} />}
+        {open?.kind === "review" && live && <ReviewDialog key={`${live.sessionId}-${live.roundIdx}`} onClose={() => setOpen(null)} />}
+        {open?.kind === "next" && live && <NextDialog key={live.phaseStartedAt} onClose={() => setOpen(null)} />}
+        {open?.kind === "plan" && <PlanDialog onClose={() => setOpen(null)} />}
+        {open?.kind === "remind" && <RemindDialog onClose={() => setOpen(null)} />}
+        {open?.kind === "stopped" && <StoppedDialog stopped={open.stopped} onClose={() => setOpen(null)} />}
       </DialogContent>
     </Dialog>
   );

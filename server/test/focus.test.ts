@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockEnd, dayList, minutesLost, roundWorkMs, splitByDay, totals, type SpanLike } from "../src/domain/focus.ts";
+import {
+  blockEnd,
+  breakEnd,
+  breakState,
+  checkAt,
+  checkState,
+  dayList,
+  minutesLost,
+  needsCheck,
+  roundWorkMs,
+  splitByDay,
+  totals,
+  type SpanLike,
+} from "../src/domain/focus.ts";
 import { setTimeZone } from "../src/domain/time.ts";
 
 const MIN = 60_000;
@@ -57,6 +70,7 @@ import { createApp } from "../src/app.ts";
 import { createSession, seedUsers } from "../src/auth/auth.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/db.ts";
+import { focusTick } from "../src/db/focus.ts";
 
 function setup() {
   const cfg = loadConfig({ ALLOWED_EMAILS: "f@x.com:Alice,b@x.com:Bob", PUBLIC_URL: "https://agile.test" });
@@ -195,4 +209,158 @@ test("focus api: cancel needs a reason; manual entries can be edited and deleted
   const note = (await call("PATCH", `/api/focus/rounds/${added.json.rounds[0].id}`, { note: "düzeltildi" })).json;
   assert.equal(note.rounds[0].note, "düzeltildi");
   assert.equal((await call("DELETE", `/api/focus/sessions/${added.json.id}`)).status, 200);
+});
+
+test("focus check and break planners", () => {
+  const start = "2026-12-04T08:00:00.000Z";
+  assert.equal(checkAt(start, start, 120), Date.parse("2026-12-04T10:00:00Z"));
+  assert.equal(checkAt(start, null, 90), Date.parse("2026-12-04T09:30:00Z"));
+  assert.equal(checkAt(start, "2026-12-04T10:05:00.000Z", 120), Date.parse("2026-12-04T11:05:00Z"));
+  const at = Date.parse("2026-12-04T10:00:00Z");
+  assert.equal(checkState(at, at - 1), "none");
+  assert.equal(checkState(at, at + 14 * MIN), "ask");
+  assert.equal(checkState(at, at + 15 * MIN), "stop");
+  const end = breakEnd(start, 10);
+  assert.equal(end, Date.parse("2026-12-04T08:10:00Z"));
+  assert.equal(breakState(end, end - 1), "running");
+  assert.equal(breakState(end, end + 29 * MIN), "over");
+  assert.equal(breakState(end, end + 30 * MIN), "stop");
+  assert.ok(needsCheck("open", "work"));
+  assert.ok(needsCheck("timed", "interrupted"));
+  assert.ok(!needsCheck("timed", "work"));
+  assert.ok(!needsCheck("open", "break"));
+});
+
+function shiftAll(db: ReturnType<typeof openDb>, sessionId: number, minutes: number) {
+  shiftSession(db, sessionId, minutes);
+  const ms = minutes * MIN;
+  const r = db.prepare("SELECT last_confirmed_at FROM focus_sessions WHERE id = ?").get(sessionId) as any;
+  if (r.last_confirmed_at)
+    db.prepare("UPDATE focus_sessions SET last_confirmed_at = ? WHERE id = ?").run(new Date(Date.parse(r.last_confirmed_at) - ms).toISOString(), sessionId);
+}
+
+test("focus api: rhythm with breaks, mandatory answers, plan edit, activities", async () => {
+  const { db, call } = setup();
+  const t1 = (await call("POST", "/api/tasks", { title: "Ödev", assigneeIds: [1] })).json;
+  assert.equal((await call("POST", "/api/focus/start", { mode: "timed", rounds: [] })).status, 400);
+  const start = await call("POST", "/api/focus/start", {
+    mode: "timed",
+    rounds: [
+      { workMin: 50, breakMin: 10 },
+      { workMin: 50, breakMin: 30 },
+      { workMin: 40, breakMin: null },
+    ],
+    taskIds: [t1.id],
+  });
+  assert.equal(start.status, 201);
+  assert.equal(start.json.rounds.length, 3);
+  const sid = start.json.id;
+  let live = (await call("GET", "/api/bootstrap")).json.focus[0];
+  assert.equal(live.roundIdx, 0);
+  assert.equal(live.roundCount, 3);
+  assert.equal(live.checkAt, null);
+
+  shiftAll(db, sid, 51);
+  const tick = focusTick(db);
+  assert.ok(tick.changed.has(1));
+  assert.equal(tick.pushes[0].payload.title, "Blok bitti");
+  assert.equal((await call("POST", "/api/focus/current/break", {})).status, 400);
+  const brk = await call("POST", "/api/focus/current/break", { note: "iki soru", results: [{ taskId: t1.id, outcome: "progress" }] });
+  assert.equal(brk.status, 200);
+  assert.equal(brk.json.phase, "break");
+  assert.equal(brk.json.rounds[0].note, "iki soru");
+  live = (await call("GET", "/api/bootstrap")).json.focus[0];
+  assert.ok(live.breakEndsAt);
+  assert.equal(Date.parse(live.breakEndsAt) - Date.parse(live.phaseStartedAt), 10 * MIN);
+
+  assert.equal((await call("POST", "/api/focus/current/next", {})).status, 400);
+  const act = await call("POST", "/api/focus/activities", { category: "hobby", name: "Ahşap" });
+  assert.equal(act.status, 201);
+  assert.equal((await call("POST", "/api/focus/current/next", { breakCategory: "move", breakActivityId: act.json.id })).status, 400);
+  const next = await call("POST", "/api/focus/current/next", { breakCategory: "hobby", breakActivityId: act.json.id, note: "zımparaladım" });
+  assert.equal(next.json.phase, "work");
+  const breakSeg = next.json.segments.find((x: any) => x.kind === "break");
+  assert.equal(breakSeg.breakCategory, "hobby");
+  assert.equal(breakSeg.breakActivityId, act.json.id);
+  assert.equal(next.json.segments.at(-1).roundId, next.json.rounds[1].id);
+  assert.equal(next.json.segments.at(-1).taskId, t1.id);
+  const acts = (await call("GET", "/api/focus/activities")).json;
+  assert.ok(acts[0].lastUsedAt);
+  assert.deepEqual((await call("DELETE", `/api/focus/activities/${act.json.id}`)).json, { ok: true, archived: true });
+
+  const plan = await call("PUT", "/api/focus/current/plan", { breakMin: 15, rounds: [{ workMin: 25, breakMin: 5 }, { workMin: 25 }] });
+  assert.equal(plan.status, 200);
+  assert.deepEqual(
+    plan.json.rounds.map((r: any) => [r.idx, r.workMin, r.breakMin]),
+    [
+      [0, 50, 10],
+      [1, 50, 15],
+      [2, 25, 5],
+      [3, 25, null],
+    ],
+  );
+
+  await call("POST", "/api/focus/current/stop");
+  const fin = await call("POST", "/api/focus/current/finish", { note: "yeter" });
+  assert.equal(fin.json.status, "finished");
+  assert.equal(fin.json.rounds.length, 2);
+  const plans = (await call("GET", "/api/focus/recent-plans")).json;
+  assert.deepEqual(plans[0], [
+    { workMin: 50, breakMin: 10 },
+    { workMin: 50, breakMin: null },
+  ]);
+});
+
+test("focus api: break overrun stops the session at the break end", async () => {
+  const { db, call } = setup();
+  const s = (await call("POST", "/api/focus/start", { mode: "open", breakMin: 10 })).json;
+  await call("POST", "/api/focus/current/stop");
+  assert.equal((await call("POST", "/api/focus/current/break", { note: "okudum" })).json.phase, "break");
+  shiftAll(db, s.id, 15);
+  assert.equal(focusTick(db).pushes.find((p) => p.key.startsWith("focus-break"))?.payload.title, "Ara bitti");
+  shiftAll(db, s.id, 30);
+  const t = focusTick(db);
+  assert.ok(t.changed.has(1));
+  const row = db.prepare("SELECT status, stop_resolved FROM focus_sessions WHERE id = ?").get(s.id) as any;
+  assert.equal(row.status, "auto_stopped");
+  assert.equal(row.stop_resolved, 1);
+  const out = (await call("GET", "/api/focus/range")).json.sessions[0];
+  const br = out.segments.find((x: any) => x.kind === "break");
+  assert.equal(Date.parse(br.endedAt) - Date.parse(br.startedAt), 10 * MIN);
+  assert.equal((await call("GET", "/api/focus/stopped")).json, null);
+});
+
+test("focus api: open session check, auto stop and resolve, reminders", async () => {
+  const { db, call } = setup();
+  const s = (await call("POST", "/api/focus/start", { mode: "open", expectedMin: 60 })).json;
+  const rem = await call("POST", "/api/focus/current/reminders", { minutes: 5, note: "fırını kapat" });
+  assert.equal(rem.status, 201);
+  assert.equal(rem.json.reminders.length, 1);
+  let live = (await call("GET", "/api/bootstrap")).json.focus[0];
+  assert.equal(Date.parse(live.checkAt) - Date.parse(live.startedAt), 60 * MIN);
+  assert.equal(live.nextReminderAt, rem.json.reminders[0].remindAt);
+  db.prepare("UPDATE focus_reminders SET remind_at = ?").run(new Date(Date.now() - 1000).toISOString());
+  shiftAll(db, s.id, 61);
+  const t = focusTick(db);
+  assert.ok(t.pushes.some((p) => p.payload.title === "Hâlâ çalışıyor musun?"));
+  assert.ok(t.pushes.some((p) => p.payload.body === "fırını kapat"));
+  assert.equal((await call("GET", "/api/bootstrap")).json.focus[0].nextReminderAt, null);
+
+  const conf = await call("POST", "/api/focus/current/confirm");
+  assert.equal(conf.status, 200);
+  live = (await call("GET", "/api/bootstrap")).json.focus[0];
+  assert.ok(Date.parse(live.checkAt) - Date.now() > 59 * MIN);
+
+  shiftAll(db, s.id, 80);
+  focusTick(db);
+  assert.equal((await call("GET", "/api/focus/current")).json, null);
+  const stopped = (await call("GET", "/api/focus/stopped")).json;
+  assert.equal(stopped.session.id, s.id);
+  assert.equal(stopped.session.status, "auto_stopped");
+  const before = stopped.session.workMs;
+  const want = new Date(Date.parse(stopped.session.endedAt) + 30 * MIN).toISOString();
+  const res = await call("POST", `/api/focus/sessions/${s.id}/resolve`, { endedAt: want, note: "kapatmayı unuttum" });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.workMs - before, 30 * MIN);
+  assert.equal((await call("GET", "/api/focus/stopped")).json, null);
 });

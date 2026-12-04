@@ -1,4 +1,4 @@
-import type { FocusLive, FocusSession } from "@shared/types.ts";
+import type { FocusLive, FocusPlanRound, FocusSession } from "@shared/types.ts";
 import { useEffect, useState } from "react";
 import { getAppTimeZone } from "./dates";
 
@@ -30,6 +30,22 @@ export function liveWorkMs(live: FocusLive, now: number): number {
 export function remainingMs(live: FocusLive, now: number): number | null {
   if (!live.blockEndsAt || live.phase !== "work") return null;
   return Date.parse(live.blockEndsAt) - now;
+}
+
+export function breakLeftMs(live: FocusLive, now: number): number | null {
+  if (!live.breakEndsAt || live.phase !== "break") return null;
+  return Date.parse(live.breakEndsAt) - now;
+}
+
+export function checkDue(live: FocusLive, now: number): boolean {
+  return !!live.checkAt && Date.parse(live.checkAt) <= now;
+}
+
+export function planLabel(rounds: FocusPlanRound[]): string {
+  if (rounds.length === 1) return `${rounds[0].workMin} dk`;
+  const same = rounds.every((r, i) => r.workMin === rounds[0].workMin && (i === rounds.length - 1 || r.breakMin === rounds[0].breakMin));
+  if (same) return `${rounds.length} × ${rounds[0].workMin}/${rounds[0].breakMin}`;
+  return rounds.map((r) => (r.breakMin ? `${r.workMin}/${r.breakMin}` : `${r.workMin}`)).join(" · ");
 }
 
 export function phaseElapsedMs(live: FocusLive, now: number): number {
@@ -68,10 +84,18 @@ export interface StartRequest {
   taskIds?: number[];
   mode?: "open" | "timed";
   workMin?: number;
+  rounds?: FocusPlanRound[];
   blockId?: number;
 }
 
-export type FocusUiRequest = { kind: "start"; req: StartRequest } | { kind: "interrupt" } | { kind: "review" } | { kind: "switch" };
+export type FocusUiRequest =
+  | { kind: "start"; req: StartRequest }
+  | { kind: "interrupt" }
+  | { kind: "review" }
+  | { kind: "switch" }
+  | { kind: "next" }
+  | { kind: "plan" }
+  | { kind: "remind" };
 
 type Listener = (r: FocusUiRequest) => void;
 const listeners = new Set<Listener>();

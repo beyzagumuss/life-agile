@@ -1,5 +1,16 @@
-import type { FocusLive, FocusRound, FocusSegment, FocusSession } from "../../../shared/types.ts";
-import { blockEnd, roundWorkMs, totals } from "../domain/focus.ts";
+import type { FocusLive, FocusReminder, FocusRound, FocusSegment, FocusSession } from "../../../shared/types.ts";
+import type { PushPayload } from "../jobs/push.ts";
+import {
+  blockEnd,
+  breakEnd,
+  breakState,
+  checkAt,
+  checkState,
+  needsCheck,
+  REVIEW_NUDGE_MIN,
+  roundWorkMs,
+  totals,
+} from "../domain/focus.ts";
 import type { DB } from "./db.ts";
 
 type Row = Record<string, any>;
@@ -40,6 +51,19 @@ function roundsOf(db: DB, sessionId: number): FocusRound[] {
   }));
 }
 
+function remindersOf(db: DB, sessionId: number): FocusReminder[] {
+  return (db.prepare("SELECT * FROM focus_reminders WHERE session_id = ? ORDER BY remind_at").all(sessionId) as Row[]).map((r) => ({
+    id: r.id,
+    remindAt: r.remind_at,
+    note: r.note,
+    sentAt: r.sent_at,
+  }));
+}
+
+export function checkMin(db: DB, userId: number): number {
+  return (db.prepare("SELECT check_min FROM focus_prefs WHERE user_id = ?").get(userId) as Row | undefined)?.check_min ?? 120;
+}
+
 export function sessionRow(db: DB, id: number): Row | undefined {
   return db.prepare("SELECT * FROM focus_sessions WHERE id = ?").get(id) as Row | undefined;
 }
@@ -71,12 +95,31 @@ export function loadSession(db: DB, r: Row, now = Date.now()): FocusSession {
     taskIds,
     rounds,
     segments,
+    reminders: remindersOf(db, r.id),
+    lastConfirmedAt: r.last_confirmed_at,
     ...t,
   };
 }
 
 export function currentRound(s: FocusSession): FocusRound {
-  return s.rounds[s.rounds.length - 1];
+  const last = s.segments[s.segments.length - 1];
+  return s.rounds.find((r) => r.id === last?.roundId) ?? s.rounds[0];
+}
+
+export function nextRound(s: FocusSession): FocusRound | undefined {
+  const cur = currentRound(s);
+  return s.rounds.find((r) => r.idx === cur.idx + 1);
+}
+
+function firstCheckMin(db: DB, s: FocusSession): number {
+  return s.expectedMin ?? checkMin(db, s.userId);
+}
+
+function breakEndOf(s: FocusSession): number | null {
+  const open = openSegment(s);
+  if (s.phase !== "break" || open?.kind !== "break") return null;
+  const min = currentRound(s).breakMin;
+  return min === null ? null : breakEnd(open.startedAt, min);
 }
 
 export function openSegment(s: FocusSession): FocusSegment | undefined {
@@ -104,6 +147,9 @@ export function liveOf(db: DB, userId: number, now = Date.now()): FocusLive | nu
     );
     blockEndsAt = new Date(blockEnd(round.workMin + round.extraMin, closed, open.startedAt)).toISOString();
   }
+  const breakEndsAt = breakEndOf(s);
+  const check = needsCheck(s.mode, s.phase) ? checkAt(s.startedAt, s.lastConfirmedAt, firstCheckMin(db, s)) : null;
+  const reminder = s.reminders.find((x) => x.sentAt === null);
   return {
     userId,
     sessionId: s.id,
@@ -113,6 +159,11 @@ export function liveOf(db: DB, userId: number, now = Date.now()): FocusLive | nu
     taskId: open?.kind === "work" ? open.taskId : lastTaskId(s),
     phaseStartedAt: open?.startedAt ?? last?.endedAt ?? s.startedAt,
     blockEndsAt,
+    breakEndsAt: breakEndsAt === null ? null : new Date(breakEndsAt).toISOString(),
+    checkAt: check === null ? null : new Date(check).toISOString(),
+    nextReminderAt: reminder?.remindAt ?? null,
+    roundIdx: round.idx,
+    roundCount: s.rounds.length,
     workMs: s.workMs,
     at: new Date(now).toISOString(),
   };
@@ -146,4 +197,108 @@ export function settle(db: DB, userId: number, now = Date.now()): boolean {
 export function settleAll(db: DB, now = Date.now()): number[] {
   const users = db.prepare("SELECT user_id FROM focus_sessions WHERE status = 'active' AND mode = 'timed' AND phase = 'work'").all() as Row[];
   return users.map((u) => u.user_id as number).filter((id) => settle(db, id, now));
+}
+
+export function autoStop(db: DB, sessionId: number, endAt: string, limitAt: string | null, now = Date.now()): void {
+  db.prepare("DELETE FROM focus_segments WHERE session_id = ? AND started_at > ?").run(sessionId, endAt);
+  db.prepare("UPDATE focus_segments SET ended_at = ? WHERE session_id = ? AND (ended_at IS NULL OR ended_at > ?)").run(endAt, sessionId, endAt);
+  db.prepare(
+    `UPDATE focus_sessions SET status = 'auto_stopped', phase = NULL, ended_at = ?, stop_limit_at = ?, stop_resolved = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(endAt, limitAt, limitAt ? 0 : 1, new Date(now).toISOString(), sessionId);
+}
+
+export interface FocusPush {
+  key: string;
+  userId: number;
+  payload: PushPayload;
+}
+
+const MIN = 60_000;
+
+export function focusTick(db: DB, now = Date.now()): { changed: Set<number>; pushes: FocusPush[] } {
+  const changed = new Set<number>();
+  const pushes: FocusPush[] = [];
+  const iso = (ms: number) => new Date(ms).toISOString();
+  for (const userId of settleAll(db, now)) {
+    changed.add(userId);
+    const s = loadSession(db, activeRow(db, userId)!, now);
+    const round = currentRound(s);
+    pushes.push({
+      key: `focus-block:${round.id}:${round.extraMin}`,
+      userId,
+      payload: { title: "Blok bitti", body: "Bu blokta ne yaptın? Yaz, sonra araya geç.", url: "/zaman", tag: "focus" },
+    });
+  }
+  const rows = db.prepare("SELECT * FROM focus_sessions WHERE status = 'active'").all() as Row[];
+  for (const r of rows) {
+    const s = loadSession(db, r, now);
+    const userId = s.userId;
+    if (s.phase === "break") {
+      const end = breakEndOf(s);
+      if (end === null) continue;
+      const st = breakState(end, now);
+      if (st === "over")
+        pushes.push({
+          key: `focus-break:${openSegment(s)!.id}`,
+          userId,
+          payload: { title: "Ara bitti", body: "Arada ne yaptın? Yaz ve sonraki tura başla.", url: "/zaman", tag: "focus" },
+        });
+      if (st === "stop") {
+        autoStop(db, s.id, iso(end), null, now);
+        changed.add(userId);
+        pushes.push({
+          key: `focus-auto:${s.id}`,
+          userId,
+          payload: { title: "Oturum kapandı", body: "Ara çok uzadığı için oturum aranın sonunda kapandı.", url: "/zaman", tag: "focus" },
+        });
+      }
+      continue;
+    }
+    if (needsCheck(s.mode, s.phase)) {
+      const at = checkAt(s.startedAt, s.lastConfirmedAt, firstCheckMin(db, s));
+      const st = checkState(at, now);
+      if (st === "ask")
+        pushes.push({
+          key: `focus-check:${s.id}:${at}`,
+          userId,
+          payload: {
+            title: s.phase === "interrupted" ? "Kesinti uzun sürdü" : "Hâlâ çalışıyor musun?",
+            body: "15 dakika içinde cevap gelmezse oturum son onay anında kapanır.",
+            url: "/zaman",
+            tag: "focus",
+          },
+        });
+      if (st === "stop") {
+        autoStop(db, s.id, s.lastConfirmedAt ?? s.startedAt, iso(at), now);
+        changed.add(userId);
+        pushes.push({
+          key: `focus-auto:${s.id}`,
+          userId,
+          payload: { title: "Oturum kapandı", body: "Cevap gelmedi. Ne zaman bitirdiğini uygulamada yaz.", url: "/zaman", tag: "focus" },
+        });
+      }
+    }
+    if (s.phase === "review") {
+      const last = s.segments[s.segments.length - 1];
+      const since = Date.parse(last?.endedAt ?? s.startedAt);
+      if (now - since >= REVIEW_NUDGE_MIN * MIN)
+        pushes.push({
+          key: `focus-review:${currentRound(s).id}`,
+          userId,
+          payload: { title: "Blok değerlendirmesi bekliyor", body: "Bu blokta ne yaptın?", url: "/zaman", tag: "focus" },
+        });
+    }
+    for (const rem of s.reminders) {
+      if (rem.sentAt !== null || Date.parse(rem.remindAt) > now) continue;
+      db.prepare("UPDATE focus_reminders SET sent_at = ? WHERE id = ?").run(iso(now), rem.id);
+      changed.add(userId);
+      pushes.push({
+        key: `focus-remind:${rem.id}`,
+        userId,
+        payload: { title: "Hatırlatma", body: rem.note || "İstediğin saat geldi.", url: "/zaman", tag: "focus-remind" },
+      });
+    }
+  }
+  return { changed, pushes };
 }

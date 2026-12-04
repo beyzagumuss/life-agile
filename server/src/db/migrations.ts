@@ -479,4 +479,16 @@ export const MIGRATIONS: Migration[] = [
     check_min INTEGER NOT NULL DEFAULT 120
   );
   `,
+  `
+  CREATE TABLE focus_reminders (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES focus_sessions(id) ON DELETE CASCADE,
+    remind_at TEXT NOT NULL,
+    note TEXT,
+    sent_at TEXT
+  );
+  CREATE INDEX focus_reminders_session ON focus_reminders(session_id);
+  ALTER TABLE focus_sessions ADD COLUMN stop_limit_at TEXT;
+  ALTER TABLE focus_sessions ADD COLUMN stop_resolved INTEGER NOT NULL DEFAULT 1;
+  `,
 ];

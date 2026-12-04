@@ -6,13 +6,12 @@ A focus session records the real working time. Calendar parts are the plan; focu
 
 ## Status
 
-Phase 1 is done: sessions, task switch, interruptions, the mandatory block review, the "Zaman" page and the edits. Later phases:
+Phase 1 (sessions, task switch, interruptions, the mandatory block review, the "Zaman" page, the edits) and phase 2 (rhythm, breaks, check points, notifications, reminders, partner status) are done. Later phases:
 
-- Phase 2: rhythm (several rounds with breaks), "Arada ne yaptın?" with break kinds, personal break suggestions and the habit link, push notifications, check points for open-ended sessions, the partner's status in the header.
 - Phase 3: calendar bar of the real time, start a session from a planned part.
 - Phase 4: focus analysis (share switch in settings, default off) and hours in the sprint report (SP per hour).
 
-The schema (migration 20) already has the tables of all phases.
+The schema: migrations 20 and 21.
 
 ## Session
 
@@ -21,12 +20,12 @@ The schema (migration 20) already has the tables of all phases.
   - `open`: counts until the user stops it.
   - `timed`: one block of `workMin` minutes.
 - A task is optional. The start can name several tasks (`taskIds`); the first one is the active task.
-- Status: `active`, `finished`, `cancelled` (needs a reason), `auto_stopped` (phase 2).
-- Phase of an active session: `work`, `interrupted`, `review` (`break` is phase 2).
+- Status: `active`, `finished`, `cancelled` (needs a reason), `auto_stopped`.
+- Phase of an active session: `work`, `interrupted`, `review`, `break`.
 
 ## Rounds and segments
 
-- `focus_rounds`: the plan of each round (`work_min`, `break_min`), the minutes added (`extra_min`), the minutes the user reports as lost afterwards (`lost_min`) and the block note ("Bu blokta ne yaptın?"). Phase 1 uses one round.
+- `focus_rounds`: the plan of each round (`work_min`, `break_min`), the minutes added (`extra_min`), the minutes the user reports as lost afterwards (`lost_min`) and the block note ("Bu blokta ne yaptın?"). A timed session has one round per planned block; an open session has one round per block.
 - `focus_segments`: the real time slices. `kind` is `work`, `break` or `interruption`. A work segment has the active task; an interruption has a reason (`phone`, `person`, `urgent`, `other`) and an optional note.
 - Work time = sum of the work segments − `lost_min` of each round. Breaks and interruptions are counted on their own and never as work.
 - Task switch closes the open work segment and opens a new one with the new task. Time per task comes only from these switches; the app does not guess.
@@ -57,3 +56,40 @@ The schema (migration 20) already has the tables of all phases.
 ## Realtime
 
 Every change broadcasts `focus.changed` `{userId, live}` (`live` is `FocusLive` or `null`). The bootstrap has `focus: FocusLive[]` (all running sessions). The client computes the clock from `live.workMs` at `live.at`.
+
+## Rhythm (timed sessions)
+
+- The start dialog takes a list of rounds: work minutes and the break after each round (the last round has no break). Quick choices: the 5 latest different rhythms of the user (`/focus/recent-plans`), then fixed ones (4 × 25/5, 3 × 50/10, 90). "N tur × W / B dk" builds an even plan. Every break can be different (for example a 30 minute break after round 2).
+- During the session "Tur X/Y" in the card opens "Ritmi düzenle": past rounds are locked; the break of the current round and the later rounds can change.
+- The current round is the round of the last segment.
+
+## Breaks
+
+1. A block ends (timed: at its planned end; open: "Bitir"). The review asks "Bu blokta ne yaptın?" (mandatory). The user chooses "Kaydet, araya geç" (break minutes, default the round's break) or "Kaydet ve bitir". When the plan has more rounds, the break is the main button.
+2. Break: a `break` segment opens. The card counts down; after the end it shows the overrun in amber. The card shows up to 3 personal suggestions (the latest used break kinds).
+3. "Arayı bitir" or the end of the break opens "Arada ne yaptın?" (mandatory): one of 7 categories (`move`, `rest`, `food`, `screen`, `hobby`, `social`, `other`), optionally one of the user's own kinds of that category (for example Hobi → Ahşap), and a note. Then "Tur N'ye başla" (the next round, or a new one with the same lengths) or "Oturumu bitir". Work never starts again without this answer.
+4. A kind can be linked to a habit. When the user picks a linked kind, the client also adds a habit log for today with the break's start and end time.
+5. Break overrun: 30 minutes after the planned break end without an answer, the session stops (`auto_stopped`) at the planned break end.
+6. The user's own kinds: "Ara önerilerim" on the Zaman page, or "Yeni" in "Arada ne yaptın?". A used kind is archived, not deleted.
+
+## Check points (forgotten timers)
+
+- They apply to an open session in `work` and to every session in `interrupted`.
+- First check: `expected_min` (start dialog "Ne kadar sürer?") or the user's `check_min` (Zaman page, default 120) after the start. After a confirmation (or a resume or a new round): 60 minutes after it.
+- At the check the user gets a push and the card shows "Hâlâ çalışıyor musun?" with "Evet, buradayım".
+- No answer in 15 minutes: the session stops at the last confirmation (`auto_stopped`, `stop_resolved = 0`, `stop_limit_at` = the check time). Next time the app opens, it asks "Ne zaman bitirdin?" with times from the last confirmation up to the check time; the answer extends the last work segment.
+
+## Notifications
+
+Sent by the 60 s tick, once each (`sent_notifications` keys `focus-*`):
+
+- "Blok bitti" when a timed block closes (again after an extension).
+- "Ara bitti" when the break time is over.
+- "Hâlâ çalışıyor musun?" / "Kesinti uzun sürdü" at a check point.
+- "Oturum kapandı" on an auto stop.
+- "Blok değerlendirmesi bekliyor" when a review waits 30 minutes.
+- Reminders: "Beni uyar" (bell in the card) sets a reminder in N minutes with a note. Unsent reminders are removed when the session ends.
+
+## Partner status
+
+While the partner has a running session, the header shows its phase, task and work time instead of the page name ("Bob · Çalışıyor · Ödev · 42 dk").

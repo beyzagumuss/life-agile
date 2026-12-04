@@ -57,3 +57,13 @@ export const FOCUS_PHASE_LABEL: Record<string, string> = {
   interrupted: "Kesinti",
   review: "Değerlendirme bekliyor",
 };
+
+export const BREAK_CATEGORY_LABEL: Record<string, string> = {
+  move: "Hareket",
+  rest: "Dinlenme",
+  food: "Yemek / su",
+  screen: "Ekran / medya",
+  hobby: "Hobi",
+  social: "İnsanlarla",
+  other: "Diğer",
+};

@@ -9,10 +9,11 @@ import { api } from "@/lib/api";
 import { addDays, fmt, longDate, shortDate, todayLocal, weekStart } from "@/lib/dates";
 import { durationLabel, liveWorkMs, localClock, localDate, openFocusStart, sessionTaskIds, useNow } from "@/lib/focus";
 import { useStore } from "@/lib/store";
-import { INTERRUPT_LABEL, OUTCOME_LABEL, WEEKDAY_SHORT } from "@/lib/strings";
+import { BREAK_CATEGORY_LABEL, INTERRUPT_LABEL, OUTCOME_LABEL, WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "../ConfirmDialog";
 import { WhenFields, type When } from "../When";
+import { ActivityManager, useActivities } from "./FocusBreak";
 import { TaskPicker } from "./TaskPicker";
 
 const MIN = 60_000;
@@ -46,7 +47,7 @@ function WeekBars({ data, onPick }: { data: FocusRange; onPick: (d: string) => v
   );
 }
 
-function SegmentRow({ seg, canDelete, onSaved }: { seg: FocusSegment; canDelete: boolean; onSaved: () => void }) {
+function SegmentRow({ seg, canDelete, onSaved, names }: { seg: FocusSegment; canDelete: boolean; onSaved: () => void; names: Record<number, string> }) {
   const { state } = useStore();
   const ask = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -81,6 +82,12 @@ function SegmentRow({ seg, canDelete, onSaved }: { seg: FocusSegment; canDelete:
           </button>
         )}
         {seg.kind === "interruption" && seg.reason && <span className="flex-1 text-muted-foreground">{INTERRUPT_LABEL[seg.reason]}</span>}
+        {seg.kind === "break" && seg.breakCategory && (
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {BREAK_CATEGORY_LABEL[seg.breakCategory]}
+            {seg.breakActivityId && names[seg.breakActivityId] ? `: ${names[seg.breakActivityId]}` : ""}
+          </span>
+        )}
         <span className="ml-auto flex shrink-0 gap-0.5">
           <Button variant="ghost" size="icon" className="size-7" onClick={() => setEditing(!editing)} aria-label="Saati düzenle">
             <Pencil className="size-3.5" />
@@ -119,7 +126,7 @@ function SegmentRow({ seg, canDelete, onSaved }: { seg: FocusSegment; canDelete:
   );
 }
 
-function SessionItem({ s, onChanged }: { s: FocusSession; onChanged: () => void }) {
+function SessionItem({ s, onChanged, names }: { s: FocusSession; onChanged: () => void; names: Record<number, string> }) {
   const { state } = useStore();
   const ask = useConfirm();
   const [open, setOpen] = useState(false);
@@ -132,6 +139,10 @@ function SessionItem({ s, onChanged }: { s: FocusSession; onChanged: () => void 
   const notes = s.rounds.map((r) => r.note).filter(Boolean) as string[];
   const interruptions = s.segments.filter((x) => x.kind === "interruption");
   const round = s.rounds[0];
+  const breaks = s.segments.filter((x) => x.kind === "break" && x.breakCategory);
+  const breakKinds = [
+    ...new Set(breaks.map((x) => (x.breakActivityId && names[x.breakActivityId] ? names[x.breakActivityId] : BREAK_CATEGORY_LABEL[x.breakCategory!]))),
+  ];
   const removeSession = async () => {
     if (!(await ask({ title: "Bu kayıt silinsin mi?", description: "Oturumun bütün süreleri silinir. Bu işlem geri alınamaz." }))) return;
     await api.del(`/api/focus/sessions/${s.id}`);
@@ -149,8 +160,13 @@ function SessionItem({ s, onChanged }: { s: FocusSession; onChanged: () => void 
           {localClock(s.startedAt)}–{s.endedAt ? localClock(s.endedAt) : "şimdi"}
         </span>
         <span className="text-xs text-muted-foreground">
-          {s.mode === "timed" && round?.workMin ? `Süreli · ${round.workMin + round.extraMin} dk` : "Açık uçlu"}
+          {s.mode === "timed" && round?.workMin
+            ? s.rounds.length > 1
+              ? `Ritim · ${s.rounds.length} tur`
+              : `Süreli · ${round.workMin + round.extraMin} dk`
+            : "Açık uçlu"}
         </span>
+        {s.status === "auto_stopped" && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">Kendiliğinden kapandı</span>}
         {running && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-400">Sürüyor</span>}
         {s.status === "cancelled" && (
           <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground" title={s.cancelReason ?? undefined}>
@@ -186,6 +202,7 @@ function SessionItem({ s, onChanged }: { s: FocusSession; onChanged: () => void 
             `${interruptions.length} kesinti${s.interruptionMs >= MIN ? ` · ${durationLabel(s.interruptionMs)}` : ""} (${[...new Set(interruptions.map((x) => INTERRUPT_LABEL[x.reason ?? "other"]))].join(", ")})`}
           {interruptions.length > 0 && s.breakMs >= MIN && " · "}
           {s.breakMs >= MIN && `ara ${durationLabel(s.breakMs)}`}
+          {breakKinds.length > 0 && ` (${breakKinds.join(", ")})`}
         </p>
       )}
       {!running && (
@@ -198,7 +215,7 @@ function SessionItem({ s, onChanged }: { s: FocusSession; onChanged: () => void 
       {open && (
         <div className="space-y-2 border-t pt-2">
           {s.segments.map((seg) => (
-            <SegmentRow key={`${seg.id}-${seg.startedAt}-${seg.endedAt}`} seg={seg} canDelete={s.segments.length > 1} onSaved={onChanged} />
+            <SegmentRow key={`${seg.id}-${seg.startedAt}-${seg.endedAt}`} seg={seg} canDelete={s.segments.length > 1} onSaved={onChanged} names={names} />
           ))}
           {note === null ? (
             <Button variant="ghost" size="sm" className="-ml-2 h-7" onClick={() => setNote(notes.join("\n"))}>
@@ -280,11 +297,32 @@ function ManualDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   );
 }
 
+function CheckSetting() {
+  const [value, setValue] = useState("");
+  useEffect(() => {
+    void api.get<{ checkMin: number }>("/api/focus/prefs").then((p) => setValue(String(p.checkMin)));
+  }, []);
+  const save = async () => {
+    const n = Math.round(Number(value));
+    if (!Number.isInteger(n) || n < 30 || n > 480) return;
+    await api.patch("/api/focus/prefs", { checkMin: n });
+  };
+  return (
+    <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      Açık uçlu oturumda ilk "Hâlâ çalışıyor musun?" sorusu
+      <Input type="number" min={30} max={480} value={value} onChange={(e) => setValue(e.target.value)} onBlur={() => void save()} className="h-8 w-20" />
+      dk sonra, sonra saatte bir.
+    </label>
+  );
+}
+
 export default function TimePage() {
   const { state } = useStore();
   const [week, setWeek] = useState(() => weekStart(todayLocal()));
   const [data, setData] = useState<FocusRange | null>(null);
   const [manual, setManual] = useState(false);
+  const [activities] = useActivities();
+  const names = useMemo(() => Object.fromEntries(activities.map((a) => [a.id, a.name])), [activities]);
   const version = state.versions["focus.changed"] ?? 0;
   const live = state.me ? state.focus[state.me.id] : undefined;
 
@@ -364,11 +402,20 @@ export default function TimePage() {
               )}
               {list.length === 0 && <p className="text-sm text-muted-foreground">Henüz kayıt yok.</p>}
               {list.map((s) => (
-                <SessionItem key={s.id} s={s} onChanged={load} />
+                <SessionItem key={s.id} s={s} onChanged={load} names={names} />
               ))}
             </div>
           );
         })}
+      </section>
+
+      <section className="space-y-3 border-t pt-5">
+        <div>
+          <h2 className="font-semibold">Ara önerilerim</h2>
+          <p className="text-sm text-muted-foreground">Kendi ara türlerin. Aradan dönerken seçersin; bir alışkanlığa bağlıysa oraya da yazılır.</p>
+        </div>
+        <ActivityManager />
+        <CheckSetting />
       </section>
 
       <Dialog open={manual} onOpenChange={setManual}>

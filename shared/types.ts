@@ -512,6 +512,8 @@ export interface FocusSession {
   taskIds: number[];
   rounds: FocusRound[];
   segments: FocusSegment[];
+  reminders: FocusReminder[];
+  lastConfirmedAt: string | null;
   workMs: number;
   breakMs: number;
   interruptionMs: number;
@@ -526,8 +528,34 @@ export interface FocusLive {
   taskId: number | null;
   phaseStartedAt: string;
   blockEndsAt: string | null;
+  breakEndsAt: string | null;
+  checkAt: string | null;
+  nextReminderAt: string | null;
+  roundIdx: number;
+  roundCount: number;
   workMs: number;
   at: string;
+}
+
+export interface FocusReminder {
+  id: number;
+  remindAt: string;
+  note: string | null;
+  sentAt: string | null;
+}
+
+export interface FocusPlanRound {
+  workMin: number;
+  breakMin: number | null;
+}
+
+export interface BreakActivity {
+  id: number;
+  category: BreakCategory;
+  name: string;
+  habitId: number | null;
+  archived: boolean;
+  lastUsedAt: string | null;
 }
 
 export interface FocusDay {
