@@ -52,7 +52,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | POST | `/api/tasks/:id/checklist` | `{text}` |
 | PATCH/DELETE | `/api/checklist/:id` | `{text?, done?}` |
 | POST | `/api/tasks/:id/comments` | `{body}` |
-| DELETE | `/api/comments/:id` | Own comments only |
+| DELETE | `/api/comments/:id` | Own comments only. Writes `comment.remove` to the task history and the activity feed |
 
 ## Epics
 

@@ -106,7 +106,7 @@ v2 also adds `tasks.progress_manual` (0–100 or NULL) and `tasks.missed_at`. Si
 `id`, `title`, `note`, `kind`, `freq`, `weekdays_mask`, `start_time`, `end_time`, `start_date`, `active`, `deleted_at`, `created_by`, `created_at`.
 
 ### task_history (v5)
-`id`, `task_id` (cascade delete), `user_id`, `field`, `old_value`, `new_value` (JSON), `created_at`. One row per change: task fields (title, status, sp, priority, categoryId, sprintId, dueDate, assigneeIds, progressManual, unplannedAt, missedAt; description only as "changed"), `created`, `part.add/remove/move/status`, `checklist.add/done`, `comment`. Code: `server/src/domain/history.ts`.
+`id`, `task_id` (cascade delete), `user_id`, `field`, `old_value`, `new_value` (JSON), `created_at`. One row per change: task fields (title, status, sp, priority, categoryId, sprintId, dueDate, assigneeIds, progressManual, unplannedAt, missedAt; description only as "changed"), `created`, `part.add/remove/move/status`, `checklist.add/done`, `comment`, `comment.remove`. Code: `server/src/domain/history.ts`.
 
 ### task_assignees
 `task_id`, `user_id`. One or two rows per task.

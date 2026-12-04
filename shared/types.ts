@@ -244,7 +244,7 @@ export interface Task {
   cancelledAt: string | null;
 }
 
-/** One change of a task. field: a Task field name, or created / part.add / part.remove / part.status / checklist.add / checklist.done / comment. */
+/** One change of a task. field: a Task field name, or created / part.add / part.remove / part.status / checklist.add / checklist.done / comment / comment.remove. */
 export interface TaskHistoryEntry {
   id: number;
   taskId: number;
