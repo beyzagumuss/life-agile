@@ -32,8 +32,28 @@ export const PAGE_LABEL: Record<string, string> = {
   epics: "Epikler",
   planning: "Planlama",
   dashboard: "Dashboard",
+  time: "Zaman",
   settings: "Ayarlar",
 };
 
 export const WEEKDAY_SHORT = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 export const WEEKDAY_LONG = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+
+export const INTERRUPT_LABEL: Record<string, string> = {
+  phone: "Telefon",
+  person: "Biri geldi",
+  urgent: "Acil iş",
+  other: "Diğer",
+};
+
+export const OUTCOME_LABEL: Record<string, string> = {
+  done: "Tamamlandı",
+  progress: "İlerledi",
+};
+
+export const FOCUS_PHASE_LABEL: Record<string, string> = {
+  work: "Çalışıyor",
+  break: "Molada",
+  interrupted: "Kesinti",
+  review: "Değerlendirme bekliyor",
+};

@@ -28,6 +28,7 @@ import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { MarkButtons, timeLabel } from "./calendar/CalendarDialogs";
 import { CategoryDot, EpicMark, UserAvatar } from "./common";
+import { TaskFocusButton } from "./focus/FocusWidget";
 import { DueProp, PeopleProp, SpProp } from "./ItemFields";
 import { useConfirm } from "./ConfirmDialog";
 import { RuleForm, type RuleDraft } from "./recurring/RecurringPage";
@@ -419,6 +420,11 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
           <span className="px-0.5">·</span>
           {f.sp("inline")}
         </div>
+        {!t.cancelledAt && t.status !== "done" && (
+          <div className="pt-1">
+            <TaskFocusButton taskId={t.id} />
+          </div>
+        )}
         {(t.unplannedAt || rule || (t.carriedFromSprintId && !t.recurringRuleId) || !inActive || t.cancelledAt) && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {t.cancelledAt && (

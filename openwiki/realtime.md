@@ -29,6 +29,7 @@ Code: `server/src/realtime/hub.ts`, `web/src/lib/sse.ts`.
 | `calendarEvent.upsert` / `calendarEvent.delete` | event / `{id}` |
 | `eventRules.changed` | full event rule list |
 | `users.changed` | full user list (profile photo change) |
+| `focus.changed` | `{userId, live}`: running session of the user (`FocusLive`) or `null` |
 
 Every event has `{by: userId, clientId}`.
 

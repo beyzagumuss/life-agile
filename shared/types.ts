@@ -380,6 +380,7 @@ export interface Bootstrap {
   sourceUrl: string;
   /** Public holidays country ("TR") or null. */
   holidays: string | null;
+  focus: FocusLive[];
 }
 
 export type SpSource = "task" | "event" | "habit";
@@ -448,11 +449,95 @@ export type ServerEventType =
   | "calendarEvent.upsert"
   | "calendarEvent.delete"
   | "eventRules.changed"
-  | "users.changed";
+  | "users.changed"
+  | "focus.changed";
 
 export interface ServerEvent<T = unknown> {
   type: ServerEventType;
   data: T;
   by: number | null;
   clientId: string | null;
+}
+
+export type FocusMode = "open" | "timed";
+export type FocusSessionStatus = "active" | "finished" | "cancelled" | "auto_stopped";
+export type FocusPhase = "work" | "break" | "interrupted" | "review";
+export type FocusSegmentKind = "work" | "break" | "interruption";
+export type InterruptReason = "phone" | "person" | "urgent" | "other";
+export type BreakCategory = "move" | "rest" | "food" | "screen" | "hobby" | "social" | "other";
+export type FocusOutcome = "done" | "progress";
+
+export interface FocusSegment {
+  id: number;
+  roundId: number;
+  kind: FocusSegmentKind;
+  startedAt: string;
+  endedAt: string | null;
+  taskId: number | null;
+  reason: InterruptReason | null;
+  breakCategory: BreakCategory | null;
+  breakActivityId: number | null;
+  note: string | null;
+}
+
+export interface FocusTaskResult {
+  taskId: number;
+  outcome: FocusOutcome;
+  note: string | null;
+}
+
+export interface FocusRound {
+  id: number;
+  idx: number;
+  workMin: number | null;
+  breakMin: number | null;
+  extraMin: number;
+  lostMin: number;
+  note: string | null;
+  results: FocusTaskResult[];
+}
+
+export interface FocusSession {
+  id: number;
+  userId: number;
+  mode: FocusMode;
+  status: FocusSessionStatus;
+  phase: FocusPhase | null;
+  startedAt: string;
+  endedAt: string | null;
+  expectedMin: number | null;
+  blockId: number | null;
+  cancelReason: string | null;
+  note: string;
+  taskIds: number[];
+  rounds: FocusRound[];
+  segments: FocusSegment[];
+  workMs: number;
+  breakMs: number;
+  interruptionMs: number;
+}
+
+export interface FocusLive {
+  userId: number;
+  sessionId: number;
+  mode: FocusMode;
+  phase: FocusPhase;
+  startedAt: string;
+  taskId: number | null;
+  phaseStartedAt: string;
+  blockEndsAt: string | null;
+  workMs: number;
+  at: string;
+}
+
+export interface FocusDay {
+  date: string;
+  workMs: number;
+  breakMs: number;
+  interruptionMs: number;
+}
+
+export interface FocusRange {
+  days: FocusDay[];
+  sessions: FocusSession[];
 }

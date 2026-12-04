@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DB } from "../db/db.ts";
+import { liveOf, settleAll } from "../db/focus.ts";
 import { getPrefs, getSprintByStatus, listUsers } from "../db/repo.ts";
 import { dueScheduledSprint, finishPlanning } from "../domain/sprint.ts";
 import {
@@ -78,6 +79,8 @@ export function backup(db: DB, dbPath: string, date: string): string | null {
 
 export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): Promise<void> {
   const users = listUsers(db);
+
+  for (const userId of settleAll(db)) broadcast("focus.changed", { userId, live: liveOf(db, userId) }, userId, null);
 
   if (due(now, "03:00") && claim(db, `backup:${now.date}`)) {
     try {
