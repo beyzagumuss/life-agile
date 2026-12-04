@@ -96,7 +96,7 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/sprints` | All sprints with members and SP stats |
-| GET | `/api/sprints/:id/report?userId=` | `SprintReport` of one sprint: stats, burndown, open tasks, missed and unmarked items, habits. See [metrics.md](metrics.md#sprint-report) |
+| GET | `/api/sprints/:id/report?userId=` | `SprintReport` of one sprint: stats, burndown, open tasks, missed and unmarked items, habits, focus hours per person. See [metrics.md](metrics.md#sprint-report) |
 | GET | `/api/sprints/:id/tasks` | Tasks of any sprint (also closed) |
 | PATCH | `/api/sprints/:id` | `{goal}` |
 | PUT | `/api/sprints/:id/members/:userId` | `{targetSp}` |
@@ -163,6 +163,8 @@ See [focus.md](focus.md). All routes act on the current user's sessions.
 | PATCH/DELETE | `/api/focus/activities/:id` | `{name?, habitId?, archived?}`. DELETE archives a used kind, else deletes it |
 | GET | `/api/focus/recent-plans` | Up to 5 different rhythms of the latest timed sessions |
 | GET/PATCH | `/api/focus/prefs` | `{checkMin (30 to 480), shareStats}` |
+| GET | `/api/focus/stats?userId=&from=&to=` | `FocusStats`. Default: the last 28 days of the current user; at most 180 days. Another user only when they share (else 403) |
+| GET | `/api/focus/sharing` | Ids of users who share their focus stats |
 | POST | `/api/focus/current/cancel` | `{reason}` (required) |
 | GET | `/api/focus/range?from=&to=` | `{days: [{date, workMs, breakMs, interruptionMs}], sessions}`. At most 62 days |
 | POST | `/api/focus/sessions` | Manual entry `{date, startTime, endTime, taskId?, note?}`. End before start = next day; max 16 h; not in the future |

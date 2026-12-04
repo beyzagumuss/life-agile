@@ -1,8 +1,10 @@
-import type { FocusLive, FocusReminder, FocusRound, FocusSegment, FocusSession } from "../../../shared/types.ts";
+import type { FocusLive, FocusRange, FocusReminder, FocusRound, FocusSegment, FocusSession } from "../../../shared/types.ts";
 import type { PushPayload } from "../jobs/push.ts";
 import {
   blockEnd,
   breakEnd,
+  dayList,
+  splitByDay,
   breakState,
   checkAt,
   checkState,
@@ -11,6 +13,7 @@ import {
   roundWorkMs,
   totals,
 } from "../domain/focus.ts";
+import { addDays, localToUtc, today } from "../domain/time.ts";
 import type { DB } from "./db.ts";
 
 type Row = Record<string, any>;
@@ -301,4 +304,60 @@ export function focusTick(db: DB, now = Date.now()): { changed: Set<number>; pus
     }
   }
   return { changed, pushes };
+}
+
+export function sessionsBetween(db: DB, userId: number, from: string, to: string, now = Date.now()): FocusSession[] {
+  const startIso = localToUtc(from, "00:00").toISOString();
+  const endIso = localToUtc(addDays(to, 1), "00:00").toISOString();
+  const rows = db
+    .prepare(
+      `SELECT * FROM focus_sessions WHERE user_id = ? AND started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
+       ORDER BY started_at`,
+    )
+    .all(userId, endIso, startIso) as Row[];
+  return rows.map((r) => loadSession(db, r, now));
+}
+
+export function focusRange(db: DB, userId: number, from: string, to: string, now = Date.now()): FocusRange {
+  const sessions = sessionsBetween(db, userId, from, to, now);
+  const byDay = splitByDay(
+    sessions.flatMap((s) => s.segments),
+    now,
+  );
+  for (const s of sessions)
+    for (const round of s.rounds) {
+      if (!round.lostMin) continue;
+      const work = s.segments.filter((x) => x.kind === "work" && x.roundId === round.id);
+      const last = work[work.length - 1];
+      if (!last) continue;
+      const day = today(new Date(last.endedAt ?? now));
+      const t = byDay.get(day);
+      if (t) t.workMs = Math.max(0, t.workMs - round.lostMin * MIN);
+    }
+  return { days: dayList(byDay, from, to), sessions };
+}
+
+export function sprintFocus(db: DB, viewerId: number, from: string, to: string, perUser: { userId: number; doneSp: number }[], now = Date.now()) {
+  const all = (db.prepare("SELECT id FROM users ORDER BY id").all() as Row[]).map((r) => ({
+    userId: r.id as number,
+    doneSp: perUser.find((p) => p.userId === r.id)?.doneSp ?? 0,
+  }));
+  return {
+    users: all.map((p) => {
+      if (p.userId !== viewerId && !sharesStats(db, p.userId)) return { userId: p.userId, workMs: null, doneSp: p.doneSp, spPerHour: null };
+      const end = today(new Date(now)) < to ? today(new Date(now)) : to;
+      const workMs = end < from ? 0 : focusRange(db, p.userId, from, end, now).days.reduce((s, d) => s + d.workMs, 0);
+      const hours = workMs / 3_600_000;
+      return { userId: p.userId, workMs, doneSp: p.doneSp, spPerHour: hours >= 0.5 ? Math.round((p.doneSp / hours) * 100) / 100 : null };
+    }),
+  };
+}
+
+export function sharesStats(db: DB, userId: number): boolean {
+  return !!(db.prepare("SELECT share_stats FROM focus_prefs WHERE user_id = ?").get(userId) as Row | undefined)?.share_stats;
+}
+
+export function firstFocusDate(db: DB, userId: number): string | null {
+  const r = db.prepare("SELECT min(started_at) AS at FROM focus_sessions WHERE user_id = ?").get(userId) as Row | undefined;
+  return r?.at ? today(new Date(r.at)) : null;
 }

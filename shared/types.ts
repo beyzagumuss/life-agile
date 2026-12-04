@@ -415,6 +415,7 @@ export interface SprintReport {
   unmarked: number;
   /** Habit logs in the sprint dates (done only; a missed planned good habit counts in `missed`). */
   habits: { habitId: number; name: string; color: string; kind: HabitKind; done: number; missed: number }[];
+  focus?: SprintFocus;
 }
 
 export interface Metrics {
@@ -547,6 +548,45 @@ export interface FocusReminder {
 export interface FocusPlanRound {
   workMin: number;
   breakMin: number | null;
+}
+
+export interface FocusStats {
+  from: string;
+  to: string;
+  firstDate: string | null;
+  days: FocusDay[];
+  totals: {
+    workMs: number;
+    breakMs: number;
+    interruptionMs: number;
+    sessions: number;
+    finished: number;
+    cancelled: number;
+    autoStopped: number;
+    activeDays: number;
+    avgSessionMs: number;
+  };
+  byHour: number[];
+  byWeekday: number[];
+  plan: { rounds: number; onPlan: number; plannedMs: number; workMs: number };
+  interruptions: { reason: InterruptReason; count: number; ms: number }[];
+  cancels: { startedAt: string; reason: string; workMs: number }[];
+  breaks: { count: number; overrun: number; planned: number; avgMs: number; avgPlannedMs: number };
+  breakKinds: {
+    category: BreakCategory;
+    activityId: number | null;
+    name?: string | null;
+    count: number;
+    avgMs: number;
+    nextCount: number;
+    nextAvgWorkMs: number | null;
+    nextAvgInterruptions: number | null;
+  }[];
+  tasks: { taskId: number; ms: number }[];
+}
+
+export interface SprintFocus {
+  users: { userId: number; workMs: number | null; doneSp: number; spPerHour: number | null }[];
 }
 
 export interface BreakActivity {

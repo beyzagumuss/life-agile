@@ -71,6 +71,7 @@ import { createSession, seedUsers } from "../src/auth/auth.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/db.ts";
 import { focusTick } from "../src/db/focus.ts";
+import { computeFocusStats, workByHour } from "../src/domain/focusStats.ts";
 
 function setup() {
   const cfg = loadConfig({ ALLOWED_EMAILS: "f@x.com:Alice,b@x.com:Bob", PUBLIC_URL: "https://agile.test" });
@@ -363,4 +364,71 @@ test("focus api: open session check, auto stop and resolve, reminders", async ()
   assert.equal(res.status, 200);
   assert.equal(res.json.workMs - before, 30 * MIN);
   assert.equal((await call("GET", "/api/focus/stopped")).json, null);
+});
+
+function seg(id: number, roundId: number, kind: "work" | "break" | "interruption", start: string, end: string, extra: Record<string, unknown> = {}) {
+  return { id, roundId, kind, startedAt: start, endedAt: end, taskId: null, reason: null, breakCategory: null, breakActivityId: null, note: null, ...extra } as any;
+}
+
+test("focus stats: hours, plan adherence, break kinds and the next block", () => {
+  setTimeZone("Europe/Istanbul");
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  const session: any = {
+    id: 1,
+    userId: 1,
+    mode: "timed",
+    status: "finished",
+    phase: null,
+    startedAt: "2026-12-04T06:00:00.000Z",
+    endedAt: "2026-12-04T08:00:00.000Z",
+    cancelReason: null,
+    workMs: 0,
+    rounds: [
+      { id: 10, idx: 0, workMin: 50, breakMin: 10, extraMin: 0, lostMin: 0, note: null, results: [] },
+      { id: 11, idx: 1, workMin: 50, breakMin: null, extraMin: 0, lostMin: 5, note: null, results: [] },
+    ],
+    segments: [
+      seg(1, 10, "work", "2026-12-04T06:00:00.000Z", "2026-12-04T06:50:00.000Z", { taskId: 7 }),
+      seg(2, 10, "break", "2026-12-04T06:50:00.000Z", "2026-12-04T07:05:00.000Z", { breakCategory: "screen", breakActivityId: 3 }),
+      seg(3, 11, "work", "2026-12-04T07:05:00.000Z", "2026-12-04T07:30:00.000Z", { taskId: 7 }),
+      seg(4, 11, "interruption", "2026-12-04T07:30:00.000Z", "2026-12-04T07:40:00.000Z", { reason: "phone" }),
+      seg(5, 11, "work", "2026-12-04T07:40:00.000Z", "2026-12-04T08:00:00.000Z", { taskId: 7 }),
+    ],
+  };
+  const hours = workByHour([session], now);
+  assert.equal(hours[9], 50 * MIN);
+  assert.equal(hours[10], 45 * MIN);
+  assert.equal(hours.reduce((a, b) => a + b, 0), 95 * MIN);
+  const days = [{ date: "2026-12-04", workMs: 90 * MIN, breakMs: 15 * MIN, interruptionMs: 10 * MIN }];
+  const st = computeFocusStats([session], days, { from: "2026-12-04", to: "2026-12-04", firstDate: "2026-12-04", now });
+  assert.deepEqual(st.plan, { rounds: 2, onPlan: 1, plannedMs: 100 * MIN, workMs: 90 * MIN });
+  assert.deepEqual(st.breaks, { count: 1, overrun: 1, planned: 1, avgMs: 15 * MIN, avgPlannedMs: 10 * MIN });
+  assert.equal(st.breakKinds[0].category, "screen");
+  assert.equal(st.breakKinds[0].nextAvgWorkMs, 40 * MIN);
+  assert.equal(st.breakKinds[0].nextAvgInterruptions, 1);
+  assert.deepEqual(st.interruptions, [{ reason: "phone", count: 1, ms: 10 * MIN }]);
+  assert.deepEqual(st.tasks, [{ taskId: 7, ms: 95 * MIN }]);
+  assert.equal(st.byWeekday[4], 90 * MIN);
+});
+
+test("focus api: stats are private until shared; sprint report shows hours", async () => {
+  const { db, call, bob } = setup();
+  await call("POST", "/api/focus/sessions", { date: "2026-12-01", startTime: "09:00", endTime: "10:30" });
+  const mine = await call("GET", "/api/focus/stats?from=2026-12-01&to=2026-12-01");
+  assert.equal(mine.status, 200);
+  assert.equal(mine.json.totals.workMs, 90 * MIN);
+  assert.equal(mine.json.firstDate, "2026-12-01");
+  assert.equal((await call("GET", "/api/focus/stats?userId=1", undefined, bob)).status, 403);
+  assert.deepEqual((await call("PATCH", "/api/focus/prefs", { shareStats: true })).json, { shareStats: true, checkMin: 120 });
+  assert.deepEqual((await call("GET", "/api/focus/sharing", undefined, bob)).json, [1]);
+  assert.equal((await call("GET", "/api/focus/stats?userId=1&from=2026-12-01&to=2026-12-01", undefined, bob)).json.totals.workMs, 90 * MIN);
+  const sprintId = Number(
+    db.prepare("INSERT INTO sprints (number, start_date, end_date, status) VALUES (1, '2026-11-30', '2026-12-06', 'active')").run().lastInsertRowid,
+  );
+  const users = (await call("GET", `/api/sprints/${sprintId}/report`, undefined, bob)).json.focus.users;
+  assert.equal(users.find((u: any) => u.userId === 1).workMs, 90 * MIN);
+  assert.equal(users.find((u: any) => u.userId === 2).workMs, 0);
+  await call("PATCH", "/api/focus/prefs", { shareStats: false });
+  const hidden = (await call("GET", `/api/sprints/${sprintId}/report`, undefined, bob)).json.focus.users;
+  assert.equal(hidden.find((u: any) => u.userId === 1).workMs, null);
 });

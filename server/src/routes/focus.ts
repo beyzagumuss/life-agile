@@ -3,9 +3,10 @@ import type { BreakActivity, BreakCategory, FocusPlanRound, FocusRange, FocusSes
 import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
-import { activeRow, checkMin, currentRound, lastTaskId, liveOf, loadSession, nextRound, openSegment, sessionRow, settle } from "../db/focus.ts";
+import { activeRow, checkMin, currentRound, firstFocusDate, focusRange, sharesStats, lastTaskId, liveOf, loadSession, nextRound, openSegment, sessionRow, settle } from "../db/focus.ts";
 import { getTask } from "../db/repo.ts";
-import { dayList, minutesLost, splitByDay } from "../domain/focus.ts";
+import { minutesLost } from "../domain/focus.ts";
+import { computeFocusStats } from "../domain/focusStats.ts";
 import { addDays, localToUtc, today } from "../domain/time.ts";
 import { broadcast } from "../realtime/hub.ts";
 import { body, HttpError, idParam, logActivity, shortTitle, v, type C } from "./common.ts";
@@ -615,10 +616,35 @@ export function focusRoutes(db: DB): Hono<AppEnv> {
     const b = await body(c);
     db.prepare("INSERT OR IGNORE INTO focus_prefs (user_id) VALUES (?)").run(me(c));
     if ("checkMin" in b) db.prepare("UPDATE focus_prefs SET check_min = ? WHERE user_id = ?").run(v.int(b.checkMin, "checkMin", 30, 480, false), me(c));
-    if ("shareStats" in b) db.prepare("UPDATE focus_prefs SET share_stats = ? WHERE user_id = ?").run(b.shareStats ? 1 : 0, me(c));
+    if ("shareStats" in b) {
+      db.prepare("UPDATE focus_prefs SET share_stats = ? WHERE user_id = ?").run(b.shareStats ? 1 : 0, me(c));
+      logActivity(db, c, "focus.share", "focus", me(c), b.shareStats ? "odak analizini paylaşıma açtı" : "odak analizini paylaşıma kapattı");
+    }
     const r = db.prepare("SELECT * FROM focus_prefs WHERE user_id = ?").get(me(c)) as Row;
     emitFocus(me(c), liveOf(db, me(c)), me(c), c.get("clientId"));
     return c.json({ shareStats: !!r.share_stats, checkMin: r.check_min });
+  });
+
+  app.get("/focus/stats", (c) => {
+    const userId = c.req.query("userId") ? v.int(Number(c.req.query("userId")), "userId", 1, 1e9, false)! : me(c);
+    if (userId !== me(c) && !sharesStats(db, userId)) throw new HttpError(403, "this person does not share focus stats");
+    const to = v.date(c.req.query("to"), "to") ?? today();
+    const from = v.date(c.req.query("from"), "from") ?? addDays(to, -27);
+    if (to < from) throw new HttpError(400, "to before from");
+    if (Date.parse(to) - Date.parse(from) > 180 * 86_400_000) throw new HttpError(400, "range too long");
+    const now = Date.now();
+    const range = focusRange(db, userId, from, to, now);
+    const stats = computeFocusStats(range.sessions, range.days, { from, to, firstDate: firstFocusDate(db, userId), now });
+    const names = new Map(
+      (db.prepare("SELECT id, name FROM break_activities WHERE user_id = ?").all(userId) as Row[]).map((r) => [r.id as number, r.name as string]),
+    );
+    for (const k of stats.breakKinds) k.name = k.activityId ? (names.get(k.activityId) ?? null) : null;
+    return c.json(stats);
+  });
+
+  app.get("/focus/sharing", (c) => {
+    const rows = db.prepare("SELECT user_id FROM focus_prefs WHERE share_stats = 1").all() as Row[];
+    return c.json(rows.map((r) => r.user_id as number));
   });
 
   app.get("/focus/range", (c) => {
@@ -627,31 +653,7 @@ export function focusRoutes(db: DB): Hono<AppEnv> {
     if (to < from) throw new HttpError(400, "to before from");
     if (Date.parse(to) - Date.parse(from) > 62 * 86_400_000) throw new HttpError(400, "range too long");
     if (settle(db, me(c))) emitFocus(me(c), liveOf(db, me(c)), me(c), null);
-    const startIso = localToUtc(from, "00:00").toISOString();
-    const endIso = localToUtc(addDays(to, 1), "00:00").toISOString();
-    const rows = db
-      .prepare(
-        `SELECT * FROM focus_sessions WHERE user_id = ? AND started_at < ? AND (ended_at IS NULL OR ended_at >= ?)
-         ORDER BY started_at`,
-      )
-      .all(me(c), endIso, startIso) as Row[];
-    const now = Date.now();
-    const sessions = rows.map((r) => loadSession(db, r, now));
-    const byDay = splitByDay(
-      sessions.flatMap((s) => s.segments),
-      now,
-    );
-    for (const s of sessions)
-      for (const round of s.rounds) {
-        if (!round.lostMin) continue;
-        const work = s.segments.filter((x) => x.kind === "work" && x.roundId === round.id);
-        const last = work[work.length - 1];
-        if (!last) continue;
-        const day = today(new Date(last.endedAt ?? now));
-        const t = byDay.get(day);
-        if (t) t.workMs = Math.max(0, t.workMs - round.lostMin * 60_000);
-      }
-    const out: FocusRange = { days: dayList(byDay, from, to), sessions };
+    const out: FocusRange = focusRange(db, me(c), from, to);
     return c.json(out);
   });
 

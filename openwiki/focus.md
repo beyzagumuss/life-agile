@@ -1,14 +1,12 @@
 # Focus sessions (time tracking)
 
-Code: `server/src/routes/focus.ts`, `server/src/db/focus.ts`, `server/src/domain/focus.ts` (tests: `server/test/focus.test.ts`), `web/src/components/app/focus/`, `web/src/lib/focus.ts`.
+Code: `server/src/routes/focus.ts`, `server/src/db/focus.ts`, `server/src/domain/focus.ts`, `server/src/domain/focusStats.ts` (tests: `server/test/focus.test.ts`), `web/src/components/app/focus/`, `web/src/lib/focus.ts`.
 
 A focus session records the real working time. Calendar parts are the plan; focus sessions are what happened. The two do not change each other.
 
 ## Status
 
-Phase 1 (sessions, task switch, interruptions, the mandatory block review, the "Zaman" page, the edits) phase 2 (rhythm, breaks, check points, notifications, reminders, partner status) and phase 3 (calendar bar, start from a planned part) are done. Later phase:
-
-- Phase 4: focus analysis (share switch in settings, default off) and hours in the sprint report (SP per hour).
+Phase 1 (sessions, task switch, interruptions, the mandatory block review, the "Zaman" page, the edits) phase 2 (rhythm, breaks, check points, notifications, reminders, partner status), phase 3 (calendar bar, start from a planned part) and phase 4 (analysis, sharing, sprint report hours) are done.
 
 The schema: migrations 20 and 21.
 
@@ -99,3 +97,24 @@ While the partner has a running session, the header shows its phase, task and wo
 - A click on the bar opens a popover: kind, time range, length, task (work), break kind, interruption reason, note, block note, link to the Zaman page.
 - Start from a planned part: the task view opened from a part shows "Bu parçayla odaklan · N dk", and each planned part row in "Parçalar" has a play button. A part with a start and end time on one day starts a timed session of its length; else an open session. The session keeps the part (`blockId`); the start dialog shows its time.
 - In the review of a session with a planned part, "Bitirirken takvimdeki parçayı Yapıldı işaretle" (default on) sets the part to done when the session ends with "Kaydet ve bitir".
+
+## Analysis (phase 4)
+
+The Zaman page has two tabs: "Kayıtlar" (the records above) and "Analiz" (`FocusAnalysis.tsx`, data from `GET /api/focus/stats`, `computeFocusStats`). Range: last 7, 28 or 90 days.
+
+- Tiles: focus time (active days, per active day), sessions (average work per ended session), plan adherence, interruptions, breaks (average and planned length), cancelled and auto-stopped sessions.
+- Plan adherence: ended rounds of timed sessions with work. A round is on plan when its work (minus `lost_min`) is at least 90 % of `work_min + extra_min`.
+- Charts: focus per day, per local hour (the busiest hour is dark), per weekday.
+- "Ara türü ve sonraki blok": per break category and own kind: count, average length, and the next round's average work and interruptions (only rounds that ended).
+- Interruptions per reason, most worked tasks (top 8), cancelled sessions with their reason.
+- "Gözlemler": short rule-based notes: busiest hours, plan adherence under 60 % or at least 85 % (4 rounds or more), breaks over plan by more than 2 minutes in half of the cases, a break kind whose next blocks are 5 minutes or more shorter or longer than the average (3 next blocks or more per kind, 2 kinds or more), 1 or more interruptions per work hour.
+- Under 14 days since the first record the page says the notes get better with more data.
+
+## Sharing
+
+- `focus_prefs.share_stats`, default off. Switch "<partner> analizimi görsün" in Ayarlar (section Odak) and at the bottom of the own Analiz tab. A change writes an activity row.
+- On: the partner sees the person's Analiz tab (a person switch appears) and the person's focus hours in the sprint report. Off: `GET /api/focus/stats?userId=` answers 403 for others, and the sprint report shows "paylaşmıyor". The records themselves (`/focus/range`) are always own only.
+
+## Sprint report
+
+`GET /api/sprints/:id/report` has `focus.users`: per user the focus time in the sprint dates up to today (`workMs`, null when hidden), done SP and SP per focus hour (only from half an hour of focus). The report shows a tile "Odak süresi".

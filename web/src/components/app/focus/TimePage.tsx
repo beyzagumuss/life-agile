@@ -13,6 +13,8 @@ import { BREAK_CATEGORY_LABEL, INTERRUPT_LABEL, OUTCOME_LABEL, WEEKDAY_SHORT } f
 import { cn } from "@/lib/utils";
 import { useConfirm } from "../ConfirmDialog";
 import { WhenFields, type When } from "../When";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FocusAnalysis } from "./FocusAnalysis";
 import { ActivityManager, useActivities } from "./FocusBreak";
 import { TaskPicker } from "./TaskPicker";
 
@@ -316,7 +318,7 @@ function CheckSetting() {
   );
 }
 
-export default function TimePage() {
+function Records() {
   const { state } = useStore();
   const [week, setWeek] = useState(() => weekStart(todayLocal()));
   const [data, setData] = useState<FocusRange | null>(null);
@@ -424,5 +426,35 @@ export default function TimePage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function TimePage() {
+  const [tab, setTab] = useState(() => {
+    try {
+      return localStorage.getItem("la.timeTab") ?? "records";
+    } catch {
+      return "records";
+    }
+  });
+  const change = (t: string) => {
+    setTab(t);
+    try {
+      localStorage.setItem("la.timeTab", t);
+    } catch {}
+  };
+  return (
+    <Tabs value={tab} onValueChange={change} className="mx-auto max-w-4xl">
+      <TabsList className="mx-auto">
+        <TabsTrigger value="records">Kayıtlar</TabsTrigger>
+        <TabsTrigger value="analysis">Analiz</TabsTrigger>
+      </TabsList>
+      <TabsContent value="records" className="pt-2">
+        <Records />
+      </TabsContent>
+      <TabsContent value="analysis" className="pt-2">
+        <FocusAnalysis />
+      </TabsContent>
+    </Tabs>
   );
 }
