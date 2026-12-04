@@ -6,9 +6,8 @@ A focus session records the real working time. Calendar parts are the plan; focu
 
 ## Status
 
-Phase 1 (sessions, task switch, interruptions, the mandatory block review, the "Zaman" page, the edits) and phase 2 (rhythm, breaks, check points, notifications, reminders, partner status) are done. Later phases:
+Phase 1 (sessions, task switch, interruptions, the mandatory block review, the "Zaman" page, the edits) phase 2 (rhythm, breaks, check points, notifications, reminders, partner status) and phase 3 (calendar bar, start from a planned part) are done. Later phase:
 
-- Phase 3: calendar bar of the real time, start a session from a planned part.
 - Phase 4: focus analysis (share switch in settings, default off) and hours in the sprint report (SP per hour).
 
 The schema: migrations 20 and 21.
@@ -93,3 +92,10 @@ Sent by the 60 s tick, once each (`sent_notifications` keys `focus-*`):
 ## Partner status
 
 While the partner has a running session, the header shows its phase, task and work time instead of the page name ("Bob · Çalışıyor · Ödev · 42 dk").
+
+## Calendar (phase 3)
+
+- Bar (`web/src/components/app/focus/FocusTrack.tsx`): the current user's segments of the shown week from `/focus/range`, at the right edge of each Takvim day column. Work is solid green, a break is a dashed blue line, an interruption is amber. A segment over local midnight is cut per day. The open segment grows up to now (refresh every 30 s, and on `focus.changed`) and pulses.
+- A click on the bar opens a popover: kind, time range, length, task (work), break kind, interruption reason, note, block note, link to the Zaman page.
+- Start from a planned part: the task view opened from a part shows "Bu parçayla odaklan · N dk", and each planned part row in "Parçalar" has a play button. A part with a start and end time on one day starts a timed session of its length; else an open session. The session keeps the part (`blockId`); the start dialog shows its time.
+- In the review of a session with a planned part, "Bitirirken takvimdeki parçayı Yapıldı işaretle" (default on) sets the part to done when the session ends with "Kaydet ve bitir".

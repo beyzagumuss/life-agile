@@ -422,7 +422,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
         </div>
         {!t.cancelledAt && t.status !== "done" && (
           <div className="pt-1">
-            <TaskFocusButton taskId={t.id} />
+            <TaskFocusButton taskId={t.id} block={block} />
           </div>
         )}
         {(t.unplannedAt || rule || (t.carriedFromSprintId && !t.recurringRuleId) || !inActive || t.cancelledAt) && (

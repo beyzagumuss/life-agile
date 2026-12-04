@@ -44,6 +44,11 @@ function StartDialog({ req, onClose }: { req: StartRequest; onClose: () => void 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const running = state.me ? state.focus[state.me.id] : undefined;
+  const part = req.blockId
+    ? Object.values(state.tasks)
+        .flatMap((t) => t.blocks)
+        .find((b) => b.id === req.blockId)
+    : undefined;
   const validMin = validRounds(rounds);
 
   const start = async () => {
@@ -73,6 +78,11 @@ function StartDialog({ req, onClose }: { req: StartRequest; onClose: () => void 
         <p className="rounded-md bg-muted p-3 text-sm">Zaten çalışan bir oturumun var. Önce onu bitir.</p>
       ) : (
         <div className="space-y-4">
+          {part && (
+            <p className="rounded-md bg-muted px-3 py-2 text-sm">
+              Takvim parçası: {part.startTime ? `${part.startTime}${part.endTime ? `–${part.endTime}` : ""}` : "saat yok"}
+            </p>
+          )}
           <ToggleGroup type="single" variant="outline" value={mode} onValueChange={(v) => v && setMode(v as "open" | "timed")} className="w-full">
             <ToggleGroupItem value="open" className="flex-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground">
               Açık uçlu
@@ -223,6 +233,7 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [breakMin, setBreakMin] = useState("");
+  const [markPart, setMarkPart] = useState(true);
   const live = state.me ? state.focus[state.me.id] : undefined;
 
   useEffect(() => {
@@ -241,6 +252,11 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
   const num = (s: string) => (s.trim() === "" ? 0 : Math.max(0, Math.min(600, Math.round(Number(s)) || 0)));
 
   const hasNext = !!live && live.roundIdx < live.roundCount - 1;
+  const part = session.blockId
+    ? Object.values(state.tasks)
+        .flatMap((t) => t.blocks)
+        .find((b) => b.id === session.blockId && b.status === "planned")
+    : undefined;
   const brk = Math.round(Number(breakMin));
   const validBreak = Number.isInteger(brk) && brk >= 1 && brk <= 240;
   const finish = async (toBreak: boolean) => {
@@ -255,6 +271,7 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
       const done = toBreak
         ? await api.post<FocusSession>("/api/focus/current/break", { ...payload, breakMin: brk })
         : await api.post<FocusSession>("/api/focus/current/finish", payload);
+      if (part && markPart && !toBreak) await api.patch(`/api/blocks/${part.id}`, { status: "done" });
       for (const r of results) {
         const t = state.tasks[r.taskId];
         if (!t) continue;
@@ -336,6 +353,12 @@ function ReviewDialog({ onClose }: { onClose: () => void }) {
             </label>
           )}
         </div>
+        {part && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={markPart} onChange={(e) => setMarkPart(e.target.checked)} className="size-4 accent-primary" />
+            Bitirirken takvimdeki parçayı "Yapıldı" işaretle
+          </label>
+        )}
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           Ara:
           <Input type="number" min={1} max={240} value={breakMin} onChange={(e) => setBreakMin(e.target.value)} className="h-8 w-20" />

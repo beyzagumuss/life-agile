@@ -1,4 +1,4 @@
-import type { FocusLive, FocusPlanRound, FocusSession } from "@shared/types.ts";
+import type { FocusLive, FocusPlanRound, FocusSession, TaskBlock } from "@shared/types.ts";
 import { useEffect, useState } from "react";
 import { getAppTimeZone } from "./dates";
 
@@ -102,6 +102,19 @@ const listeners = new Set<Listener>();
 
 export function openFocusUi(r: FocusUiRequest): void {
   for (const l of listeners) l(r);
+}
+
+export function partMinutes(b: Pick<TaskBlock, "date" | "endDate" | "startTime" | "endTime">): number | null {
+  if (!b.startTime || !b.endTime || (b.endDate && b.endDate !== b.date)) return null;
+  const [sh, sm] = b.startTime.split(":").map(Number);
+  const [eh, em] = b.endTime.split(":").map(Number);
+  const min = eh * 60 + em - (sh * 60 + sm);
+  return min >= 1 && min <= 600 ? min : null;
+}
+
+export function partStart(taskId: number, b: TaskBlock): StartRequest {
+  const min = partMinutes(b);
+  return min ? { taskIds: [taskId], blockId: b.id, mode: "timed", workMin: min } : { taskIds: [taskId], blockId: b.id, mode: "open" };
 }
 
 export function openFocusStart(req: StartRequest = {}): void {

@@ -1,10 +1,10 @@
-import type { FocusLive } from "@shared/types.ts";
+import type { FocusLive, TaskBlock } from "@shared/types.ts";
 import { ArrowLeftRight, Bell, ClipboardCheck, Coffee, Pause, Play, Square, Timer } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
-import { breakLeftMs, checkDue, clockLabel, durationLabel, liveWorkMs, localClock, openFocusStart, openFocusUi, phaseElapsedMs, remainingMs, useNow } from "@/lib/focus";
+import { breakLeftMs, checkDue, clockLabel, durationLabel, liveWorkMs, localClock, openFocusStart, openFocusUi, partMinutes, partStart, phaseElapsedMs, remainingMs, useNow } from "@/lib/focus";
 import { useStore } from "@/lib/store";
 import { FOCUS_PHASE_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -252,14 +252,17 @@ export function FocusMobileBar() {
   );
 }
 
-export function TaskFocusButton({ taskId }: { taskId: number }) {
+export function TaskFocusButton({ taskId, block }: { taskId: number; block?: TaskBlock }) {
   const live = useMyLive();
-  if (!live)
+  if (!live) {
+    const part = block && block.status === "planned" ? block : undefined;
+    const min = part ? partMinutes(part) : null;
     return (
-      <Button variant="outline" size="sm" className="h-7 gap-1.5" onClick={() => openFocusStart({ taskIds: [taskId] })}>
-        <Play className="size-3.5" /> Odaklan
+      <Button variant="outline" size="sm" className="h-7 gap-1.5" onClick={() => openFocusStart(part ? partStart(taskId, part) : { taskIds: [taskId] })}>
+        <Play className="size-3.5" /> {part ? `Bu parçayla odaklan${min ? ` · ${durationLabel(min * 60_000)}` : ""}` : "Odaklan"}
       </Button>
     );
+  }
   if (live.taskId === taskId && live.phase !== "review")
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs text-emerald-700 dark:text-emerald-400">
