@@ -406,9 +406,11 @@ export interface SprintStats {
   sprint: Sprint;
   totalPlannedSp: number;
   totalDoneSp: number;
-  /** Totals of tasks, events and habit logs (an event or shared task counts once). */
-  perUser: { userId: number; plannedSp: number; doneSp: number; targetSp: number; bySource: SpSplit }[];
-  /** SP by source for the whole sprint. */
+  /** Opportunity-cost SP of bad-habit logs in the sprint dates (excluded from planned/done SP). */
+  badHabitSp: number;
+  /** Totals of tasks, events and good-habit logs (an event or shared task counts once). */
+  perUser: { userId: number; plannedSp: number; doneSp: number; badHabitSp: number; targetSp: number; bySource: SpSplit }[];
+  /** SP by source for the whole sprint (habit includes only good habits). */
   bySource: SpSplit;
   taskCount: number;
   doneCount: number;

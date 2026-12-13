@@ -280,17 +280,23 @@ test("SP for events and habit logs: each attendee and the log's person; split by
 
   // Timed good-habit logs auto-assign SP from duration and update on resize unless manually overridden.
   const timed = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, startTime: "10:00", endTime: "14:00" });
-  assert.equal(timed.data.sp, 4);
-  const resized = await call("PATCH", `/api/habit-logs/${timed.data.id}`, { startTime: "10:00", endTime: "11:00" });
+  assert.equal(timed.data.sp, 5);
+  const resized = await call("PATCH", `/api/habit-logs/${timed.data.id}`, { startTime: "10:00", endTime: "10:30" });
   assert.equal(resized.data.sp, 1);
   // Manual override is kept on later resize.
   await call("PATCH", `/api/habit-logs/${timed.data.id}`, { sp: 3 });
   const resizedManual = await call("PATCH", `/api/habit-logs/${timed.data.id}`, { startTime: "10:00", endTime: "12:00" });
   assert.equal(resizedManual.data.sp, 3);
-  // Bad habits never auto-assign SP from duration.
+  // Timed bad-habit logs also auto-assign SP, excluded from real doneSp and tracked in badHabitSp.
   const bad = await call("POST", "/api/habits", { name: "Ekran", color: "#ef4444", kind: "bad" });
-  const badTimed = await call("POST", "/api/habit-logs", { habitId: bad.data.id, userId: 2, date: day, startTime: "20:00", endTime: "22:00" });
-  assert.equal(badTimed.data.sp, null);
+  const badTimed = await call("POST", "/api/habit-logs", { habitId: bad.data.id, userId: 2, date: day, startTime: "20:00", endTime: "21:30" });
+  assert.equal(badTimed.data.sp, 2);
+  const afterBad = (await call("GET", "/api/sprints")).data.find((s: any) => s.sprint.id === s1.id);
+  assert.equal(afterBad.badHabitSp, 2);
+  assert.equal(afterBad.perUser.find((p: any) => p.userId === 2).badHabitSp, 2);
+  // Real done SP includes only the event (2) + good-habit timed log (3), not the bad habit (2).
+  assert.equal(afterBad.totalDoneSp, 5);
+  assert.equal(afterBad.bySource.habit.done, 3);
 });
 
 test("sprint report: open tasks, missed and unmarked items, habits, person filter", async () => {

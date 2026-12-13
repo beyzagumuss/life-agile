@@ -27,16 +27,14 @@ export function durationMinutes(
   return e - s;
 }
 
-/** Map minutes to an allowed SP step (1 SP ≈ 1 hour, 0.5 SP ≈ 30 min, max 5 SP). */
+/** Map minutes to an allowed SP step (1–15m: 0.5, 16–45m: 1, 46–90m: 2, 91–150m: 3, 151–210m: 4, >210m: 5). */
 export function spFromMinutes(minutes: number): number | null {
   if (minutes <= 0) return null;
-  const hours = minutes / 60;
-  if (hours < 0.25) return 0;
-  if (hours < 0.75) return 0.5;
-  if (hours < 1.5) return 1;
-  if (hours < 2.5) return 2;
-  if (hours < 3.5) return 3;
-  if (hours < 4.5) return 4;
+  if (minutes <= 15) return 0.5;
+  if (minutes <= 45) return 1;
+  if (minutes <= 90) return 2;
+  if (minutes <= 150) return 3;
+  if (minutes <= 210) return 4;
   return 5;
 }
 

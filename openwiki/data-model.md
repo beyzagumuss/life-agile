@@ -160,9 +160,10 @@ SP has three sources (`SprintStats.bySource`, and `bySource` of each person):
 |---|---|---|---|
 | Task | `points` of the sprint's tasks (not cancelled) | tasks with status `done` | each assignee |
 | Event | `sp` of events that start in the sprint dates, not `missed` | events marked `done` | each attendee |
-| Habit log | `sp` of logs dated in the sprint, not `missed` | logs with status `done` | the log's person |
+| Habit log | `sp` of good-habit logs dated in the sprint, not `missed` | good-habit logs with status `done` | the log's person |
 
-- Person planned / done SP = the sum of the three sources. The target stays the total capacity, so events and habits leave less room for tasks.
+- Bad-habit logs with `sp` are excluded from `plannedSp`, `doneSp`, and `done_sp_snapshot`. They are tracked separately as `SprintStats.badHabitSp` (opportunity-cost SP).
+- Person planned / done SP = the sum of the three sources. The target stays the total capacity, so events and good habits leave less room for tasks.
 - Total SP = the same sum, but a shared task or an event with two attendees counts once.
 - A closed sprint keeps the done SP per person it had at close (`done_sp_snapshot`, now with events and habits). Sprints closed before v18 have no event or habit SP.
 - Velocity, hit rate and "Bu sprint" use the totals with all sources.

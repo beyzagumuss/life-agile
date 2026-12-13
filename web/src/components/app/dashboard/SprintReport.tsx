@@ -83,7 +83,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
   const { openTask } = useTaskDialog();
   const s = r.stats;
   const sid = s.sprint.id;
-  const max = Math.max(1, ...(["task", "event", "habit"] as SpSource[]).map((k) => s.bySource[k].planned));
+  const max = Math.max(1, ...(["task", "event", "habit"] as SpSource[]).map((k) => s.bySource[k].planned), s.badHabitSp);
   const burn = r.burndown.map((b) => ({ ...b, name: fmt(b.date, "EEE") }));
   const burnMark = usePartnerMark(`report:${sid}:burndown`);
   return (
@@ -176,11 +176,28 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
             </div>
           </Panel>
         </div>
-        <Panel title="SP dağılımı" hint="Planlanan ve tamamlanan SP: görevler, etkinlikler, alışkanlıklar.">
+        <Panel title="SP dağılımı" hint="Planlanan ve tamamlanan SP: görevler, etkinlikler, iyi alışkanlıklar.">
           <div className="space-y-3">
             {(["task", "event", "habit"] as SpSource[]).map((k) => (
               <SourceBar key={k} hoverKey={`report:${sid}:source:${k}`} source={k} planned={s.bySource[k].planned} done={s.bySource[k].done} max={max} />
             ))}
+            {s.badHabitSp > 0 && (
+              <div className="space-y-1 border-t pt-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="size-2 rounded-full bg-red-500" />
+                  <span className="text-red-600 dark:text-red-400">Kötü alışkanlık (kayıp)</span>
+                  <span className="ml-auto tabular-nums text-red-600 dark:text-red-400">
+                    <b>−{fmtSp(s.badHabitSp)} SP</b>
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full rounded-full border border-dashed border-red-500 bg-red-500/30" style={{ width: `${(s.badHabitSp / max) * 100}%` }} />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Tamamlanan SP'ye dahil değil · potansiyel toplam: {fmtSp(s.totalDoneSp + s.badHabitSp)} SP
+                </p>
+              </div>
+            )}
           </div>
           {s.perUser.length > 1 && (
             <div className="space-y-1 border-t pt-2 text-xs text-muted-foreground">

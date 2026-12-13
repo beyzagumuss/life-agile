@@ -115,8 +115,8 @@ export function doneSpByUser(db: DB, sprintId: number): Map<number, number> {
 }
 
 /**
- * SP of events and habit logs that start in [from, to], per person and source. An event counts for each attendee;
- * a habit log for its person. Planned: not missed. Done: marked done.
+ * SP of events and good-habit logs that start in [from, to], per person and source. An event counts for each attendee;
+ * a good-habit log for its person. Bad-habit logs are excluded from real planned/done SP.
  */
 export function itemSpByUser(
   db: DB,
@@ -131,13 +131,32 @@ export function itemSpByUser(
        WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ? GROUP BY a.user_id
        UNION ALL
        SELECT i.user_id, 'habit' AS source, ${sums}
-       FROM v_habit_logs i WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ? GROUP BY i.user_id`,
+       FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
+       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ? GROUP BY i.user_id`,
     )
     .all(from, to, from, to) as { user_id: number; source: "event" | "habit"; planned: number; done: number }[];
 }
 
-/** Sprint-wide SP of events and habit logs (an event counts once). With userId: only that person's items. */
-function itemSpTotals(db: DB, from: string, to: string, userId: number | null | undefined): Pick<SpSplit, "event" | "habit"> {
+/** Opportunity-cost SP of bad-habit logs per person in [from, to]. */
+function badHabitSpByUser(db: DB, from: string, to: string): Map<number, number> {
+  const rows = db
+    .prepare(
+      `SELECT i.user_id, coalesce(sum(i.sp), 0) AS sp
+       FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
+       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?
+       GROUP BY i.user_id`,
+    )
+    .all(from, to) as { user_id: number; sp: number }[];
+  return new Map(rows.map((r) => [r.user_id, r.sp]));
+}
+
+/** Sprint-wide SP of events, good-habit logs, and bad-habit lost SP (an event counts once). With userId: only that person's items. */
+function itemSpTotals(
+  db: DB,
+  from: string,
+  to: string,
+  userId: number | null | undefined,
+): Pick<SpSplit, "event" | "habit"> & { badHabitSp: number } {
   const sums = `coalesce(sum(CASE WHEN i.status != 'missed' THEN i.sp ELSE 0 END), 0) AS planned,
     coalesce(sum(CASE WHEN i.status = 'done' THEN i.sp ELSE 0 END), 0) AS done`;
   const u = userId ? Number(userId) : null;
@@ -149,9 +168,18 @@ function itemSpTotals(db: DB, from: string, to: string, userId: number | null | 
     )
     .get(from, to) as { planned: number; done: number };
   const habit = db
-    .prepare(`SELECT ${sums} FROM v_habit_logs i WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${u ? ` AND i.user_id = ${u}` : ""}`)
+    .prepare(
+      `SELECT ${sums} FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
+       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${u ? ` AND i.user_id = ${u}` : ""}`,
+    )
     .get(from, to) as { planned: number; done: number };
-  return { event: { ...event }, habit: { ...habit } };
+  const bad = db
+    .prepare(
+      `SELECT coalesce(sum(i.sp), 0) AS sp FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
+       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?${u ? ` AND i.user_id = ${u}` : ""}`,
+    )
+    .get(from, to) as { sp: number };
+  return { event: { ...event }, habit: { ...habit }, badHabitSp: bad.sp };
 }
 
 /**
@@ -291,6 +319,7 @@ export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): Spr
     .all(sprint.id) as { user_id: number; planned: number; done: number }[];
   const perMap = new Map(per.map((p) => [p.user_id, p]));
   const items = itemSpByUser(db, sprint.startDate, sprint.endDate);
+  const badByUser = badHabitSpByUser(db, sprint.startDate, sprint.endDate);
   const itemOf = (uid: number, source: "event" | "habit") => {
     const r = items.find((x) => x.user_id === uid && x.source === source);
     return { planned: r?.planned ?? 0, done: r?.done ?? 0 };
@@ -300,12 +329,14 @@ export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): Spr
     planned: tasks.reduce((s, t) => s + (t.sp ?? 0), 0),
     done: tasks.filter((t) => t.status === "done").reduce((s, t) => s + (t.sp ?? 0), 0),
   };
-  const bySource: SpSplit = { task: taskSplit, ...itemSpTotals(db, sprint.startDate, sprint.endDate, userId) };
+  const totals = itemSpTotals(db, sprint.startDate, sprint.endDate, userId);
+  const bySource: SpSplit = { task: taskSplit, event: totals.event, habit: totals.habit };
   const sum = (x: SpSplit, k: "planned" | "done") => x.task[k] + x.event[k] + x.habit[k];
   return {
     sprint,
     totalPlannedSp: sum(bySource, "planned"),
     totalDoneSp: sum(bySource, "done"),
+    badHabitSp: totals.badHabitSp,
     perUser: sprint.members.filter((m) => !userId || m.userId === userId).map((m) => {
       const split: SpSplit = {
         task: { planned: perMap.get(m.userId)?.planned ?? 0, done: perMap.get(m.userId)?.done ?? 0 },
@@ -317,6 +348,7 @@ export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): Spr
         plannedSp: sum(split, "planned"),
         // A closed sprint keeps the done SP it had at close.
         doneSp: m.doneSpSnapshot ?? sum(split, "done"),
+        badHabitSp: badByUser.get(m.userId) ?? 0,
         targetSp: m.targetSp,
         bySource: split,
       };

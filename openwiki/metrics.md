@@ -14,8 +14,9 @@ The dashboard has a selector "Toplam · <person> · <person>" (saved per device 
 
 | Metric | Definition |
 |---|---|
-| Velocity | SP done per sprint (tasks, events and habit logs): total and per person. Line for the target. |
-| SP dağılımı | Done SP per sprint as stacked bars: tasks, events, habit logs (`SprintStats.bySource`). The person filter applies. |
+| Velocity | SP done per sprint (tasks, events and good-habit logs): total and per person. |
+| Toplam SP ve hedef | Done SP and target per sprint, plus a dotted red `Potansiyel` line (`totalDoneSp + badHabitSp`) when bad-habit SP exists. |
+| SP dağılımı | Done SP per sprint as stacked bars: tasks, events, good-habit logs (`SprintStats.bySource`), plus a dashed red cap for `badHabitSp` (lost capacity, excluded from real done SP). The person filter applies. |
 | Target hit rate | Share of closed sprints where SP done ≥ target, per person and total. |
 | Burndown | Remaining task SP at the end of each day vs ideal line. Remaining = planned SP − SP done until that day (`done_at`). Work done after the last day (before close) counts on the last day. Shown in the sprint report. |
 | Bu sprint | The sprint report of the active sprint (see below). |

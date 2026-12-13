@@ -261,14 +261,22 @@ export default function DashboardPage() {
   const avgVelocity = last3.length ? Math.round(last3.reduce((s, x) => s + x.totalDoneSp, 0) / last3.length) : null;
   const lastCarry = m.carryOver.at(-1);
 
+  const hasBadHabitSp = m.sprints.some((s) => s.badHabitSp > 0);
   const velocity = m.sprints.map((s) => ({
     name: `S${s.sprint.number}`,
     ...Object.fromEntries(s.perUser.map((p) => [`u${p.userId}`, p.doneSp])),
     target: s.perUser.reduce((a, p) => a + p.targetSp, 0),
     total: s.totalDoneSp,
+    potential: s.totalDoneSp + s.badHabitSp,
   }));
-  // Done SP per source (with a person filter: that person's items).
-  const split = m.sprints.map((s) => ({ name: `S${s.sprint.number}`, task: s.bySource.task.done, event: s.bySource.event.done, habit: s.bySource.habit.done }));
+  // Done SP per source plus bad-habit opportunity-cost SP (with a person filter: that person's items).
+  const split = m.sprints.map((s) => ({
+    name: `S${s.sprint.number}`,
+    task: s.bySource.task.done,
+    event: s.bySource.event.done,
+    habit: s.bySource.habit.done,
+    badHabit: s.badHabitSp,
+  }));
   const catTotal = Math.max(1, ...m.categories.map((c) => c.recentSp));
 
   return (
@@ -322,7 +330,7 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <Panel title="Toplam SP ve hedef" hint="Tamamlanan toplam SP ile toplam hedefin sprintten sprinte değişimi.">
+        <Panel title="Toplam SP ve hedef" hint="Tamamlanan toplam SP ile hedefin değişimi. Kırmızı çizgi: kötü alışkanlık vakti de eklenseydi.">
           <div className="h-56">
             <ResponsiveContainer>
               <LineChart data={velocity} margin={{ left: -20, right: 8, top: 4 }}>
@@ -333,12 +341,15 @@ export default function DashboardPage() {
                 <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} />
                 <Line dataKey="total" name="Tamamlanan" stroke="var(--foreground)" strokeWidth={2} dot={{ r: 4 }} />
                 <Line dataKey="target" name="Hedef" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+                {hasBadHabitSp && (
+                  <Line dataKey="potential" name="Potansiyel" stroke="#ef4444" strokeWidth={1.5} strokeDasharray="3 3" dot={false} />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
         </Panel>
 
-        <Panel title="SP dağılımı" hint="Sprint başına tamamlanan SP: görevler, etkinlikler ve alışkanlıklar.">
+        <Panel title="SP dağılımı" hint="Sprint başına tamamlanan SP: görevler, etkinlikler ve iyi alışkanlıklar. Kırmızı kısım: kötü alışkanlık kayıp kapasitesi (tamamlanana dahil değil).">
           <div className="h-56">
             <ResponsiveContainer>
               <BarChart data={split} margin={{ left: -20, right: 4, top: 4 }}>
@@ -349,7 +360,20 @@ export default function DashboardPage() {
                 <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="task" name="Görevler" stackId="sp" fill="var(--primary)" maxBarSize={28} />
                 <Bar dataKey="event" name="Etkinlikler" stackId="sp" fill={SOURCE_COLOR.event} maxBarSize={28} />
-                <Bar dataKey="habit" name="Alışkanlıklar" stackId="sp" fill={SOURCE_COLOR.habit} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="habit" name="İyi alışkanlıklar" stackId="sp" fill={SOURCE_COLOR.habit} radius={hasBadHabitSp ? [0, 0, 0, 0] : [4, 4, 0, 0]} maxBarSize={28} />
+                {hasBadHabitSp && (
+                  <Bar
+                    dataKey="badHabit"
+                    name="Kötü alışkanlık (kayıp)"
+                    stackId="sp"
+                    fill="#ef4444"
+                    fillOpacity={0.35}
+                    stroke="#ef4444"
+                    strokeDasharray="3 2"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={28}
+                  />
+                )}
               </BarChart>
             </ResponsiveContainer>
           </div>

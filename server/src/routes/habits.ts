@@ -202,8 +202,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const quantity = b.quantity === undefined ? 1 : v.int(b.quantity, "quantity", 1, 999, false)!;
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
-    // Good habits auto-assign SP from duration when the request does not set SP.
-    const sp = "sp" in b ? v.points(b.sp, "sp") : habit.kind === "good" ? spFromDuration(startTime, endTime) : null;
+    // Timed habit logs (good and bad) auto-assign SP from duration unless the request sets SP.
+    const sp = "sp" in b ? v.points(b.sp, "sp") : spFromDuration(startTime, endTime);
     const { logId, joined } = tx(db, () => {
       const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
       const newId = Number(
@@ -247,7 +247,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const quantity = "quantity" in b ? v.int(b.quantity, "quantity", 1, 999, false)! : prev.quantity;
     const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
     let nextSp: number | null | undefined = "sp" in b ? v.points(b.sp, "sp") : undefined;
-    if (nextSp === undefined && habitRow.kind === "good" && (startTime !== prev.startTime || endTime !== prev.endTime)) {
+    if (nextSp === undefined && (startTime !== prev.startTime || endTime !== prev.endTime)) {
       const prevAuto = spFromDuration(prev.startTime, prev.endTime);
       if (prev.sp === null || prev.sp === prevAuto) nextSp = spFromDuration(startTime, endTime);
     }

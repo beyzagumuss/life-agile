@@ -117,7 +117,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
       const bm = uid != null && b.members.some((m) => m.userId === uid) ? 0 : 1;
       return am - bm || a.id - b.id;
     });
-  const initialAutoSp = kind === "good" ? spFromDuration(draft.startTime, draft.endTime) : null;
+  const initialAutoSp = spFromDuration(draft.startTime, draft.endTime);
   const [d, setD] = useState({
     habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
     userId: draft.userId ?? me ?? null,
@@ -127,7 +127,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     note: draft.note ?? "",
     quantity: Math.max(1, draft.quantity ?? 1),
     status: draft.status ?? ("done" as MarkStatus),
-    // Good habits auto-fill SP from duration; user can still override it.
+    // Timed habits auto-fill SP from duration; user can still override it.
     sp: draft.sp !== undefined ? draft.sp : initialAutoSp,
   });
   const [spManual, setSpManual] = useState(() => !!draft.id && draft.sp != null && draft.sp !== initialAutoSp);
@@ -208,7 +208,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
             onChange={(p) => {
               const startTime = "startTime" in p ? (p.startTime ?? null) : d.startTime;
               const endTime = "endTime" in p ? (p.endTime ?? null) : d.endTime;
-              const nextSp = kind === "good" && !spManual ? spFromDuration(startTime, endTime) : d.sp;
+              const nextSp = !spManual ? spFromDuration(startTime, endTime) : d.sp;
               set({
                 ...(p.date ? { date: p.date } : {}),
                 startTime,
