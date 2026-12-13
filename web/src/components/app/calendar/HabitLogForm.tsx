@@ -1,5 +1,6 @@
 // Create / edit a habit log. A bad habit log is a fact; a good habit log can be planned, then done or missed.
 // See openwiki/habits.md.
+import { spFromDuration } from "@shared/sp.ts";
 import type { BadHabit, HabitKind, HabitLog, MarkStatus } from "@shared/types.ts";
 import { CircleCheck, Minus, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
@@ -116,6 +117,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
       const bm = uid != null && b.members.some((m) => m.userId === uid) ? 0 : 1;
       return am - bm || a.id - b.id;
     });
+  const initialAutoSp = kind === "good" ? spFromDuration(draft.startTime, draft.endTime) : null;
   const [d, setD] = useState({
     habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
     userId: draft.userId ?? me ?? null,
@@ -125,9 +127,10 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     note: draft.note ?? "",
     quantity: Math.max(1, draft.quantity ?? 1),
     status: draft.status ?? ("done" as MarkStatus),
-    // Per-log SP: habits have no default SP; the user sets SP per log.
-    sp: draft.sp ?? null,
+    // Good habits auto-fill SP from duration; user can still override it.
+    sp: draft.sp !== undefined ? draft.sp : initialAutoSp,
   });
+  const [spManual, setSpManual] = useState(() => !!draft.id && draft.sp != null && draft.sp !== initialAutoSp);
   const [adding, setAdding] = useState(active.length === 0);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
@@ -202,7 +205,17 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
           <WhenProp
             oneDay
             value={{ date: d.date, endDate: null, startTime: d.startTime, endTime: d.endTime }}
-            onChange={(p) => set({ ...(p.date ? { date: p.date } : {}), ...("startTime" in p ? { startTime: p.startTime ?? null } : {}), ...("endTime" in p ? { endTime: p.endTime ?? null } : {}) })}
+            onChange={(p) => {
+              const startTime = "startTime" in p ? (p.startTime ?? null) : d.startTime;
+              const endTime = "endTime" in p ? (p.endTime ?? null) : d.endTime;
+              const nextSp = kind === "good" && !spManual ? spFromDuration(startTime, endTime) : d.sp;
+              set({
+                ...(p.date ? { date: p.date } : {}),
+                startTime,
+                endTime,
+                sp: nextSp,
+              });
+            }}
           />
           {kind === "good" && <MarkProp status={d.status} onChange={(status) => set({ status })} />}
           {(state.habits.find((h) => h.id === d.habitId)?.counter || d.quantity > 1) && (
@@ -228,7 +241,13 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
               </button>
             </div>
           )}
-          <SpProp value={d.sp} onChange={(sp) => set({ sp })} />
+          <SpProp
+            value={d.sp}
+            onChange={(sp) => {
+              setSpManual(true);
+              set({ sp });
+            }}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>

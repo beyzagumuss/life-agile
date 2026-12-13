@@ -356,3 +356,16 @@ test("sprintReport aggregates missed items by kind and category", async () => {
   ]);
   assert.deepEqual(report.missedSummary.byCategory, [{ categoryId: catId, count: 3, items: 2, sp: 4 }]);
 });
+
+test("spFromDuration maps hours to SP steps", async () => {
+  const { spFromDuration } = await import("../../shared/sp.ts");
+  assert.equal(spFromDuration(null, null), null);
+  assert.equal(spFromDuration("10:00", null), null);
+  assert.equal(spFromDuration("10:00", "10:10"), 0);
+  assert.equal(spFromDuration("10:00", "10:30"), 0.5);
+  assert.equal(spFromDuration("10:00", "11:00"), 1);
+  assert.equal(spFromDuration("10:00", "12:00"), 2);
+  assert.equal(spFromDuration("10:00", "14:00"), 4);
+  assert.equal(spFromDuration("10:00", "18:00"), 5);
+  assert.equal(spFromDuration("10:00", "12:00", "2026-11-16", "2026-11-18"), 5);
+});

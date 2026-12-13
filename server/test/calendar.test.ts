@@ -277,6 +277,20 @@ test("SP for events and habit logs: each attendee and the log's person; split by
   assert.equal(patched.data.sp, 0.5);
   await call("PATCH", `/api/habits/${h.data.id}`, { sp: 2 });
   assert.equal((await call("PATCH", `/api/habit-logs/${log.data.id}`, { note: "x" })).data.sp, 0.5);
+
+  // Timed good-habit logs auto-assign SP from duration and update on resize unless manually overridden.
+  const timed = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, startTime: "10:00", endTime: "14:00" });
+  assert.equal(timed.data.sp, 4);
+  const resized = await call("PATCH", `/api/habit-logs/${timed.data.id}`, { startTime: "10:00", endTime: "11:00" });
+  assert.equal(resized.data.sp, 1);
+  // Manual override is kept on later resize.
+  await call("PATCH", `/api/habit-logs/${timed.data.id}`, { sp: 3 });
+  const resizedManual = await call("PATCH", `/api/habit-logs/${timed.data.id}`, { startTime: "10:00", endTime: "12:00" });
+  assert.equal(resizedManual.data.sp, 3);
+  // Bad habits never auto-assign SP from duration.
+  const bad = await call("POST", "/api/habits", { name: "Ekran", color: "#ef4444", kind: "bad" });
+  const badTimed = await call("POST", "/api/habit-logs", { habitId: bad.data.id, userId: 2, date: day, startTime: "20:00", endTime: "22:00" });
+  assert.equal(badTimed.data.sp, null);
 });
 
 test("sprint report: open tasks, missed and unmarked items, habits, person filter", async () => {

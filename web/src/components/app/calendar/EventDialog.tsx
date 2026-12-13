@@ -1,6 +1,7 @@
 // Create / edit a general calendar event (optionally repeating).
+import { spFromDuration } from "@shared/sp.ts";
 import type { CalendarEvent, EventKind, MarkStatus, RecurringFreq } from "@shared/types.ts";
-import { Repeat, Trash2 } from "lucide-react";
+import { Repeat, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
@@ -12,6 +13,7 @@ import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { MarkButtons, timeLabel } from "./CalendarDialogs";
 import { EVENT_KINDS } from "./eventMeta";
+import { spLabel } from "../common";
 import { useConfirm } from "../ConfirmDialog";
 import { MarkProp, PeopleProp, SpProp, WhenProp } from "../ItemFields";
 import { Choice, Muted, PopoverValue } from "../TaskView";
@@ -129,6 +131,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
 
   const kind = EVENT_KINDS.find((k) => k.kind === d.kind) ?? EVENT_KINDS[0];
   const canSpan = repeat === "none" && !draft.ruleId;
+  const suggestedSp = spFromDuration(d.startTime, d.endTime, d.date, canSpan ? d.endDate : null);
   const repeatText =
     repeat === "none"
       ? null
@@ -191,6 +194,16 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
             dateDisabled={wholeSeries}
           />
           <SpProp value={d.sp} onChange={(sp) => set({ sp })} />
+          {d.sp === null && suggestedSp !== null && (
+            <button
+              type="button"
+              onClick={() => set({ sp: suggestedSp })}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-primary/50 bg-primary/5 px-2.5 text-xs text-primary hover:bg-primary/10"
+              title="Süreye göre önerilen SP'yi uygula"
+            >
+              <Sparkles className="size-3" /> {spLabel(suggestedSp)} SP öner
+            </button>
+          )}
           {!editing && (
             <PopoverValue
               look="pill"

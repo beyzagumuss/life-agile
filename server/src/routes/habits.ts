@@ -1,5 +1,6 @@
 // Good and bad habits, their logs and motivation lines. See openwiki/habits.md.
 import { Hono } from "hono";
+import { spFromDuration } from "../../../shared/sp.ts";
 import type { AppEnv } from "../auth/auth.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
@@ -201,8 +202,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const quantity = b.quantity === undefined ? 1 : v.int(b.quantity, "quantity", 1, 999, false)!;
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
-    // Habits have no default SP; each log sets its own SP when needed.
-    const sp = "sp" in b ? v.points(b.sp, "sp") : null;
+    // Good habits auto-assign SP from duration when the request does not set SP.
+    const sp = "sp" in b ? v.points(b.sp, "sp") : habit.kind === "good" ? spFromDuration(startTime, endTime) : null;
     const { logId, joined } = tx(db, () => {
       const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
       const newId = Number(
@@ -233,7 +234,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
       habitId = v.int(b.habitId, "habitId", 1, 1e9, false)!;
       getHabitRow(db, habitId);
     }
-    const status = logStatus(getHabitRow(db, habitId).kind, b.status, prev.status);
+    const habitRow = getHabitRow(db, habitId);
+    const status = logStatus(habitRow.kind, b.status, prev.status);
     let date = prev.date;
     if ("date" in b) {
       const d = v.date(b.date, "date");
@@ -244,9 +246,14 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const note = "note" in b ? v.str(b.note ?? "", "note", 2000) : prev.note;
     const quantity = "quantity" in b ? v.int(b.quantity, "quantity", 1, 999, false)! : prev.quantity;
     const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
+    let nextSp: number | null | undefined = "sp" in b ? v.points(b.sp, "sp") : undefined;
+    if (nextSp === undefined && habitRow.kind === "good" && (startTime !== prev.startTime || endTime !== prev.endTime)) {
+      const prevAuto = spFromDuration(prev.startTime, prev.endTime);
+      if (prev.sp === null || prev.sp === prevAuto) nextSp = spFromDuration(startTime, endTime);
+    }
     tx(db, () => {
       db.prepare("UPDATE habit_logs SET habit_id = ?, user_id = ?, note = ?, quantity = ? WHERE id = ?").run(habitId, userId, note, quantity, id);
-      updateItem(db, "habit", id, { date, startTime, endTime, status, sp: "sp" in b ? v.points(b.sp, "sp") : undefined });
+      updateItem(db, "habit", id, { date, startTime, endTime, status, sp: nextSp });
     });
     const log = getHabitLog(db, id)!;
     emit(c, "habitLog.upsert", log);
