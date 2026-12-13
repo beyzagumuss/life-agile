@@ -1,4 +1,4 @@
-// Builds a demo database with sample data (two people, one closed and one active sprint).
+// Builds a demo database with sample data (two people, nine closed sprints and one active sprint, habits with 120 days of logs).
 // Used for README screenshots and to try the app. It never touches data/agile.db.
 //
 //   npm run demo:seed                 # writes data/demo.db
@@ -73,6 +73,31 @@ for (const t of [
 ] satisfies T[])
   await task(DENIZ, null, t);
 
+const history = [
+  { title: "Haftalık temizlik", who: [DENIZ, ECE], cat: "Ev", sp: 2 },
+  { title: "Faturaları öde", who: [ECE], cat: "Finans", sp: 1 },
+  { title: "Proje raporunu yaz", who: [DENIZ], cat: "İş", sp: 3 },
+] satisfies T[];
+for (let k = 9; k >= 2; k--) {
+  const start = addDays(thisWeek, -7 * k);
+  startPlanning(db, start);
+  setStep(db, "grooming");
+  const made = [];
+  for (const t of history) made.push(await task(DENIZ, (db.prepare("SELECT id FROM sprints WHERE status = 'planned'").get() as { id: number }).id, t));
+  finishPlanning(db);
+  db.prepare("UPDATE sprint_members SET target_sp = 8 WHERE sprint_id = (SELECT id FROM sprints WHERE status = 'active')").run();
+  for (const [i, t] of made.entries()) {
+    const b = await part(DENIZ, t.id, day(start, 1 + i * 2), "19:00", "20:30");
+    const miss = (k + i) % 3 === 0;
+    await mark(DENIZ, b.id, miss ? "missed" : "done");
+    await patch(DENIZ, t.id, { status: "done" });
+  }
+  for (const r of db.prepare("SELECT b.id, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = (SELECT id FROM sprints WHERE status = 'active') AND t.recurring_rule_id IS NOT NULL").all() as { id: number; date: string }[]) {
+    const n = Number(r.date.slice(8, 10)) + k;
+    await mark(DENIZ, r.id, n % 4 === 0 || n % 7 === 0 ? "missed" : "done");
+  }
+}
+
 // Sprint 1 (last week): planned, worked, closed.
 const s1 = startPlanning(db, lastWeek);
 setStep(db, "grooming");
@@ -144,11 +169,36 @@ await part(DENIZ, extra.id, day(thisWeek, 5), "10:00", "11:00");
 
 // Recurring occurrences of this week: past days marked.
 for (const r of db.prepare("SELECT b.id, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id WHERE t.sprint_id = ? AND t.recurring_rule_id IS NOT NULL AND b.date < ?").all(s2.id, now) as { id: number; date: string }[])
-  await mark(DENIZ, r.id, r.date === day(thisWeek, 1) ? "missed" : "done");
+  await mark(DENIZ, r.id, r.date === day(thisWeek, 1) || r.date === day(thisWeek, 3) ? "missed" : "done");
+const p4 = await part(DENIZ, s2Tasks.tadilat.id, day(thisWeek, 0), "18:00", "19:00");
+await mark(DENIZ, p4.id, "missed");
+const p5 = await part(DENIZ, s2Tasks.tadilat.id, day(thisWeek, 2), "18:00", "19:00");
+await mark(DENIZ, p5.id, "missed");
 
 const thesis = await task(ECE, s2.id, { title: "Tez bölümünü yaz", who: [ECE], cat: "İş", sp: 3 });
 await call(ECE, "POST", `/api/tasks/${thesis.id}/blocks`, { date: day(thisWeek, 1), endDate: day(thisWeek, 3) });
 await call(ECE, "POST", `/api/retro/${s1.id}`, { kind: "try", text: "Pazar akşamı haftayı birlikte planlayalım" });
+
+const habitStart = addDays(now, -120);
+const habits = [
+  { as: ECE, name: "Kitap okuma (20 sayfa)", kind: "good", color: "#8b5cf6", targetPeriod: "day", targetCount: 1, rate: 0.75 },
+  { as: DENIZ, name: "Yürüyüş", kind: "good", color: "#10b981", targetPeriod: "week", targetCount: 3, rate: 0.5 },
+  { as: ECE, name: "Su iç (8 bardak)", kind: "good", color: "#3b82f6", targetPeriod: "day", targetCount: 1, rate: 0.6 },
+  { as: ECE, name: "Gece atıştırma", kind: "bad", color: "#f97316", targetPeriod: "week", targetCount: 2, rate: 0.22 },
+  { as: DENIZ, name: "Sigara", kind: "bad", color: "#ef4444", targetPeriod: "day", targetCount: 0, rate: 0.12 },
+] as const;
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+for (const h of habits) {
+  const made = await call(h.as, "POST", "/api/habits", { name: h.name, kind: h.kind, color: h.color, targetPeriod: h.targetPeriod, targetCount: h.targetCount });
+  db.prepare("UPDATE bad_habits SET created_at = ? WHERE id = ?").run(`${habitStart}T08:00:00.000Z`, made.id);
+  db.prepare("UPDATE habit_members SET joined_date = ? WHERE habit_id = ?").run(habitStart, made.id);
+  for (let d = habitStart; d <= now; d = addDays(d, 1)) {
+    const late = d > addDays(now, -40) ? 0.15 : 0;
+    if (rand() < h.rate + (h.kind === "good" ? late : -late / 2)) await call(h.as, "POST", "/api/habit-logs", { habitId: made.id, date: d });
+    else if (h.kind === "good" && d >= thisWeek && d < now && rand() < 0.6) await call(h.as, "POST", "/api/habit-logs", { habitId: made.id, date: d, status: "missed" });
+  }
+}
 
 // Calendar events.
 await call(DENIZ, "POST", "/api/calendar-events", { title: "Dişçi", kind: "out", date: day(thisWeek, 3), startTime: "16:00", endTime: "17:00", attendeeIds: [ECE] });

@@ -7,12 +7,13 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { addDays, longDate } from "@/lib/dates";
 import { itemTitle, useDayData, type DayData, type DayItem } from "@/lib/day";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { CategoryDot, fmtSp, SpBadge } from "../common";
+import { CategoryDot, fmtSp, SpBadge, SpPicker, spLabel } from "../common";
 import { TimeProp } from "../ItemFields";
 import { TimeRangeFields } from "../When";
 import { DragCard, Marks, TimeView, timeText, useDayDnd } from "./DayTimeline";
@@ -57,7 +58,8 @@ function TimesRow({ onSave, onCancel, saveText }: { onSave: (t?: Times) => void;
 function QuickAdd({ date, done, placeholder }: { date: string; done: boolean; placeholder: string }) {
   const { state } = useStore();
   const [title, setTitle] = useState("");
-  const [sp, setSp] = useState("");
+  const [sp, setSp] = useState<number | null>(null);
+  const [spOpen, setSpOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const sprint = [state.activeSprint, state.plannedSprint].find((s) => s && date >= s.startDate && date <= s.endDate) ?? state.activeSprint;
   const add = async () => {
@@ -68,13 +70,13 @@ function QuickAdd({ date, done, placeholder }: { date: string; done: boolean; pl
         title: title.trim(),
         assigneeIds: state.me ? [state.me.id] : [],
         ...(sprint ? { sprintId: sprint.id } : {}),
-        ...(sp ? { sp: Number(sp) } : {}),
+        ...(sp != null ? { sp } : {}),
         ...(done ? { status: "done" } : {}),
         date,
       });
       if (done && task.blocks[0]) await api.patch(`/api/blocks/${task.blocks[0].id}`, { status: "done" });
       setTitle("");
-      setSp("");
+      setSp(null);
     } finally {
       setBusy(false);
     }
@@ -92,7 +94,27 @@ function QuickAdd({ date, done, placeholder }: { date: string; done: boolean; pl
           }
         }}
       />
-      <Input className="w-16" inputMode="decimal" value={sp} onChange={(e) => setSp(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="SP" aria-label="SP" />
+      <Popover open={spOpen} onOpenChange={setSpOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className={cn("w-14 shrink-0 tabular-nums", sp == null && "text-muted-foreground")}
+            aria-label="SP"
+          >
+            {sp == null ? "SP" : spLabel(sp)}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-auto p-2">
+          <SpPicker
+            value={sp}
+            onChange={(v) => {
+              setSp(v);
+              setSpOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
       <Button type="button" disabled={!title.trim() || busy} onClick={() => void add()}>
         <Plus className="size-4" /> Ekle
       </Button>
@@ -214,7 +236,7 @@ function GoodHabits({ day, mode }: { day: DayData; mode: WizardMode }) {
       </Section>
       <Section
         title={mode === "plan" ? "Eklemek istediklerin" : "Planlamadan yaptıkların"}
-        hint={mode === "plan" ? "Bir alışkanlığa dokun: o güne planlanır." : "Yaptıysan \"Yaptım\" de; saat isteğe bağlı."}
+        hint={mode === "plan" ? "Bir alışkanlığa dokun: o güne planlanır." : 'Yaptıysan "Yaptım" de; saat isteğe bağlı.'}
       >
         {day.habitsToAdd.length === 0 && (
           <p className="text-sm text-muted-foreground">
@@ -460,8 +482,10 @@ export function DayWizard({ mode, onClose }: { mode: WizardMode; onClose: () => 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="flex max-h-[100dvh] flex-col gap-0 p-0 max-sm:h-[100dvh] max-sm:max-w-full max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl">
         <DialogHeader className="border-b p-4 text-left">
-          <DialogTitle className="flex items-center gap-2">
-            <Icon className="size-4" /> {mode === "plan" ? "Günü planla" : "Günü değerlendir"}
+          <DialogTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pr-8">
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <Icon className="size-4" /> {mode === "plan" ? "Günü planla" : "Günü değerlendir"}
+            </span>
             <span className="font-normal text-muted-foreground">· {longDate(date)}</span>
           </DialogTitle>
           <DialogDescription className="sr-only">Adım adım gün {mode === "plan" ? "planı" : "değerlendirmesi"}</DialogDescription>
@@ -519,6 +543,59 @@ export function DayWizard({ mode, onClose }: { mode: WizardMode; onClose: () => 
           <Button type="button" onClick={() => (last ? onClose() : setStep((s) => s + 1))}>
             {last ? "Bitti" : "İleri"}
           </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DayChoice({ onChoose, onClose }: { onChoose: (mode: WizardMode) => void; onClose: () => void }) {
+  const evening = isEvening();
+  const options: {
+    mode: WizardMode;
+    icon: typeof CalendarPlus;
+    title: string;
+    text: string;
+  }[] = [
+    {
+      mode: "plan",
+      icon: CalendarPlus,
+      title: "Günü planla",
+      text: "Bugünü ya da yarını planla: görevleri seç, alışkanlıkları ekle, saatlere yerleştir.",
+    },
+    {
+      mode: "reflect",
+      icon: MoonStar,
+      title: "Günü değerlendir",
+      text: "Yaptıklarını işaretle, alışkanlıkları ve kaçanları kaydet.",
+    },
+  ];
+  const first = evening ? 1 : 0;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle className="pr-8">Gün</DialogTitle>
+          <DialogDescription>Ne yapmak istiyorsun?</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          {options.map((o, i) => (
+            <button
+              key={o.mode}
+              type="button"
+              onClick={() => onChoose(o.mode)}
+              className={cn(
+                "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent",
+                i === first && "border-foreground/40 bg-muted/50",
+              )}
+            >
+              <o.icon className="mt-0.5 size-5 shrink-0" />
+              <span className="min-w-0">
+                <span className="block font-medium">{o.title}</span>
+                <span className="block text-sm text-muted-foreground">{o.text}</span>
+              </span>
+            </button>
+          ))}
         </div>
       </DialogContent>
     </Dialog>

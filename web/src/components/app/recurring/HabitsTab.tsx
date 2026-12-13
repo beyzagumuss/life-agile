@@ -1,7 +1,7 @@
 // Good or bad habits tab of the Tekrarlayanlar page: my tracked habits with personal goals,
 // other people's habits I can join, quick log, add, edit and archive. See openwiki/habits.md.
 import type { BadHabit, HabitKind, HabitMember, HabitPeriod, HabitStats, HabitTargetUnit } from "@shared/types.ts";
-import { Archive, ArchiveRestore, Check, Flame, Hash, Plus, Sparkles, Trophy, UserMinus, UserPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Check, Hash, Plus, UserMinus, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,16 +13,8 @@ import { HABIT_COLORS, HABIT_KIND } from "../calendar/HabitLogForm";
 import { EmptyState, UserAvatar } from "../common";
 import { usePanel } from "../DetailPanel";
 import { SpProp } from "../ItemFields";
-import { HabitTargetPicker, periodLabel, progressText, streakUnit, targetLabel, WeekBars } from "../HabitBits";
-
-function Stat({ label, value, className, title }: { label: string; value: React.ReactNode; className?: string; title?: string }) {
-  return (
-    <div title={title}>
-      <p>{label}</p>
-      <p className={cn("flex items-center gap-1 text-base font-semibold text-foreground", className)}>{value}</p>
-    </div>
-  );
-}
+import { HabitTargetPicker, targetLabel } from "../HabitBits";
+import { HabitBody } from "../HabitCards";
 
 function HabitRow({
   habit,
@@ -77,8 +69,6 @@ function HabitRow({
     toast.success(`${habit.name}: takipten çıkıldı.`);
     onLogged();
   };
-
-  const unit = streakUnit(stats?.targetPeriod ?? member.targetPeriod);
 
   return (
     <div className={cn("space-y-2 rounded-lg border p-3", habit.archived && "opacity-55")}>
@@ -178,62 +168,8 @@ function HabitRow({
         </Button>
       </div>
       {stats && (
-        <div className="flex flex-wrap items-end gap-x-5 gap-y-2 pl-9 text-xs text-muted-foreground tabular-nums">
-          {good ? (
-            <>
-              <Stat
-                label={periodLabel(stats.targetPeriod)}
-                value={progressText(stats.periodDone, stats.targetCount, stats.targetUnit)}
-                className={stats.periodMet ? "text-emerald-600" : "text-foreground"}
-                title={`Hedef: ${targetLabel(habit.kind, stats.targetPeriod, stats.targetCount, stats.targetUnit)}`}
-              />
-              <Stat
-                label="Seri"
-                value={
-                  <>
-                    <Flame className="size-3.5" /> {stats.streak} {unit}
-                  </>
-                }
-                className={stats.streak ? "text-orange-500" : "text-muted-foreground"}
-                title={stats.periodMet ? "Bu dönem hedefi tamamlandı" : "Bu dönem hedefi henüz tamamlanmadı"}
-              />
-              <Stat label="Bu hafta" value={stats.thisWeek} title={`Geçen hafta bu güne kadar: ${stats.lastWeekToDate}`} />
-              <Stat label="30 gün" value={`${stats.activeDays30} g`} />
-              <Stat
-                label="Rekor"
-                value={
-                  <>
-                    <Trophy className="size-3.5" /> {stats.longestStreak90} {unit}
-                  </>
-                }
-                title="En uzun hedef serisi"
-              />
-            </>
-          ) : (
-            <>
-              <Stat
-                label="Temiz"
-                value={
-                  <>
-                    <Sparkles className="size-3.5" /> {stats.cleanDays} g
-                  </>
-                }
-                className="text-emerald-600"
-                title={`Son 90 günde en uzun temiz seri: ${stats.longestClean90} gün`}
-              />
-              {stats.targetCount > 0 && (
-                <Stat
-                  label={periodLabel(stats.targetPeriod)}
-                  value={progressText(stats.periodDone, stats.targetCount, stats.targetUnit)}
-                  className={stats.periodMet ? "text-emerald-600" : "text-red-500"}
-                  title={`Limit: ${targetLabel(habit.kind, stats.targetPeriod, stats.targetCount, stats.targetUnit)}`}
-                />
-              )}
-              <Stat label="Bu hafta" value={stats.thisWeek} title={`Geçen hafta bu güne kadar: ${stats.lastWeekToDate}`} />
-              <Stat label="30 gün" value={stats.last30} />
-            </>
-          )}
-          <WeekBars h={stats} />
+        <div className="pt-1 sm:pl-9">
+          <HabitBody h={stats} person={member.userId} />
         </div>
       )}
     </div>

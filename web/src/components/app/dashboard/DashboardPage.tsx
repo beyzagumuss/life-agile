@@ -1,6 +1,6 @@
 // Metrics dashboard. Definitions: openwiki/metrics.md.
 import type { HabitStats, Metrics, RetroItem, SprintStats } from "@shared/types.ts";
-import { ArrowDown, ArrowUp, ChevronDown, Flame, Sparkles, Trophy } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Bar,
@@ -14,14 +14,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
 import { shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
-import { periodLabel, progressText, streakUnit, targetLabel, WeekBars } from "../HabitBits";
+import { GridLegend, HabitCard, RecurringCard } from "../HabitCards";
 
 import { AXIS, Panel, SOURCE_COLOR, Tile, TOOLTIP } from "./parts";
 import { SprintReport, useSprintReport } from "./SprintReport";
@@ -92,89 +91,23 @@ function SprintRow({ s }: { s: SprintStats }) {
   );
 }
 
-/** Good habits: more is better. Week change (to the same weekday) is green when it rises. Definitions: openwiki/habits.md. */
+/** Good habits: more is better. Definitions: openwiki/habits.md. */
 function GoodHabitsPanel({ habits, person, className }: { habits: HabitStats[]; person: number | null; className?: string }) {
-  const { state } = useStore();
   return (
     <Panel
       className={className}
       title="İyi alışkanlıklar"
-      hint="Çok olan iyidir. Seri: hedefi tutturulan art arda dönem. Çubuklar: son 8 hafta."
+      hint="Çok olan iyidir. Izgara: son 18 hafta, her kare bir gün. Seri: hedefi tutturulan art arda dönem."
     >
       {habits.length === 0 && (
         <p className="text-sm text-muted-foreground">Takip edilen iyi alışkanlık yok. Tekrarlayanlar sayfasından ekleyin veya katılın.</p>
       )}
-      <div className="space-y-4">
-        {habits.map((h) => {
-          const diff = h.thisWeek - h.lastWeekToDate;
-          const unit = streakUnit(h.targetPeriod);
-          const def = state.habits.find((x) => x.id === h.habitId);
-          return (
-            <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex w-52 min-w-0 items-center gap-2">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
-                <span className="truncate text-sm font-medium">{h.name}</span>
-                {person != null ? (
-                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                    {targetLabel("good", h.targetPeriod, h.targetCount, h.targetUnit)}
-                  </span>
-                ) : (
-                  def && (
-                    <span className="flex shrink-0 -space-x-1">
-                      {def.members.map((m) => {
-                        const u = state.users.find((x) => x.id === m.userId);
-                        return u ? <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" /> : null;
-                      })}
-                    </span>
-                  )
-                )}
-              </div>
-              <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
-                {person != null && (
-                  <div title={`Hedef: ${targetLabel("good", h.targetPeriod, h.targetCount, h.targetUnit)}`}>
-                    <p>{periodLabel(h.targetPeriod)}</p>
-                    <p className={cn("text-base font-semibold", h.periodMet ? "text-emerald-600" : "text-foreground")}>
-                      {progressText(h.periodDone, h.targetCount, h.targetUnit)}
-                    </p>
-                  </div>
-                )}
-                <div>
-                  <p>Bu hafta</p>
-                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
-                    {h.thisWeek}
-                    {diff !== 0 && (
-                      <span
-                        className={cn("flex items-center text-xs font-medium", diff > 0 ? "text-emerald-600" : "text-red-500")}
-                        title={`Geçen hafta bu güne kadar: ${h.lastWeekToDate} (bütün hafta: ${h.lastWeek})`}
-                      >
-                        {diff > 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
-                        {Math.abs(diff)}
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <div title="Son 30 günde yapılan gün sayısı">
-                  <p>30 gün</p>
-                  <p className="text-base font-semibold text-foreground">{h.activeDays30} g</p>
-                </div>
-                <div title={h.periodMet ? "Bu dönem hedefi tamamlandı" : "Bu dönem hedefi henüz tamamlanmadı"}>
-                  <p>Seri</p>
-                  <p className={cn("flex items-center gap-1 text-base font-semibold", h.streak ? "text-orange-500" : "text-muted-foreground")}>
-                    <Flame className="size-3.5" /> {h.streak} {unit}
-                  </p>
-                </div>
-                <div title="En uzun hedef serisi">
-                  <p>Rekor</p>
-                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
-                    <Trophy className="size-3.5" /> {h.longestStreak90} {unit}
-                  </p>
-                </div>
-                <WeekBars h={h} />
-              </div>
-            </div>
-          );
-        })}
+      <div className="grid gap-3 lg:grid-cols-2">
+        {habits.map((h) => (
+          <HabitCard key={h.habitId} h={h} person={person} />
+        ))}
       </div>
+      {habits.length > 0 && <GridLegend text="Çerçeveli kare: bugün." />}
     </Panel>
   );
 }
@@ -235,82 +168,21 @@ function CarryOverPanel({ rows, className }: { rows: Metrics["carryOver"]; class
   );
 }
 
-/** Bad habits: lower is better. Week change is green when it drops. Definitions: openwiki/habits.md. */
+/** Bad habits: lower is better. Definitions: openwiki/habits.md. */
 function HabitsPanel({ habits, person, className }: { habits: HabitStats[]; person: number | null; className?: string }) {
-  const { state } = useStore();
   return (
     <Panel
       className={className}
       title="Kötü alışkanlıklar"
-      hint="Az olan iyidir. Çubuklar: son 8 hafta. Temiz: son kayıttan bu yana geçen gün."
+      hint="Az olan iyidir. Izgara: son 18 hafta, renkli kare kayıt olan gün. Temiz: son kayıttan bu yana geçen gün."
     >
       {habits.length === 0 && (
         <p className="text-sm text-muted-foreground">Takip edilen kötü alışkanlık yok. Tekrarlayanlar sayfasından ekleyin veya katılın.</p>
       )}
-      <div className="space-y-4">
-        {habits.map((h) => {
-          const diff = h.thisWeek - h.lastWeekToDate;
-          const def = state.habits.find((x) => x.id === h.habitId);
-          return (
-            <div key={h.habitId} className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex w-52 min-w-0 items-center gap-2">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
-                <span className="truncate text-sm font-medium">{h.name}</span>
-                {person != null && h.targetCount > 0 ? (
-                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                    {targetLabel("bad", h.targetPeriod, h.targetCount, h.targetUnit)}
-                  </span>
-                ) : (
-                  person == null &&
-                  def && (
-                    <span className="flex shrink-0 -space-x-1">
-                      {def.members.map((m) => {
-                        const u = state.users.find((x) => x.id === m.userId);
-                        return u ? <UserAvatar key={u.id} user={u} className="size-4 text-[8px] ring-1 ring-background" /> : null;
-                      })}
-                    </span>
-                  )
-                )}
-              </div>
-              <div className="flex items-end gap-4 text-xs text-muted-foreground tabular-nums">
-                <div>
-                  <p>Bu hafta</p>
-                  <p className="flex items-center gap-1 text-base font-semibold text-foreground">
-                    {h.thisWeek}
-                    {diff !== 0 && (
-                      <span
-                        className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")}
-                        title={`Geçen hafta bu güne kadar: ${h.lastWeekToDate} (bütün hafta: ${h.lastWeek})`}
-                      >
-                        {diff < 0 ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
-                        {Math.abs(diff)}
-                      </span>
-                    )}
-                  </p>
-                </div>
-                {person != null && h.targetCount > 0 && (
-                  <div title={`Limit: ${targetLabel("bad", h.targetPeriod, h.targetCount, h.targetUnit)}`}>
-                    <p>{periodLabel(h.targetPeriod)}</p>
-                    <p className={cn("text-base font-semibold", h.periodMet ? "text-emerald-600" : "text-red-500")}>
-                      {progressText(h.periodDone, h.targetCount, h.targetUnit)}
-                    </p>
-                  </div>
-                )}
-                <div>
-                  <p>30 gün</p>
-                  <p className="text-base font-semibold text-foreground">{h.last30}</p>
-                </div>
-                <div title={`Son 90 günde en uzun temiz seri: ${h.longestClean90} gün`}>
-                  <p>Temiz</p>
-                  <p className="flex items-center gap-1 text-base font-semibold text-emerald-600">
-                    <Sparkles className="size-3.5" /> {h.cleanDays} g
-                  </p>
-                </div>
-                <WeekBars h={h} />
-              </div>
-            </div>
-          );
-        })}
+      <div className="grid gap-3 lg:grid-cols-2">
+        {habits.map((h) => (
+          <HabitCard key={h.habitId} h={h} person={person} />
+        ))}
       </div>
     </Panel>
   );
@@ -513,26 +385,18 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <Panel title="Tekrarlayan görev uyumu" hint="Son 4 sprint. Seri: art arda tamamlanan tekrar sayısı.">
+        <Panel
+          className="lg:col-span-2"
+          title="Tekrarlayan görevler"
+          hint="Izgara: son 18 hafta, her kare bir gün. Seri: art arda tamamlanan tekrar. Yüzde: son 4 sprint."
+        >
           {m.recurring.length === 0 && <p className="text-sm text-muted-foreground">Aktif tekrarlayan görev yok.</p>}
-          <div className="space-y-2.5">
+          <div className="grid gap-3 lg:grid-cols-2">
             {m.recurring.map((r) => (
-              <div key={r.ruleId} className="space-y-1">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="truncate">{r.title}</span>
-                  <span className="ml-auto flex items-center gap-2 text-muted-foreground tabular-nums">
-                    {r.streak > 0 && (
-                      <span className="flex items-center gap-0.5 text-orange-500">
-                        <Flame className="size-3.5" /> {r.streak}
-                      </span>
-                    )}
-                    {r.done}/{r.total}
-                  </span>
-                </div>
-                <Progress value={r.total ? (r.done / r.total) * 100 : 0} className="h-1.5" />
-              </div>
+              <RecurringCard key={r.ruleId} r={r} />
             ))}
           </div>
+          {m.recurring.length > 0 && <GridLegend text="Çerçeveli kare: bugün." />}
         </Panel>
 
         <CarryOverPanel rows={m.carryOver} />

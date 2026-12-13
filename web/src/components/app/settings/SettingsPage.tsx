@@ -139,7 +139,7 @@ function Notifications() {
           <Row label="Partner görev atadığında">
             <Switch checked={prefs.partnerChanges} onCheckedChange={(v) => update({ partnerChanges: v })} />
           </Row>
-          <Row label="Gün içi hatırlatmalar" hint="Biten bir iş 30 dk içinde işaretlenmezse ya da uygulamayı 6 saattir açmadıysan (10:00–21:00).">
+          <Row label="Gün içi hatırlatmalar" hint="Uygulamayı 3 saattir açmadıysan; en çok 3 saatte bir (10:00–21:00).">
             <Switch checked={prefs.nudges} onCheckedChange={(v) => update({ nudges: v })} />
           </Row>
           <Row label="Akşam: günü kapat" hint="Yatma saatinden 30 dk önce. Bugünü işaretle ya da boş günü doldur.">

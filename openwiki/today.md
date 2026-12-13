@@ -27,14 +27,14 @@ Events, habit logs and task parts come from the same sources as the calendar (`/
 
 Two step-by-step dialogs (`DayWizard.tsx`, full screen on phones). Each step saves at once; the wizard only guides. "Geri" / "İleri" move between steps, and a click on a step name jumps to it.
 
-Open them from the Sprint header buttons (`WorkTabs.tsx`): **Günü planla** (after 18:00 the text is **Yarını planla**) and **Günü değerlendir**. They set `?gun=planla` or `?gun=degerlendir` in the address; `WizardHost` in `AppShell.tsx` opens the wizard from that parameter on any page. Notification links use the same parameter ([notifications.md](notifications.md)).
+Open them from the **Gün** button in the Sprint header (`WorkTabs.tsx`). It sets `?gun=sec`: a small dialog (`DayChoice`) asks **Günü planla** (today or tomorrow, chosen in the first step) or **Günü değerlendir**; after 18:00 the second one is marked. The choice sets `?gun=planla` or `?gun=degerlendir`; `WizardHost` in `AppShell.tsx` opens the wizard from that parameter on any page. Notification links open a wizard directly with the same parameter ([notifications.md](notifications.md)).
 
 ### Günü planla
 
 | Step | What it does |
 |---|---|
 | Gün | Bugün or Yarın. After 18:00 the default is Yarın. |
-| Görevler | The parts and events already on that day (a planned part can be removed from the day). "Sprintten ekle": open tasks (same list as "Alabileceğin görevler"); a click puts the task on that day with the "Bugüne al" rule. "Yeni görev": title and optional SP; it makes a task in the sprint of that day (else the active sprint), assigned to me, with an all-day part on that day. |
+| Görevler | The parts and events already on that day (a planned part can be removed from the day). "Sprintten ekle": open tasks (same list as "Alabileceğin görevler"); a click puts the task on that day with the "Bugüne al" rule. "Yeni görev": title and optional SP (a button opens the SP picker: 0, ½, 1–5); it makes a task in the sprint of that day (else the active sprint), assigned to me, with an all-day part on that day. |
 | İyi alışkanlıklar | My planned habits of that day (✕ removes), and good habits to plan ("Planla": a planned log without a time). |
 | Yerleştir | The hour grid of that day with the same drag and drop as Bugün. Shows how many items have no time; no time is allowed. |
 | Bitti | Tasks, SP, habits, events; timed and untimed counts. |

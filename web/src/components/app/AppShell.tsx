@@ -35,7 +35,7 @@ import { DetailPanel } from "./DetailPanel";
 import { FocusHost } from "./focus/FocusDialogs";
 import { FocusMobileBar, FocusSidebar, PartnerFocus } from "./focus/FocusWidget";
 import { renderPanelContent } from "./TaskDialog";
-import { DayWizard } from "./today/DayWizard";
+import { DayChoice, DayWizard } from "./today/DayWizard";
 import { groupHref, groupOf, GroupTabs, openWizard, rememberGroupPage, useWizardParam } from "./WorkTabs";
 
 // "work" = the Sprint group (Bugün, Takvim, Board, Planlama); "backlog" = Backlog and Epikler.
@@ -329,14 +329,14 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur pt-[env(safe-area-inset-top)]">
           <PlanningBanner page={page} />
-          <div className="flex h-12 items-center gap-3 px-4">
+          <div className="flex h-12 items-center gap-2 px-3 sm:gap-3 sm:px-4">
             {group ? <GroupTabs group={group} page={page} /> : <h1 className="text-base font-semibold">{title}</h1>}
             {!state.connected && (
               <span className="flex items-center gap-1 text-xs text-amber-600" title="Canlı bağlantı yok">
                 <WifiOff className="size-3.5" /> Bağlantı yok
               </span>
             )}
-            <div className="ml-auto flex min-w-0 items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:min-w-0 sm:shrink">
               <PartnerPresence />
               <ActivityFeed />
             </div>
@@ -388,9 +388,11 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
   );
 }
 
-/** Opens the day wizards from the address (?gun=planla|degerlendir): header buttons and notification links. */
+/** Opens the day wizards from the address (?gun=sec|planla|degerlendir): header buttons and notification links. */
 function WizardHost() {
   const w = useWizardParam();
   if (!w) return null;
+  if (w === "sec")
+    return <DayChoice onChoose={(m) => openWizard(m === "plan" ? "planla" : "degerlendir")} onClose={() => openWizard(null)} />;
   return <DayWizard key={w} mode={w === "planla" ? "plan" : "reflect"} onClose={() => openWizard(null)} />;
 }

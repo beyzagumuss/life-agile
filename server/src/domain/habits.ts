@@ -4,6 +4,7 @@ import { addDays, daysBetween, weekStart, weekdayIndex } from "./time.ts";
 
 const WEEKS = 8;
 const WINDOW = 90;
+export const GRID_WEEKS = 18;
 
 /** One log: its local date, its length in minutes (0 without start and end time), and its quantity (default 1). */
 export interface HabitLogLite {
@@ -149,6 +150,31 @@ export function habitStats(
     }
   }
 
+  const dailyFrom = addDays(thisWeekStart, -7 * (GRID_WEEKS - 1));
+  const daily = Array.from({ length: daysBetween(dailyFrom, todayDate) + 1 }, (_, i) => dayTotals.get(addDays(dailyFrom, i)) ?? 0);
+  const unitSum = (pred: (d: string) => boolean) =>
+    items.filter((it) => pred(it.date)).reduce((sum, it) => sum + (targetUnit === "minutes" ? it.minutes : it.quantity), 0);
+  const firstDay = startDay < todayDate ? startDay : todayDate;
+  const missFrom = from > firstDay ? from : firstDay;
+  let missedPeriods = 0;
+  if (targetPeriod === "day") {
+    for (let d = missFrom; d < todayDate; d = addDays(d, 1)) {
+      const n = dayTotals.get(d) ?? 0;
+      if (habit.kind === "good" ? n < goal : n > targetCount) missedPeriods++;
+    }
+  } else if (targetPeriod === "week") {
+    for (let ws = weekStart(missFrom); ws < thisWeekStart; ws = addDays(ws, 7)) {
+      const end = addDays(ws, 6);
+      const n = unitSum((d) => d >= ws && d <= end);
+      if (habit.kind === "good" ? n < goal : n > targetCount) missedPeriods++;
+    }
+  } else {
+    for (let ym = prevMonth(curMonth), i = 0; i < 3 && ym >= missFrom.slice(0, 7); i++, ym = prevMonth(ym)) {
+      const n = unitSum((d) => d.slice(0, 7) === ym);
+      if (habit.kind === "good" ? n < goal : n > targetCount) missedPeriods++;
+    }
+  }
+
   return {
     habitId: habit.id,
     name: habit.name,
@@ -173,6 +199,11 @@ export function habitStats(
     streak,
     loggedToday,
     longestStreak90,
+    dailyFrom,
+    daily,
+    startDate: firstDay,
+    totalDone: items.reduce((sum, it) => sum + it.quantity, 0),
+    missedPeriods,
   };
 }
 

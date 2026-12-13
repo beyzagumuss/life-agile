@@ -166,6 +166,27 @@ test("metrics: velocity, hit rate, carry-over, recurring streak", async () => {
   assert.equal(m2.carryOver[0].rate, 1 / 9); // B carried; sprint 1 had A + 7 recurring + B
 });
 
+test("metrics: recurring day grid, and weekly-count occurrences without a day", async () => {
+  const { computeMetrics } = await import("../src/domain/metrics.ts");
+  const { db, alice } = setup();
+  db.prepare("INSERT INTO recurring_rules (title, freq) VALUES ('Spor', 'daily')").run();
+  db.prepare("INSERT INTO recurring_rules (title, freq, weekdays_mask, times_per_week) VALUES ('Salon', 'weekly', 0, 2)").run();
+  db.prepare("INSERT INTO recurring_rule_assignees (rule_id, user_id) VALUES (1, ?), (2, ?)").run(alice, alice);
+  startPlanning(db, "2026-11-15");
+  finishPlanning(db);
+  db.prepare("UPDATE tasks SET status = 'done' WHERE recurring_rule_id = 1 AND occurrence_date IN ('2026-11-16', '2026-11-18')").run();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE recurring_rule_id = 2 AND occurrence_date LIKE '%#1'").run();
+  const m = computeMetrics(db, "2026-11-19");
+  const spor = m.recurring.find((r) => r.title === "Spor")!;
+  assert.equal(spor.daysFrom, "2026-07-20");
+  assert.deepEqual(spor.days.slice(-4), [{ done: 1, total: 1 }, { done: 0, total: 1 }, { done: 1, total: 1 }, { done: 0, total: 0 }]);
+  assert.equal(spor.firstDate, "2026-11-16");
+  assert.deepEqual([spor.allDone, spor.allMissed], [2, 1]);
+  const salon = m.recurring.find((r) => r.title === "Salon")!;
+  assert.equal(salon.days.reduce((n, d) => n + d.total, 0), 0);
+  assert.equal(salon.allDone, 1);
+});
+
 test("scheduler window and backup rotation", async () => {
   const { due, backup } = await import("../src/jobs/scheduler.ts");
   const { mkdtempSync, readdirSync, writeFileSync } = await import("node:fs");

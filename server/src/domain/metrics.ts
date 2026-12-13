@@ -2,9 +2,9 @@
 import type { HabitStats, Metrics, Sprint, SprintReport, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
-import { habitStats, logMinutes } from "./habits.ts";
+import { GRID_WEEKS, habitStats, logMinutes } from "./habits.ts";
 import { assignedTo, sprintStats } from "./sprint.ts";
-import { addDays, daysBetween, localNow, today } from "./time.ts";
+import { addDays, daysBetween, localNow, today, weekStart } from "./time.ts";
 
 type Row = Record<string, any>;
 
@@ -167,6 +167,25 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
       }
       // Past days count even when nobody marked them; today counts once it is marked.
       const counted = occ.filter((o) => o.occurrence_date < todayDate || o.status === "done" || o.missed_at);
+      const all = (
+        db
+          .prepare(
+            `SELECT status, occurrence_date, missed_at, (SELECT min(b.date) FROM v_task_blocks b WHERE b.task_id = tasks.id) AS day FROM tasks
+             WHERE recurring_rule_id = ? AND occurrence_date IS NOT NULL AND occurrence_date <= ? AND cancelled_at IS NULL${mine("tasks.id")}
+             ORDER BY occurrence_date`,
+          )
+          .all(rule.id, todayDate) as { status: string; occurrence_date: string; missed_at: string | null; day: string | null }[]
+      ).filter((o) => o.occurrence_date < todayDate || o.status === "done" || o.missed_at);
+      const daysFrom = addDays(weekStart(todayDate), -7 * (GRID_WEEKS - 1));
+      const days = Array.from({ length: daysBetween(daysFrom, todayDate) + 1 }, () => ({ done: 0, total: 0 }));
+      for (const o of all) {
+        const date = o.day ?? (o.occurrence_date.length === 10 ? o.occurrence_date : null);
+        if (!date || date < daysFrom || date > todayDate) continue;
+        const d = days[daysBetween(daysFrom, date)];
+        d.total++;
+        if (o.status === "done") d.done++;
+      }
+      const allDone = all.filter((o) => o.status === "done").length;
       return {
         ruleId: rule.id,
         title: rule.title,
@@ -174,6 +193,11 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
         missed: counted.filter((o) => o.status !== "done").length,
         total: counted.length,
         streak,
+        daysFrom,
+        days,
+        firstDate: all[0]?.occurrence_date.slice(0, 10) ?? null,
+        allDone,
+        allMissed: all.length - allDone,
       };
     });
 
@@ -207,7 +231,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
   return { sprints: stats, burndown: burndown(db, todayDate, userId), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
 }
 
-/** Stats of active habits: for one person (only habits they track, using their goal) or all people combined. */
+/** Stats of active habits: for one person (only habits they track, using their goal) or all people combined (with the goal of the only member, when there is one). */
 export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
   const logs = db.prepare(
     `SELECT date, start_time, end_time, quantity FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
@@ -215,7 +239,7 @@ export function activeHabitStats(db: DB, todayDate: string, userId: number | nul
   return listHabits(db)
     .filter((h) => !h.archived && (userId == null || h.members.some((m) => m.userId === userId)))
     .map((h) => {
-      const member = userId != null ? h.members.find((m) => m.userId === userId) : undefined;
+      const member = userId != null ? h.members.find((m) => m.userId === userId) : h.members.length === 1 ? h.members[0] : undefined;
       return habitStats(
         h,
         (logs.all(h.id, todayDate) as { date: string; start_time: string | null; end_time: string | null; quantity: number }[]).map((r) => ({

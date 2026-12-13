@@ -91,7 +91,7 @@ npm --prefix web run dev                       # UI on :4321, proxies /api and /
 npm test                                       # server tests
 ```
 
-`npm run demo:seed` creates `data/demo.db` with sample data (see README).
+`npm run demo:seed` creates `data/demo.db` with sample data (see README): two people, nine closed weekly sprints and an active one, recurring tasks with done and missed days, five habits with 120 days of logs. It never touches `data/agile.db`.
 
 ## Automatic deploy (maintainer)
 

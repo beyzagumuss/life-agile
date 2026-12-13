@@ -48,11 +48,18 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 | `weekly` | Log count of each of the last 8 weeks, oldest first. |
 | `cleanDays` | Days since the last log (0 = logged today). Without logs: days since `joinedDate` (or habit creation), plus one. |
 | `longestClean90` | Longest run of days without a log in the last 90 days, not before `joinedDate`. |
+| `dailyFrom`, `daily` | Done logs per day from `dailyFrom` (the Monday 18 weeks back, `GRID_WEEKS`) to today, oldest first. |
+| `startDate` | First counted day: `joinedDate` (or habit creation), or an earlier log. |
+| `totalDone` | All done logs up to today. |
+| `missedPeriods` | Past periods in the 90-day window (for `month`: the last 3 months) that missed the goal (good) or broke the limit (bad), not before `startDate`. |
 
-Two panels:
+Two panels, one card per habit (`HabitCard` in `web/src/components/app/HabitCards.tsx`). The card is a plain bordered box like the other panels: a dot in the habit's color, the name, the goal (or the members in the "Toplam" view), a mark on the right (good: a check when done today; bad: "Bugün temiz" or "Bugün kayıt var"), then a day grid and the numbers next to it (under it on narrow screens).
 
-- **İyi alışkanlıklar:** this week (arrow green when it rises), 30 days (active days), streak, record (longest streak in 90 days), 8-week bars.
-- **Kötü alışkanlıklar:** this week (arrow green when it drops), 30 days, clean days, 8-week bars.
+- Day grid (`DayGrid`): rows Pzt … Paz, the last 18 weeks, cells of 11 px. Each month is its own block of week columns with its name on top and a gap before the next month. A done day has a soft tone of the habit's color (the color mixed with the muted gray; a good habit with a daily goal: lighter when the goal is not full). Days before `startDate` are gray. Today has an inner frame. On a narrow screen the grid scrolls and opens at today.
+- **İyi alışkanlıklar:** the period count (week or month goal), Seri (hover: record), Başlayalı (days since `startDate`), Toplam (`totalDone`), Boş geçen (daily goal) or Eksik kalan (week or month goal) (`missedPeriods`).
+- **Kötü alışkanlıklar:** Temiz (hover: longest clean run in 90 days), Bu hafta (hover: last week to the same weekday), 30 gün, Sınır aşımı (`missedPeriods`, only with a limit).
+
+The Tekrarlayanlar page shows the same grid and tiles (`HabitBody`) under each of my habits. In the "Toplam" view a habit with one member uses that member's goal; a habit with more members uses the default goal (good: once a day; bad: none).
 
 ## Motivation line
 
@@ -77,4 +84,4 @@ A good habit works like a task part with a mark: plan it ("18:00 spor"), then ma
 - Stats and motivation lines count only `done` logs. A planned or missed log does not make a streak.
 - Bugün and the day wizards show my good-habit logs of the day as items with ✓ / ✕, and list the habits I can still plan ([today.md](today.md)).
 - Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. The log form has "Durum" (Planlı / Yapıldı / Yapılmadı) for good habits.
-- Notifications: a timed planned log gets the task reminder before its start and "Yapıldı mı?" after its end ([notifications.md](notifications.md)).
+- Notifications: a timed planned log gets the task reminder before its start ([notifications.md](notifications.md)).
