@@ -125,8 +125,8 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     note: draft.note ?? "",
     quantity: Math.max(1, draft.quantity ?? 1),
     status: draft.status ?? ("done" as MarkStatus),
-    // undefined: not set here; a new log then takes the habit's default SP.
-    sp: draft.sp as number | null | undefined,
+    // Per-log SP: habits have no default SP; the user sets SP per log.
+    sp: draft.sp ?? null,
   });
   const [adding, setAdding] = useState(active.length === 0);
   const [busy, setBusy] = useState(false);
@@ -139,7 +139,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     if (!d.habitId || !d.userId || busy) return;
     setBusy(true);
     try {
-      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, quantity: d.quantity, ...(kind === "good" ? { status: d.status } : {}), ...(d.sp !== undefined ? { sp: d.sp } : {}) };
+      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, quantity: d.quantity, ...(kind === "good" ? { status: d.status } : {}), sp: d.sp };
       if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
       else await api.post<HabitLog>("/api/habit-logs", body);
       onClose();
@@ -228,7 +228,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
               </button>
             </div>
           )}
-          <SpProp value={d.sp !== undefined ? d.sp : (state.habits.find((h) => h.id === d.habitId)?.sp ?? null)} onChange={(sp) => set({ sp })} />
+          <SpProp value={d.sp} onChange={(sp) => set({ sp })} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="habit-note">Not</Label>

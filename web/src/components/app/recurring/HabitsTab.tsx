@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 import { HABIT_COLORS, HABIT_KIND } from "../calendar/HabitLogForm";
 import { EmptyState, UserAvatar } from "../common";
 import { usePanel } from "../DetailPanel";
-import { SpProp } from "../ItemFields";
 import { HabitTargetPicker, targetLabel } from "../HabitBits";
 import { HabitBody } from "../HabitCards";
 
@@ -115,10 +114,6 @@ function HabitRow({
             <Hash className="size-3" /> Sayaç
           </button>
         )}
-        {/* Default SP of a new log (the log form can change it). */}
-        <span title="Yeni kayıtların varsayılan SP'si" className="shrink-0">
-          <SpProp value={habit.sp} onChange={(sp) => void api.patch(`/api/habits/${habit.id}`, { sp })} />
-        </span>
         {!habit.archived && (
           <Button
             size="sm"

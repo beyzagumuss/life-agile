@@ -6,13 +6,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
-import { useStore } from "@/lib/store";
+import { matchesView, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { SortToggle, useSortMode } from "../backlog/BacklogPage";
 import { BacklogList, TaskRow, type RowWrap } from "../backlog/BacklogList";
 import { timeLabel } from "../calendar/CalendarDialogs";
 import { kindMeta } from "../calendar/eventMeta";
-import { EmptyState, OwnerChip, OwnerStrip, sumSp, fmtSp } from "../common";
+import { EmptyState, OwnerChip, OwnerStrip, sumSp, fmtSp, ViewTabs } from "../common";
 import { usePanel } from "../DetailPanel";
 import { useTaskDialog } from "../TaskDialog";
 import { goStep } from "./PlanningPage";
@@ -116,12 +116,15 @@ export function GroomingStep() {
     void api.get<CalendarEvent[]>(`/api/calendar-events?from=${planned.startDate}&to=${planned.endDate}`).then(setEvents);
   }, [planned.startDate, planned.endDate, v["calendarEvent.upsert"], v["calendarEvent.delete"], v["eventRules.changed"]]);
 
-  const all = Object.values(state.tasks);
-  const backlog = all.filter((t) => t.sprintId === null && !t.cancelledAt);
-  const sprintTasks = all.filter((t) => t.sprintId === planned.id && !t.cancelledAt);
+  const all = Object.values(state.tasks).filter((t) => !t.cancelledAt && matchesView(t, state.view));
+  const backlog = all.filter((t) => t.sprintId === null);
+  const sprintTasks = all.filter((t) => t.sprintId === planned.id);
   const carried = sprintTasks.filter((t) => t.carriedFromSprintId && !t.recurringRuleId);
   const fresh = sprintTasks.filter((t) => !t.carriedFromSprintId && !t.recurringRuleId);
   const recurring = sprintTasks.filter((t) => t.recurringRuleId);
+  const viewEvents = events.filter((e) =>
+    state.view === "all" ? true : state.view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(state.view),
+  );
 
   const drag = useDragBetween((id, target) => {
     const t = state.tasks[id];
@@ -143,6 +146,12 @@ export function GroomingStep() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ViewTabs />
+        <p className="text-xs text-muted-foreground">
+          {state.view === "all" ? "Tüm görevler" : state.view === "shared" ? "Sadece ortak görevler" : `${state.users.find((u) => u.id === state.view)?.name ?? ""} görevleri`}
+        </p>
+      </div>
       <Tabs value={pane} onValueChange={(v) => setPane(v as "backlog" | "sprint")} className="lg:hidden">
         <TabsList className="w-full">
           <TabsTrigger value="backlog" className="flex-1">
@@ -209,11 +218,11 @@ export function GroomingStep() {
             )}
           </Section>
           <Section title="Etkinlikler ve müsaitlik" hint="müsait olmayan zamanları etkinlik olarak kapatın">
-            {events.length === 0 ? (
+            {viewEvents.length === 0 ? (
               <p className="text-sm text-muted-foreground">Bu hafta etkinlik yok.</p>
             ) : (
               <div className="space-y-1.5">
-                {events.map((e) => {
+                {viewEvents.map((e) => {
                   const meta = kindMeta(e.kind);
                   const Icon = meta.icon;
                   return (

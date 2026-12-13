@@ -418,6 +418,16 @@ export interface SprintStats {
   unplannedDoneSp: number;
 }
 
+export type MissedKind = "task" | "recurring" | "habit" | "event";
+
+/** Aggregated summary of missed items in a sprint. */
+export interface MissedSummary {
+  totalCount: number;
+  totalSp: number;
+  byKind: { kind: MissedKind; count: number; items: number; sp: number }[];
+  byCategory: { categoryId: number | null; count: number; items: number; sp: number }[];
+}
+
 /** One sprint's numbers for its retro and the dashboard (GET /api/sprints/:id/report). See openwiki/metrics.md. */
 export interface SprintReport {
   stats: SprintStats;
@@ -426,6 +436,8 @@ export interface SprintReport {
   open: { count: number; sp: number; tasks: { id: number; title: string; sp: number | null; assigneeIds: number[] }[] };
   /** Parts, events and habit logs marked missed in the sprint dates. */
   missed: { id: number; type: "part" | "event" | "habit"; title: string; date: string; userIds: number[] }[];
+  /** Aggregated missed counts and SP by kind and task category. */
+  missedSummary: MissedSummary;
   /** Planned items of past days that nobody marked. */
   unmarked: number;
   /** Habit logs in the sprint dates (done only; a missed planned good habit counts in `missed`). */

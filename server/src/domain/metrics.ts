@@ -1,5 +1,5 @@
 // Dashboard metrics. Definitions: openwiki/metrics.md.
-import type { HabitStats, Metrics, Sprint, SprintReport, SprintStats } from "../../../shared/types.ts";
+import type { HabitStats, Metrics, MissedKind, MissedSummary, Sprint, SprintReport, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
 import { GRID_WEEKS, habitStats, logMinutes } from "./habits.ts";
@@ -64,39 +64,103 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
     assigneeIds: (taskAssignees.all(t.id) as { user_id: number }[]).map((r) => r.user_id),
   }));
   // Parts of the sprint's tasks, events and habit logs in the sprint dates, with the person filter.
-  const items = (where: string) =>
-    (
-      db
-        .prepare(
-          `SELECT b.id AS id, t.id AS ref_id, 'part' AS type, t.title, b.date FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
-             WHERE t.sprint_id = ? AND t.cancelled_at IS NULL AND ${where}${assignedTo("t.id", u)}
-           UNION ALL
-           SELECT e.id AS id, e.id AS ref_id, 'event', e.title, e.date FROM v_calendar_events e
-             WHERE e.date >= ? AND e.date <= ? AND ${where.replaceAll("b.", "e.")}${
-               u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ${u})` : ""
-             }
-           UNION ALL
-           SELECT l.id AS id, l.user_id AS ref_id, 'habit', h.name, l.date FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
-             WHERE l.date >= ? AND l.date <= ? AND ${where.replaceAll("b.", "l.")}${u ? ` AND l.user_id = ${u}` : ""}
-           ORDER BY 5, 4`,
-        )
-        .all(sprint.id, from, to, from, to) as { id: number; ref_id: number; type: "part" | "event" | "habit"; title: string; date: string }[]
-    ).map((r) => ({
-      id: r.id,
-      type: r.type,
-      title: r.title,
-      date: r.date,
-      userIds:
-        r.type === "part"
-          ? (taskAssignees.all(r.ref_id) as { user_id: number }[]).map((x) => x.user_id)
-          : r.type === "event"
-            ? (eventAttendees.all(r.ref_id) as { user_id: number }[]).map((x) => x.user_id)
-            : r.ref_id
-              ? [r.ref_id]
-              : [],
-    }));
-  const missed = items("b.status = 'missed'");
-  const unmarked = items(`b.status = 'planned' AND b.date < '${todayDate}'`).length;
+  const rawItems = (where: string) =>
+    db
+      .prepare(
+        `SELECT b.id AS id, t.id AS ref_id, 'part' AS type, t.title, b.date,
+           coalesce(t.points, 0) AS sp, t.category_id AS category_id,
+           CASE WHEN t.recurring_rule_id IS NOT NULL THEN 1 ELSE 0 END AS is_recurring
+         FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
+         WHERE t.sprint_id = ? AND t.cancelled_at IS NULL AND ${where}${assignedTo("t.id", u)}
+         UNION ALL
+         SELECT e.id AS id, e.id AS ref_id, 'event', e.title, e.date,
+           coalesce(e.sp, 0) AS sp, NULL AS category_id, 0 AS is_recurring
+         FROM v_calendar_events e
+         WHERE e.date >= ? AND e.date <= ? AND ${where.replaceAll("b.", "e.")}${
+           u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ${u})` : ""
+         }
+         UNION ALL
+         SELECT l.id AS id, l.user_id AS ref_id, 'habit', h.name, l.date,
+           coalesce(l.sp, 0) AS sp, NULL AS category_id, 0 AS is_recurring
+         FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+         WHERE l.date >= ? AND l.date <= ? AND ${where.replaceAll("b.", "l.")}${u ? ` AND l.user_id = ${u}` : ""}
+         ORDER BY 5, 4`,
+      )
+      .all(sprint.id, from, to, from, to) as {
+      id: number;
+      ref_id: number;
+      type: "part" | "event" | "habit";
+      title: string;
+      date: string;
+      sp: number;
+      category_id: number | null;
+      is_recurring: number;
+    }[];
+
+  const missedRows = rawItems("b.status = 'missed'");
+  const missed = missedRows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    title: r.title,
+    date: r.date,
+    userIds:
+      r.type === "part"
+        ? (taskAssignees.all(r.ref_id) as { user_id: number }[]).map((x) => x.user_id)
+        : r.type === "event"
+          ? (eventAttendees.all(r.ref_id) as { user_id: number }[]).map((x) => x.user_id)
+          : r.ref_id
+            ? [r.ref_id]
+            : [],
+  }));
+
+  // Aggregate missed counts and SP by kind and task category (each task's SP counts once).
+  const kindMap = new Map<MissedKind, { count: number; seen: Set<number>; sp: number }>();
+  const catMap = new Map<number | null, { count: number; seen: Set<number>; sp: number }>();
+  const seenTasks = new Set<number>();
+  let totalSp = 0;
+  for (const r of missedRows) {
+    const kind: MissedKind = r.type === "part" ? (r.is_recurring ? "recurring" : "task") : r.type;
+    const km = kindMap.get(kind) ?? { count: 0, seen: new Set<number>(), sp: 0 };
+    km.count++;
+    const itemKey = r.type === "part" ? r.ref_id : r.id;
+    const firstForKind = !km.seen.has(itemKey);
+    if (firstForKind) {
+      km.seen.add(itemKey);
+      km.sp += r.sp;
+    }
+    kindMap.set(kind, km);
+    if (r.type === "part") {
+      if (!seenTasks.has(r.ref_id)) {
+        seenTasks.add(r.ref_id);
+        totalSp += r.sp;
+      }
+      const cm = catMap.get(r.category_id) ?? { count: 0, seen: new Set<number>(), sp: 0 };
+      cm.count++;
+      if (!cm.seen.has(r.ref_id)) {
+        cm.seen.add(r.ref_id);
+        cm.sp += r.sp;
+      }
+      catMap.set(r.category_id, cm);
+    } else {
+      totalSp += r.sp;
+    }
+  }
+  const kindOrder: MissedKind[] = ["task", "recurring", "habit", "event"];
+  const missedSummary: MissedSummary = {
+    totalCount: missedRows.length,
+    totalSp,
+    byKind: kindOrder
+      .map((kind) => {
+        const km = kindMap.get(kind);
+        return km ? { kind, count: km.count, items: km.seen.size, sp: km.sp } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null),
+    byCategory: [...catMap.entries()]
+      .map(([categoryId, cm]) => ({ categoryId, count: cm.count, items: cm.seen.size, sp: cm.sp }))
+      .sort((a, b) => b.sp - a.sp || b.items - a.items || b.count - a.count),
+  };
+
+  const unmarked = rawItems(`b.status = 'planned' AND b.date < '${todayDate}'`).length;
   const habits = db
     .prepare(
       `SELECT h.id AS habitId, h.name, h.color, h.kind,
@@ -111,6 +175,7 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
     burndown: burndown(db, todayDate, u, sprint),
     open: { count: open.length, sp: open.reduce((s, t) => s + (t.sp ?? 0), 0), tasks: open },
     missed,
+    missedSummary,
     unmarked,
     habits: habits.map((h) => ({ ...h })),
   };

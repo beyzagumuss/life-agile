@@ -93,7 +93,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const id = tx(db, () => {
       const res = db
         .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp, counter) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(name, color, me, kind, v.points(b.sp, "sp"), b.counter ? 1 : 0);
+        .run(name, color, me, kind, null, b.counter ? 1 : 0);
       const habitId = Number(res.lastInsertRowid);
       const ins = db.prepare(
         "INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, target_unit, joined_date) VALUES (?, ?, ?, ?, ?, ?)",
@@ -201,8 +201,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const quantity = b.quantity === undefined ? 1 : v.int(b.quantity, "quantity", 1, 999, false)!;
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
-    // A new log takes the habit's default SP unless the request sets one.
-    const sp = "sp" in b ? v.points(b.sp, "sp") : ((habit.sp as number | null) ?? null);
+    // Habits have no default SP; each log sets its own SP when needed.
+    const sp = "sp" in b ? v.points(b.sp, "sp") : null;
     const { logId, joined } = tx(db, () => {
       const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
       const newId = Number(

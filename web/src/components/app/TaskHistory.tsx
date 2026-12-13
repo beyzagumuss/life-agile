@@ -95,9 +95,30 @@ function useDescribe() {
   };
 }
 
+type HistoryFilter = "all" | "comment" | "status" | "calendar" | "details";
+
+const HISTORY_FILTERS: { id: HistoryFilter; label: string }[] = [
+  { id: "all", label: "Tümü" },
+  { id: "comment", label: "Yorumlar" },
+  { id: "status", label: "Durum" },
+  { id: "calendar", label: "Takvim" },
+  { id: "details", label: "Detaylar" },
+];
+
+const STATUS_FIELDS = new Set(["created", "status", "progressManual", "cancelledAt", "missedAt"]);
+
+function matchesHistoryFilter(e: TaskHistoryEntry, f: HistoryFilter): boolean {
+  if (f === "all") return true;
+  if (f === "comment") return e.field === "comment" || e.field === "comment.remove";
+  if (f === "status") return STATUS_FIELDS.has(e.field);
+  if (f === "calendar") return e.field.startsWith("part.") || e.field === "dueDate";
+  return e.field !== "comment" && e.field !== "comment.remove" && !STATUS_FIELDS.has(e.field) && !e.field.startsWith("part.") && e.field !== "dueDate";
+}
+
 export function TaskHistory({ taskId, version }: { taskId: number; version: string }) {
   const { state } = useStore();
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<HistoryFilter>("all");
   const [entries, setEntries] = useState<TaskHistoryEntry[] | null>(null);
   const describe = useDescribe();
 
@@ -105,6 +126,8 @@ export function TaskHistory({ taskId, version }: { taskId: number; version: stri
     if (!open) return;
     void api.get<TaskHistoryEntry[]>(`/api/tasks/${taskId}/history`).then(setEntries).catch(() => {});
   }, [open, taskId, version]);
+
+  const shown = entries ? entries.filter((e) => matchesHistoryFilter(e, filter)) : null;
 
   return (
     <section className="border-t pt-3">
@@ -118,21 +141,41 @@ export function TaskHistory({ taskId, version }: { taskId: number; version: stri
         <ChevronDown className={cn("ml-auto size-4 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <ol className="mt-3 space-y-2.5">
-          {entries === null && <li className="text-xs text-muted-foreground">Yükleniyor…</li>}
-          {entries?.map((e) => {
-            const u = state.users.find((x) => x.id === e.userId);
-            return (
-              <li key={`${e.id}-${e.field}-${e.createdAt}`} className="flex gap-2 text-xs">
-                {u ? <UserAvatar user={u} className="size-4" /> : <span className="size-4 shrink-0 rounded-full bg-muted" />}
-                <p className="min-w-0 flex-1 leading-snug">
-                  <span className="font-medium">{u?.name ?? "Sistem"}</span> {describe(e)}
-                  <span className="text-muted-foreground"> · {relativeTime(e.createdAt)}</span>
-                </p>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="mt-2.5 space-y-2.5">
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Geçmiş filtresi">
+            {HISTORY_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                  filter === f.id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent",
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <ol className="space-y-2.5">
+            {shown === null && <li className="text-xs text-muted-foreground">Yükleniyor…</li>}
+            {shown?.length === 0 && <li className="text-xs text-muted-foreground">Bu filtrede kayıt yok.</li>}
+            {shown?.map((e) => {
+              const u = state.users.find((x) => x.id === e.userId);
+              return (
+                <li key={`${e.id}-${e.field}-${e.createdAt}`} className="flex gap-2 text-xs">
+                  {u ? <UserAvatar user={u} className="size-4" /> : <span className="size-4 shrink-0 rounded-full bg-muted" />}
+                  <p className="min-w-0 flex-1 leading-snug">
+                    <span className="font-medium">{u?.name ?? "Sistem"}</span> {describe(e)}
+                    <span className="text-muted-foreground"> · {relativeTime(e.createdAt)}</span>
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
     </section>
   );

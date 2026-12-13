@@ -20,7 +20,7 @@ import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { CategoryDot, EmptyState, UserAvatar, fmtSp, spLabel } from "../common";
-import { GridLegend, HabitCard, RecurringCard } from "../HabitCards";
+import { GridLegend, HabitCard } from "../HabitCards";
 
 import { AXIS, Panel, SOURCE_COLOR, Tile, TOOLTIP } from "./parts";
 import { SprintReport, useSprintReport } from "./SprintReport";
@@ -32,7 +32,7 @@ function CurrentSprint({ sprintId, number, person }: { sprintId: number; number:
   return (
     <section className="space-y-3 rounded-lg border p-4 lg:col-span-2">
       <h3 className="text-sm font-medium">Bu sprint · Sprint {number}</h3>
-      <SprintReport report={report} />
+      <SprintReport report={report} hideOpen />
     </section>
   );
 }
@@ -383,20 +383,6 @@ export default function DashboardPage() {
                 );
               })}
           </div>
-        </Panel>
-
-        <Panel
-          className="lg:col-span-2"
-          title="Tekrarlayan görevler"
-          hint="Izgara: son 18 hafta, her kare bir gün. Seri: art arda tamamlanan tekrar. Yüzde: son 4 sprint."
-        >
-          {m.recurring.length === 0 && <p className="text-sm text-muted-foreground">Aktif tekrarlayan görev yok.</p>}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {m.recurring.map((r) => (
-              <RecurringCard key={r.ruleId} r={r} />
-            ))}
-          </div>
-          {m.recurring.length > 0 && <GridLegend text="Çerçeveli kare: bugün." />}
         </Panel>
 
         <CarryOverPanel rows={m.carryOver} />

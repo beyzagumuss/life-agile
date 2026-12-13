@@ -1,22 +1,21 @@
 // One sprint's numbers (GET /api/sprints/:id/report): shown in the retro step and on the dashboard,
 // so both talk about the same data. See openwiki/metrics.md "Sprint report".
-import type { SpSource, SprintReport as Report } from "@shared/types.ts";
+import type { MissedKind, MissedSummary, SpSource, SprintReport as Report } from "@shared/types.ts";
 import { CalendarClock, CircleCheck, Repeat, TriangleAlert, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import { fmt, shortDate } from "@/lib/dates";
+import { fmt } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { durationLabel } from "@/lib/focus";
-import { Assignees, fmtSp, UserAvatar } from "../common";
+import { Assignees, CategoryDot, fmtSp, UserAvatar } from "../common";
 import { useTaskDialog } from "../TaskDialog";
 import { AXIS, Panel, SOURCE_COLOR, TOOLTIP } from "./parts";
 
 const SOURCE_LABEL: Record<SpSource, string> = { task: "Görevler", event: "Etkinlikler", habit: "Alışkanlıklar" };
 const SOURCE_FILL: Record<SpSource, string> = { task: "var(--primary)", ...SOURCE_COLOR };
-const ITEM_LABEL = { part: "Görev parçası", event: "Etkinlik", habit: "Alışkanlık" } as const;
 
 export function useSprintReport(sprintId: number | undefined, userId: number | null = null): Report | null {
   const { state } = useStore();
@@ -79,7 +78,7 @@ function HoverRow({ hoverKey, className, children }: { hoverKey: string; classNa
   );
 }
 
-export function SprintReport({ report: r, className }: { report: Report; className?: string }) {
+export function SprintReport({ report: r, className, hideOpen = false }: { report: Report; className?: string; hideOpen?: boolean }) {
   const { state } = useStore();
   const { openTask } = useTaskDialog();
   const s = r.stats;
@@ -121,13 +120,15 @@ export function SprintReport({ report: r, className }: { report: Report; classNa
           sub={`${s.doneCount} / ${s.taskCount} görev tamam`}
         />
         <Box hoverKey={`report:${sid}:unplanned`} label="Plan dışı iş" value={`${s.unplannedCount} iş`} sub={`${fmtSp(s.unplannedSp)} SP · ${fmtSp(s.unplannedDoneSp)} SP bitti`} />
-        <Box
-          hoverKey={`report:${sid}:open`}
-          label="Açık kalan"
-          value={`${r.open.count} iş`}
-          sub={r.open.count ? `${fmtSp(r.open.sp)} SP backlog'a döner` : "Hepsi bitti"}
-          tone={r.open.count ? "warn" : "good"}
-        />
+        {!hideOpen && (
+          <Box
+            hoverKey={`report:${sid}:open`}
+            label="Açık kalan"
+            value={`${r.open.count} iş`}
+            sub={r.open.count ? `${fmtSp(r.open.sp)} SP backlog'a döner` : "Hepsi bitti"}
+            tone={r.open.count ? "warn" : "good"}
+          />
+        )}
         {r.focus && (
           <Box
             hoverKey={`report:${sid}:focus`}
@@ -197,24 +198,26 @@ export function SprintReport({ report: r, className }: { report: Report; classNa
         </Panel>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Açık kalan işler" hint="Bitmeyen görevler (tekrarlayanlar hariç).">
-          {r.open.tasks.length === 0 && <p className="text-sm text-muted-foreground">Açık iş yok.</p>}
-          <ul className="space-y-1">
-            {r.open.tasks.map((t) => (
-              <HoverRow key={t.id} hoverKey={`task:${t.id}`}>
-                <button className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-accent" onClick={() => openTask(t.id)}>
-                  <Assignees ids={t.assigneeIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
-                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.sp == null ? "puansız" : `${fmtSp(t.sp)} SP`}</span>
-                </button>
-              </HoverRow>
-            ))}
-          </ul>
-        </Panel>
-        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen parçalar, etkinlikler ve alışkanlıklar; aynı madde bir satırda.">
-          {r.missed.length === 0 && <p className="text-sm text-muted-foreground">Kaçan yok.</p>}
-          {r.missed.length > 0 && <MissedList missed={r.missed} sid={sid} />}
+      <div className={cn("grid gap-4", hideOpen ? "lg:grid-cols-2" : "lg:grid-cols-3")}>
+        {!hideOpen && (
+          <Panel title="Açık kalan işler" hint="Bitmeyen görevler (tekrarlayanlar hariç).">
+            {r.open.tasks.length === 0 && <p className="text-sm text-muted-foreground">Açık iş yok.</p>}
+            <ul className="space-y-1">
+              {r.open.tasks.map((t) => (
+                <HoverRow key={t.id} hoverKey={`task:${t.id}`}>
+                  <button className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-accent" onClick={() => openTask(t.id)}>
+                    <Assignees ids={t.assigneeIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
+                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.sp == null ? "puansız" : `${fmtSp(t.sp)} SP`}</span>
+                  </button>
+                </HoverRow>
+              ))}
+            </ul>
+          </Panel>
+        )}
+        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen işlerin tür, kategori ve SP özeti.">
+          {r.missedSummary.totalCount === 0 && <p className="text-sm text-muted-foreground">Kaçan yok.</p>}
+          {r.missedSummary.totalCount > 0 && <MissedSummaryView summary={r.missedSummary} />}
           {r.unmarked > 0 && (
             <p className="flex items-center gap-1.5 text-xs text-amber-600">
               <TriangleAlert className="size-3.5" /> {r.unmarked} geçmiş madde işaretlenmedi
@@ -244,122 +247,90 @@ export function SprintReport({ report: r, className }: { report: Report; classNa
   );
 }
 
-type Missed = Report["missed"][number];
-
-const MISSED_ORDER: Missed["type"][] = ["part", "habit", "event"];
-const MISSED_GROUP: Record<Missed["type"], string> = {
-  part: "Görevler",
-  habit: "Alışkanlıklar",
-  event: "Etkinlikler",
+const MISSED_KIND_META: Record<MissedKind, { label: string; unit: string; color: string }> = {
+  task: { label: "Görevler", unit: "görev", color: "var(--primary)" },
+  recurring: { label: "Sorumluluklar", unit: "tekrar", color: "#f59e0b" },
+  habit: { label: "Alışkanlıklar", unit: "kayıt", color: SOURCE_COLOR.habit },
+  event: { label: "Etkinlikler", unit: "etkinlik", color: SOURCE_COLOR.event },
 };
 
-function MissedList({ missed, sid }: { missed: Missed[]; sid: number }) {
-  const groups = useMemo(() => {
-    const byKey = new Map<string, { type: Missed["type"]; title: string; dates: string[]; userIds: number[] }>();
-    for (const m of missed) {
-      const key = `${m.type}:${m.title}`;
-      const g = byKey.get(key) ?? { type: m.type, title: m.title, dates: [], userIds: [] };
-      g.dates.push(m.date);
-      g.userIds.push(...m.userIds);
-      byKey.set(key, g);
-    }
-    const rows = [...byKey.values()].map((g) => ({
-      ...g,
-      dates: [...new Set(g.dates)].sort(),
-      userIds: [...new Set(g.userIds)],
-    }));
-    rows.sort((a, b) => b.dates.length - a.dates.length || a.title.localeCompare(b.title, "tr"));
-    return MISSED_ORDER.map((type) => ({
-      type,
-      rows: rows.filter((r) => r.type === type),
-    })).filter((g) => g.rows.length > 0);
-  }, [missed]);
-  const distinct = groups.reduce((n, g) => n + g.rows.length, 0);
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        {missed.length} kez kaçtı · {distinct} farklı madde
-      </p>
-      {groups.map((g) => (
-        <div key={g.type} className="space-y-1">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            {g.type === "event" ? (
-              <CalendarClock className="size-3.5" />
-            ) : g.type === "habit" ? (
-              <Repeat className="size-3.5" />
-            ) : (
-              <X className="size-3.5 text-red-500" />
-            )}
-            {MISSED_GROUP[g.type]}
-          </p>
-          <ul className="divide-y rounded-md border">
-            {g.rows.map((row) => (
-              <MissedRow
-                key={row.title}
-                hoverKey={`report:${sid}:missed:${row.type}:${row.title}`}
-                title={row.title}
-                dates={row.dates}
-                userIds={row.userIds}
-                label={ITEM_LABEL[row.type]}
-              />
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  );
-}
+function MissedSummaryView({ summary }: { summary: MissedSummary }) {
+  const { state } = useStore();
+  const maxKind = Math.max(1, ...summary.byKind.map((k) => k.count));
+  const maxCat = Math.max(1, ...summary.byCategory.map((c) => c.items));
+  const taskItems = summary.byKind.filter((k) => k.kind === "task" || k.kind === "recurring").reduce((n, k) => n + k.items, 0);
 
-function MissedRow({
-  hoverKey,
-  title,
-  dates,
-  userIds,
-  label,
-}: {
-  hoverKey: string;
-  title: string;
-  dates: string[];
-  userIds: number[];
-  label: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const shown = open ? dates : dates.slice(0, 4);
-  const more = dates.length - shown.length;
   return (
-    <HoverRow hoverKey={hoverKey} className="space-y-1 px-2.5 py-2 text-sm">
-      <div className="flex items-center gap-2" title={label}>
-        <Assignees ids={userIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="shrink-0 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-600 tabular-nums dark:text-red-400">
-          {dates.length}×
-        </span>
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/50 p-2.5 text-center tabular-nums">
+        <div>
+          <p className="text-base font-semibold text-red-600 dark:text-red-400">{summary.totalCount}</p>
+          <p className="text-[11px] text-muted-foreground">Kaçan kayıt</p>
+        </div>
+        <div>
+          <p className="text-base font-semibold">{fmtSp(summary.totalSp)} SP</p>
+          <p className="text-[11px] text-muted-foreground">Kaçan puan</p>
+        </div>
+        <div>
+          <p className="text-base font-semibold">{taskItems}</p>
+          <p className="text-[11px] text-muted-foreground">Farklı görev</p>
+        </div>
       </div>
-      <div className="flex flex-wrap gap-1">
-        {shown.map((d) => (
-          <span key={d} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
-            {shortDate(d)}
-          </span>
-        ))}
-        {more > 0 && (
-          <button
-            type="button"
-            className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => setOpen(true)}
-          >
-            +{more} gün
-          </button>
-        )}
-        {open && dates.length > 4 && (
-          <button
-            type="button"
-            className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => setOpen(false)}
-          >
-            daha az
-          </button>
-        )}
+
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-muted-foreground">Türe göre</p>
+        {summary.byKind.map((row) => {
+          const meta = MISSED_KIND_META[row.kind];
+          return (
+            <div key={row.kind} className="space-y-1">
+              <div className="flex items-center gap-1.5 text-xs">
+                {row.kind === "event" ? (
+                  <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : row.kind === "recurring" || row.kind === "habit" ? (
+                  <Repeat className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <X className="size-3.5 shrink-0 text-red-500" />
+                )}
+                <span>{meta.label}</span>
+                <span className="ml-auto text-muted-foreground tabular-nums">
+                  <b className="text-foreground">{row.items}</b> {meta.unit}
+                  {row.count > row.items ? ` (${row.count} parça)` : ""}
+                  {row.sp > 0 ? ` · ${fmtSp(row.sp)} SP` : ""}
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full" style={{ width: `${(row.count / maxKind) * 100}%`, backgroundColor: meta.color }} />
+              </div>
+            </div>
+          );
+        })}
       </div>
-    </HoverRow>
+
+      {summary.byCategory.length > 0 && (
+        <div className="space-y-2 border-t pt-3">
+          <p className="text-xs font-medium text-muted-foreground">Kategoriye göre</p>
+          {summary.byCategory.map((row) => {
+            const cat = state.categories.find((c) => c.id === row.categoryId);
+            return (
+              <div key={row.categoryId ?? 0} className="space-y-1">
+                <div className="flex items-center gap-1.5 text-xs">
+                  <CategoryDot category={cat} />
+                  <span className="truncate">{cat?.name ?? "Kategorisiz"}</span>
+                  <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                    <b className="text-foreground">{row.items}</b> görev{row.sp > 0 ? ` · ${fmtSp(row.sp)} SP` : ""}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${(row.items / maxCat) * 100}%`, backgroundColor: cat?.color ?? "var(--muted-foreground)" }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

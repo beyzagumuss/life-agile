@@ -109,8 +109,29 @@ function PartnerPresence() {
   );
 }
 
+type ActivityFilter = "all" | "comment" | "task" | "event" | "habit" | "focus";
+
+const ACTIVITY_FILTERS: { id: ActivityFilter; label: string }[] = [
+  { id: "all", label: "Tümü" },
+  { id: "comment", label: "Yorumlar" },
+  { id: "task", label: "Görevler" },
+  { id: "event", label: "Etkinlik" },
+  { id: "habit", label: "Alışkanlık" },
+  { id: "focus", label: "Odak" },
+];
+
 function ActivityFeed() {
   const { state } = useStore();
+  const [filter, setFilter] = useState<ActivityFilter>("all");
+  const list = state.activity.filter((a) => {
+    if (filter === "all") return true;
+    const isComment = a.action === "comment" || a.action === "comment.remove";
+    if (filter === "comment") return isComment;
+    if (filter === "task") return a.entity === "task" && !isComment;
+    if (filter === "event") return a.entity === "event";
+    if (filter === "habit") return a.entity === "habitLog" || a.entity === "recurring";
+    return a.entity === "focus";
+  });
   return (
     <Sheet>
       <SheetTrigger asChild>
@@ -122,9 +143,27 @@ function ActivityFeed() {
         <SheetHeader>
           <SheetTitle>Aktivite</SheetTitle>
         </SheetHeader>
+        <div className="flex flex-wrap gap-1 px-4 pb-2" role="tablist" aria-label="Aktivite filtresi">
+          {ACTIVITY_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                filter === f.id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
         <div className="space-y-3 overflow-y-auto px-4 pb-6">
           {state.activity.length === 0 && <p className="text-sm text-muted-foreground">Henüz aktivite yok.</p>}
-          {state.activity.map((a) => {
+          {state.activity.length > 0 && list.length === 0 && <p className="text-sm text-muted-foreground">Bu filtrede kayıt yok.</p>}
+          {list.map((a) => {
             const u = state.users.find((x) => x.id === a.userId);
             return (
               <div key={a.id} className="flex gap-2.5 text-sm">

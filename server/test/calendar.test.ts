@@ -249,12 +249,15 @@ test("SP for events and habit logs: each attendee and the log's person; split by
   assert.equal(ev.data[0].sp, 2);
   await call("PATCH", `/api/calendar-events/${ev.data[0].id}`, { status: "done" });
   await call("POST", "/api/calendar-events", { title: "Doktor", kind: "out", date: day, startTime: "16:00", endTime: "17:00", attendeeIds: [1] });
-  // Habit with a default SP of 1: Bob's log takes it, a missed log does not count as planned.
+  // Habits have no default SP; each log sets its own SP (a missed log does not count as planned).
   const h = await call("POST", "/api/habits", { name: "Spor", color: "#10b981", kind: "good", sp: 1 });
-  assert.equal(h.data.sp, 1);
-  const log = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "planned" });
+  assert.equal(h.data.sp, null);
+  const noSpLog = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "planned" });
+  assert.equal(noSpLog.data.sp, null);
+  await call("DELETE", `/api/habit-logs/${noSpLog.data.id}`);
+  const log = await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "planned", sp: 1 });
   assert.equal(log.data.sp, 1);
-  await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "missed" });
+  await call("POST", "/api/habit-logs", { habitId: h.data.id, userId: 2, date: day, status: "missed", sp: 1 });
   // Out of the sprint dates: not counted.
   await call("POST", "/api/calendar-events", { title: "Sonra", kind: "out", date: s1.endDate.replace(/\d\d$/, (d) => String(Number(d) + 1).padStart(2, "0")), attendeeIds: [1], sp: 5 });
 

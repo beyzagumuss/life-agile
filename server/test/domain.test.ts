@@ -322,3 +322,37 @@ test("metrics per person: a shared task counts for each person, the total once",
   assert.deepEqual(a.hitRate.map((h) => h.userId), [alice, null]);
   assert.equal(b.burndown[0].remaining, 3 - 2); // the shared task was done on the first day
 });
+
+test("sprintReport aggregates missed items by kind and category", async () => {
+  const { sprintReport } = await import("../src/domain/metrics.ts");
+  const { insertItem } = await import("../src/db/items.ts");
+  const { db, alice } = setup();
+  const catId = Number(db.prepare("INSERT INTO categories (name, color) VALUES ('Ev', '#10b981')").run().lastInsertRowid);
+  db.prepare("INSERT INTO recurring_rules (title, freq, default_sp, category_id) VALUES ('Mesai', 'weekdays', 1, ?)").run(catId);
+  db.prepare("INSERT INTO recurring_rule_assignees (rule_id, user_id) VALUES (1, ?)").run(alice);
+  const s1 = startPlanning(db, "2026-11-15");
+  const t1 = addTask(db, "Temizlik", s1.id, [alice], 3);
+  db.prepare("UPDATE tasks SET category_id = ? WHERE id = ?").run(catId, t1);
+  finishPlanning(db);
+  // Two missed parts on the same task: task SP (3) must count once.
+  const b1 = insertItem(db, "part", { date: "2026-11-16", status: "missed" });
+  const b2 = insertItem(db, "part", { date: "2026-11-17", status: "missed" });
+  db.prepare("INSERT INTO task_blocks (item_id, task_id) VALUES (?, ?), (?, ?)").run(b1, t1, b2, t1);
+  // One missed recurring occurrence part (SP 1).
+  const recTask = db.prepare("SELECT id FROM tasks WHERE recurring_rule_id = 1 AND occurrence_date = '2026-11-16'").get() as { id: number };
+  db.prepare("UPDATE calendar_items SET status = 'missed' WHERE id IN (SELECT item_id FROM task_blocks WHERE task_id = ?)").run(recTask.id);
+  // One missed habit log (SP 0.5).
+  const hId = Number(db.prepare("INSERT INTO bad_habits (name, color, user_id, kind) VALUES ('Gitar', '#10b981', ?, 'good')").run(alice).lastInsertRowid);
+  const hlItem = insertItem(db, "habit", { date: "2026-11-16", status: "missed", sp: 0.5 });
+  db.prepare("INSERT INTO habit_logs (item_id, habit_id, user_id) VALUES (?, ?, ?)").run(hlItem, hId, alice);
+
+  const report = sprintReport(db, getSprint(db, s1.id)!, alice, "2026-11-18");
+  assert.equal(report.missedSummary.totalCount, 4);
+  assert.equal(report.missedSummary.totalSp, 4.5);
+  assert.deepEqual(report.missedSummary.byKind, [
+    { kind: "task", count: 2, items: 1, sp: 3 },
+    { kind: "recurring", count: 1, items: 1, sp: 1 },
+    { kind: "habit", count: 1, items: 1, sp: 0.5 },
+  ]);
+  assert.deepEqual(report.missedSummary.byCategory, [{ categoryId: catId, count: 3, items: 2, sp: 4 }]);
+});

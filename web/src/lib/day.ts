@@ -69,10 +69,18 @@ export function useDayData(date: string) {
   }, [tasks, events, viewLogs, habitsById, date, state.view]);
 
   // Tasks you can take: open tasks of the running week without a part on this day, most urgent first.
+  // Exclude responsibilities (recurring tasks) that already have a planned calendar part.
   const candidates = useMemo(
     () =>
       tasks
-        .filter((t) => isActiveWork(t, state) && t.status !== "done" && !(t.recurringRuleId && t.missedAt) && !t.blocks.some((b) => onDay(b, date)))
+        .filter(
+          (t) =>
+            isActiveWork(t, state) &&
+            t.status !== "done" &&
+            !(t.recurringRuleId && t.missedAt) &&
+            !(t.recurringRuleId && t.blocks.some((b) => b.status === "planned")) &&
+            !t.blocks.some((b) => onDay(b, date)),
+        )
         .sort(byUrgency),
     [tasks, state.activeSprint, state.plannedSprint, date],
   );
