@@ -1,8 +1,9 @@
 // Header tab groups: one main navigation item opens a group, its pages are tabs in the header, with a Sprint planlama
-// button. The "work" group also has the "Günü planla" and "Günü değerlendir" wizard buttons (?gun=planla|degerlendir).
+// button. The "work" group also has the "Gün" button: it opens a choice between the "Günü planla" and "Günü değerlendir"
+// wizards (?gun=sec, then ?gun=planla|degerlendir).
 // Groups: "work" (Bugün, Takvim, Board; Sprint planlama belongs here) and "backlog" (Backlog, Epikler).
 // Each main item opens the view of its group used last on this device. See openwiki/architecture.md (Navigation).
-import { CalendarPlus, MoonStar, Users } from "lucide-react";
+import { SunMoon, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -50,7 +51,7 @@ export function rememberGroupPage(page: string): void {
   } catch {}
 }
 
-export type WizardParam = "planla" | "degerlendir";
+export type WizardParam = "sec" | "planla" | "degerlendir";
 
 /** Opens a day wizard: sets ?gun= in the address (so a reload or a notification link opens it too). */
 export function openWizard(w: WizardParam | null): void {
@@ -61,12 +62,12 @@ export function openWizard(w: WizardParam | null): void {
   window.dispatchEvent(new Event("la:wizard"));
 }
 
-/** The wizard asked for by the address (?gun=planla|degerlendir), kept in sync with openWizard and back/forward. */
+/** The wizard asked for by the address (?gun=sec|planla|degerlendir), kept in sync with openWizard and back/forward. */
 export function useWizardParam(): WizardParam | null {
   const read = (): WizardParam | null => {
     if (typeof location === "undefined") return null;
     const g = new URLSearchParams(location.search).get("gun");
-    return g === "planla" || g === "degerlendir" ? g : null;
+    return g === "sec" || g === "planla" || g === "degerlendir" ? g : null;
   };
   const [w, setW] = useState<WizardParam | null>(read);
   useEffect(() => {
@@ -87,8 +88,8 @@ export function GroupTabs({ group, page }: { group: TabGroup; page: string }) {
   const { state } = useStore();
   const planning = !!state.plannedSprint?.planningStep;
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <nav className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="Görünümler">
+    <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] sm:gap-2">
+      <nav className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5" aria-label="Görünümler">
         {TAB_GROUPS[group].map((v) => (
           <a
             key={v.page}
@@ -108,31 +109,27 @@ export function GroupTabs({ group, page }: { group: TabGroup; page: string }) {
         href="/planlama"
         aria-current={page === "planning" ? "page" : undefined}
         title="Sprint planlama"
-        className={cn(btnCls, page === "planning" && "bg-accent font-medium text-foreground")}
+        className={cn(btnCls, "shrink-0", page === "planning" && "bg-accent font-medium text-foreground")}
       >
         <Users className="size-4" />
         <span className="hidden lg:inline">Sprint planlama</span>
-        {planning && <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-emerald-500" />}
+        {planning && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-emerald-500" />}
       </a>
     </div>
   );
 }
 
-/** "Günü planla" ("Yarını planla" after 18:00) and "Günü değerlendir". Icons only on narrow screens. */
 function DayButtons() {
-  const [evening, setEvening] = useState(false);
-  useEffect(() => setEvening(new Date().getHours() >= 18), []);
-  const plan = evening ? "Yarını planla" : "Günü planla";
   return (
-    <>
-      <button type="button" className={btnCls} title={plan} aria-label={plan} onClick={() => openWizard("planla")}>
-        <CalendarPlus className="size-4" />
-        <span className="hidden lg:inline">{plan}</span>
-      </button>
-      <button type="button" className={btnCls} title="Günü değerlendir" aria-label="Günü değerlendir" onClick={() => openWizard("degerlendir")}>
-        <MoonStar className="size-4" />
-        <span className="hidden lg:inline">Günü değerlendir</span>
-      </button>
-    </>
+    <button
+      type="button"
+      className={cn(btnCls, "shrink-0")}
+      title="Günü planla ya da değerlendir"
+      aria-label="Günü planla ya da değerlendir"
+      onClick={() => openWizard("sec")}
+    >
+      <SunMoon className="size-4" />
+      <span className="hidden lg:inline">Gün</span>
+    </button>
   );
 }

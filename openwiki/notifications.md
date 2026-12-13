@@ -23,18 +23,16 @@ Times and texts of the daily jobs are pure logic in `server/src/domain/nudges.ts
 | Daily summary | 15 min before the first timed item of today; 08:30 when no item has a time | user has planned items today | `daily_summary` |
 | Empty day | 08:30 | no items today (none planned, none done) | `daily_summary` |
 | Task / event reminder | `task_reminder_min` before the start (default 10) | planned timed item | `task_reminder_min` > 0 |
-| "Yapıldı mı?" | 30 min after a timed one-day item ends | item still planned | `nudges` |
-| Idle nudge | 10:00–21:00, once a day | no API request for 6 h (`users.last_seen_at`; never seen: no nudge) | `nudges` |
+| Idle nudge | 10:00–21:00, at most once in each 3 h slot from 10:00 (10–13, 13–16, 16–19, 19–21) | no API request for 3 h (`users.last_seen_at`; never seen: no nudge) | `nudges` |
 | Evening review | 30 min before `bedtime` (default 23:00) | always: asks to mark open items, or to fill an empty day | `bedtime` not NULL |
 | Partner change | On assign (`hooks.onAssigned`) | the other user assigned a task to you | `partner_changes` |
 | Backup | Every day 03:00 | always | - |
 
 Notes:
 - The daily summary and the nudges open `/bugun` ([today.md](today.md)). The empty-day summary opens `/bugun?gun=planla` (the "Günü planla" wizard); the evening review opens `/bugun?gun=degerlendir`. Task and event reminders open `/takvim`.
-- Planned good habits with a time count as timed items: they get the reminder before the start and "Yapıldı mı?" after the end ([habits.md](habits.md#planned-good-habits)).
-- "Yapıldı mı?" notifications use one tag (`unmarked`), so a newer one replaces the older one on the device.
+- Planned good habits with a time count as timed items: they get the reminder before the start ([habits.md](habits.md#planned-good-habits)).
 - The idle and evening texts depend on today's counts (open, ended but unmarked, done).
-- A typical day with 4 timed items: 1 summary + 4 reminders + up to 4 "Yapıldı mı?" + 1 evening review. Marking items on time stops the "Yapıldı mı?" ones.
+- A typical day with 4 timed items: 1 summary + 4 reminders + 1 evening review, plus idle nudges when the app is not opened. There is no "Yapıldı mı?" push after an item ends (removed); open items are asked in the evening review and in the "Günü değerlendir" wizard.
 
 ## Backup
 

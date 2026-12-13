@@ -14,9 +14,9 @@ import {
   summaryTime,
   toMin,
   IDLE_FROM,
+  IDLE_HOURS,
   IDLE_UNTIL,
   SUMMARY_FALLBACK,
-  UNMARKED_AFTER_MIN,
   type DayCounts,
 } from "../domain/nudges.ts";
 import { localNow, type LocalNow } from "../domain/time.ts";
@@ -210,27 +210,10 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
     }
 
     if (prefs.nudges) {
-      // "Did you do it?": UNMARKED_AFTER_MIN after a timed one-day item ends. One tag, so a newer one replaces the older.
-      const ended = [
-        ...blocks.map((b) => ({ ...b, key: `block:${b.id}` })),
-        ...events.map((e) => ({ ...e, key: `event:${e.id}` })),
-        ...habits.map((h) => ({ ...h, key: `habit:${h.id}` })),
-      ].filter(
-        (x) => x.end_time && x.start_time && (!x.end_date || x.end_date === now.date) && x.end_time > x.start_time,
-      );
-      for (const x of ended) {
-        if (!due(now, fromMin(Math.min(toMin(x.end_time!) + UNMARKED_AFTER_MIN, 23 * 60 + 59)))) continue;
-        await notify(db, `unmarked:${x.key}:${u.id}`, u.id, {
-          title: `${x.title} yapıldı mı?`,
-          body: counts.unmarked > 1 ? `Bugün ${counts.unmarked} iş işaretlenmedi.` : "Yapıldı ya da yapılmadı olarak işaretle.",
-          url: "/bugun",
-          tag: "unmarked",
-        });
-      }
-
-      // App not opened for a while during the day: one nudge per day at most.
+      // App not opened for IDLE_HOURS during the day: at most one nudge in each IDLE_HOURS slot from IDLE_FROM.
       if (now.time >= IDLE_FROM && now.time < IDLE_UNTIL && isIdle(lastSeenAt(db, u.id), Date.now())) {
-        await notify(db, `idle:${now.date}:${u.id}`, u.id, { ...idleText(counts), url: "/bugun", tag: "idle" });
+        const slot = Math.floor((toMin(now.time) - toMin(IDLE_FROM)) / (IDLE_HOURS * 60));
+        await notify(db, `idle:${now.date}:${slot}:${u.id}`, u.id, { ...idleText(counts), url: "/bugun", tag: "idle" });
       }
     }
 

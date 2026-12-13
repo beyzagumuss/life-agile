@@ -2,9 +2,8 @@
 
 export const SUMMARY_LEAD_MIN = 15; // daily summary: this many minutes before the first timed item
 export const SUMMARY_FALLBACK = "08:30"; // daily summary when the day has no timed item
-export const UNMARKED_AFTER_MIN = 30; // "did you do it?" this many minutes after a timed item ends
 export const EVENING_LEAD_MIN = 30; // evening review: this many minutes before bedtime
-export const IDLE_HOURS = 6; // "open the app" after this many hours without a visit
+export const IDLE_HOURS = 3; // "open the app" after this many hours without a visit, at most once in each such slot
 export const IDLE_FROM = "10:00"; // idle nudges only between these times
 export const IDLE_UNTIL = "21:00";
 

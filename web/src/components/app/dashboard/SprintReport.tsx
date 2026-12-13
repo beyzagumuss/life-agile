@@ -2,7 +2,7 @@
 // so both talk about the same data. See openwiki/metrics.md "Sprint report".
 import type { SpSource, SprintReport as Report } from "@shared/types.ts";
 import { CalendarClock, CircleCheck, Repeat, TriangleAlert, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
 import { fmt, shortDate } from "@/lib/dates";
@@ -212,26 +212,9 @@ export function SprintReport({ report: r, className }: { report: Report; classNa
             ))}
           </ul>
         </Panel>
-        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen parçalar, etkinlikler ve alışkanlıklar.">
+        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen parçalar, etkinlikler ve alışkanlıklar; aynı madde bir satırda.">
           {r.missed.length === 0 && <p className="text-sm text-muted-foreground">Kaçan yok.</p>}
-          <ul className="space-y-1 text-sm">
-            {r.missed.map((m) => (
-              <HoverRow key={`${m.type}:${m.id}`} hoverKey={`report:${sid}:missed:${m.type}:${m.id}`} className="flex items-center gap-2 px-1 py-0.5">
-                {m.type === "event" ? (
-                  <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : m.type === "habit" ? (
-                  <Repeat className="size-3.5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <X className="size-3.5 shrink-0 text-red-500" />
-                )}
-                <Assignees ids={m.userIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
-                <span className="min-w-0 flex-1 truncate" title={ITEM_LABEL[m.type]}>
-                  {m.title}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">{shortDate(m.date)}</span>
-              </HoverRow>
-            ))}
-          </ul>
+          {r.missed.length > 0 && <MissedList missed={r.missed} sid={sid} />}
           {r.unmarked > 0 && (
             <p className="flex items-center gap-1.5 text-xs text-amber-600">
               <TriangleAlert className="size-3.5" /> {r.unmarked} geçmiş madde işaretlenmedi
@@ -258,5 +241,125 @@ export function SprintReport({ report: r, className }: { report: Report; classNa
         </Panel>
       </div>
     </div>
+  );
+}
+
+type Missed = Report["missed"][number];
+
+const MISSED_ORDER: Missed["type"][] = ["part", "habit", "event"];
+const MISSED_GROUP: Record<Missed["type"], string> = {
+  part: "Görevler",
+  habit: "Alışkanlıklar",
+  event: "Etkinlikler",
+};
+
+function MissedList({ missed, sid }: { missed: Missed[]; sid: number }) {
+  const groups = useMemo(() => {
+    const byKey = new Map<string, { type: Missed["type"]; title: string; dates: string[]; userIds: number[] }>();
+    for (const m of missed) {
+      const key = `${m.type}:${m.title}`;
+      const g = byKey.get(key) ?? { type: m.type, title: m.title, dates: [], userIds: [] };
+      g.dates.push(m.date);
+      g.userIds.push(...m.userIds);
+      byKey.set(key, g);
+    }
+    const rows = [...byKey.values()].map((g) => ({
+      ...g,
+      dates: [...new Set(g.dates)].sort(),
+      userIds: [...new Set(g.userIds)],
+    }));
+    rows.sort((a, b) => b.dates.length - a.dates.length || a.title.localeCompare(b.title, "tr"));
+    return MISSED_ORDER.map((type) => ({
+      type,
+      rows: rows.filter((r) => r.type === type),
+    })).filter((g) => g.rows.length > 0);
+  }, [missed]);
+  const distinct = groups.reduce((n, g) => n + g.rows.length, 0);
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        {missed.length} kez kaçtı · {distinct} farklı madde
+      </p>
+      {groups.map((g) => (
+        <div key={g.type} className="space-y-1">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            {g.type === "event" ? (
+              <CalendarClock className="size-3.5" />
+            ) : g.type === "habit" ? (
+              <Repeat className="size-3.5" />
+            ) : (
+              <X className="size-3.5 text-red-500" />
+            )}
+            {MISSED_GROUP[g.type]}
+          </p>
+          <ul className="divide-y rounded-md border">
+            {g.rows.map((row) => (
+              <MissedRow
+                key={row.title}
+                hoverKey={`report:${sid}:missed:${row.type}:${row.title}`}
+                title={row.title}
+                dates={row.dates}
+                userIds={row.userIds}
+                label={ITEM_LABEL[row.type]}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MissedRow({
+  hoverKey,
+  title,
+  dates,
+  userIds,
+  label,
+}: {
+  hoverKey: string;
+  title: string;
+  dates: string[];
+  userIds: number[];
+  label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? dates : dates.slice(0, 4);
+  const more = dates.length - shown.length;
+  return (
+    <HoverRow hoverKey={hoverKey} className="space-y-1 px-2.5 py-2 text-sm">
+      <div className="flex items-center gap-2" title={label}>
+        <Assignees ids={userIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="shrink-0 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-600 tabular-nums dark:text-red-400">
+          {dates.length}×
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {shown.map((d) => (
+          <span key={d} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+            {shortDate(d)}
+          </span>
+        ))}
+        {more > 0 && (
+          <button
+            type="button"
+            className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+            onClick={() => setOpen(true)}
+          >
+            +{more} gün
+          </button>
+        )}
+        {open && dates.length > 4 && (
+          <button
+            type="button"
+            className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+            onClick={() => setOpen(false)}
+          >
+            daha az
+          </button>
+        )}
+      </div>
+    </HoverRow>
   );
 }

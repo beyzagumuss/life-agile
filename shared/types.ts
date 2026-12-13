@@ -159,6 +159,11 @@ export interface HabitStats {
   loggedToday: boolean;
   /** Longest streak in the recent window (90 days, 13 weeks, or 12 months). */
   longestStreak90: number;
+  dailyFrom: string;
+  daily: number[];
+  startDate: string;
+  totalDone: number;
+  missedPeriods: number;
 }
 
 /** A short motivation line for the Bugün and Takvim pages. `id` changes when the message changes. */
@@ -434,7 +439,19 @@ export interface Metrics {
   hitRate: { userId: number | null; hit: number; total: number }[];
   /** Per sprint (from the second one): carried tasks / (tasks of the previous sprint + carried). */
   carryOver: { sprintId: number; number: number; rate: number; carried: number; base: number }[];
-  recurring: { ruleId: number; title: string; done: number; missed: number; total: number; streak: number }[];
+  recurring: {
+    ruleId: number;
+    title: string;
+    done: number;
+    missed: number;
+    total: number;
+    streak: number;
+    daysFrom: string;
+    days: { done: number; total: number }[];
+    firstDate: string | null;
+    allDone: number;
+    allMissed: number;
+  }[];
   categories: { categoryId: number | null; recentSp: number; allSp: number }[];
   estimateAccuracy: { sp: number; medianHours: number; count: number }[];
   habits: HabitStats[];

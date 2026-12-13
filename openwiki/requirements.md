@@ -48,7 +48,7 @@
 
 - A person can track bad habits (for example smoking). They are not tasks: no sprint, no done/missed mark. A habit log can have SP (default from the habit).
 - A log is added on the calendar like an event (day, optional time) and shows there.
-- The dashboard shows per habit: this week vs last week, 30 days, clean days and the last 8 weeks. See [habits.md](habits.md).
+- The dashboard shows a card per habit and per recurring task: a day grid of the last 18 weeks and its numbers (streak or clean days, days since start, total, not done). See [habits.md](habits.md).
 - A person can also track good habits (for example reading). Recurring tasks stay for duties (for example work hours). The dashboard shows streaks for good habits.
 - Bugün and Takvim show one closable motivation line from the person's habits (a streak, a clean run, less than last week).
 
@@ -100,7 +100,7 @@ Opens in the detail panel (side column on wide screens, slide-over on mid screen
 
 ## Notifications
 
-- Web Push to phones (PWA). Planning reminder on Sunday 20:00, daily summary 15 min before the first timed item (08:30 without one, also for an empty day), reminder 10 min before timed tasks, "did you do it?" and idle nudges, evening review before bedtime, partner assignment notice. Each one can be turned off per user.
+- Web Push to phones (PWA). Planning reminder on Sunday 20:00, daily summary 15 min before the first timed item (08:30 without one, also for an empty day), reminder 10 min before timed tasks, idle nudges (after 3 h without a visit, at most every 3 h), evening review before bedtime, partner assignment notice. Each one can be turned off per user.
 
 ## Non-functional
 

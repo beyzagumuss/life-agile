@@ -1,8 +1,8 @@
 // Tekrarlayanlar page: duties (recurring rules, list and form), good habits and bad habits tabs.
 // See openwiki/recurring.md and openwiki/habits.md.
-import type { RecurringFreq, RecurringRule } from "@shared/types.ts";
+import type { Metrics, RecurringFreq, RecurringRule } from "@shared/types.ts";
 import { Clock, Plus, Repeat, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TimeProp } from "../ItemFields";
@@ -13,6 +13,7 @@ import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { Assignees, CategoryDot, EmptyState, SpBadge } from "../common";
 import { useConfirm } from "../ConfirmDialog";
+import { RecurringBody } from "../HabitCards";
 import { PopoverValue, taskFields } from "../TaskView";
 import { HabitsTab } from "./HabitsTab";
 
@@ -315,28 +316,44 @@ function DutiesTab() {
     await api.del(`/api/recurring/${r.id}`);
   };
   const me = state.me?.id;
+  const [ruleStats, setRuleStats] = useState<Metrics["recurring"]>([]);
+  const v = state.versions;
+  useEffect(() => {
+    if (me) void api.get<Metrics>(`/api/metrics?userId=${me}`).then((m) => setRuleStats(m.recurring));
+  }, [me, v["task.upsert"], v["task.delete"], v["recurring.changed"]]);
   const mine = state.rules.filter((r) => me != null && r.assigneeIds.includes(me));
   const others = state.rules.filter((r) => me == null || !r.assigneeIds.includes(me));
-  const renderRow = (r: RecurringRule) => (
-    <div key={r.id} className={cn("flex items-center gap-3 rounded-lg border p-3", !r.active && "opacity-50")}>
-      <Repeat className="size-4 shrink-0 text-muted-foreground" />
-      <button className="min-w-0 flex-1 text-left" onClick={() => setDraft({ ...r })}>
-        <p className="flex items-center gap-2 text-sm font-medium">
-          <CategoryDot category={state.categories.find((c) => c.id === r.categoryId)} />
-          {r.title}
-          {!r.active && <span className="text-xs font-normal text-muted-foreground">(duraklatıldı)</span>}
-        </p>
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Clock className="size-3" /> {describeRule(r)}
-        </p>
-      </button>
-      <Assignees ids={r.assigneeIds} />
-      <SpBadge sp={r.defaultSp} />
-      <Button variant="ghost" size="icon" className="size-8" onClick={() => remove(r)} aria-label="Sil">
-        <Trash2 className="size-4" />
-      </Button>
-    </div>
-  );
+  const renderRow = (r: RecurringRule) => {
+    const st = ruleStats.find((x) => x.ruleId === r.id);
+    const color = state.categories.find((c) => c.id === r.categoryId)?.color ?? "#6366f1";
+    return (
+      <div key={r.id} className={cn("space-y-3 rounded-lg border p-3", !r.active && "opacity-50")}>
+        <div className="flex items-center gap-3">
+          <Repeat className="size-4 shrink-0 text-muted-foreground" />
+          <button className="min-w-0 flex-1 text-left" onClick={() => setDraft({ ...r })}>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <CategoryDot category={state.categories.find((c) => c.id === r.categoryId)} />
+              {r.title}
+              {!r.active && <span className="text-xs font-normal text-muted-foreground">(duraklatıldı)</span>}
+            </p>
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Clock className="size-3" /> {describeRule(r)}
+            </p>
+          </button>
+          <Assignees ids={r.assigneeIds} />
+          <SpBadge sp={r.defaultSp} />
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => remove(r)} aria-label="Sil">
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+        {st && (
+          <div className="sm:pl-7">
+            <RecurringBody r={st} color={color} />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">

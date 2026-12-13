@@ -186,3 +186,14 @@ test("counter habits sum log quantities across week, 30 days, and period", () =>
   assert.equal(s.periodDone, 5);
   assert.equal(s.periodMet, false);
 });
+
+test("habitStats: daily grid from a Monday 18 weeks back, totals and missed days", () => {
+  const good: BadHabit = { ...habit, id: 3, name: "Yürüyüş", kind: "good", createdDate: "2026-11-28" };
+  const s = habitStats(good, ["2026-11-28", "2026-11-30", "2026-11-30", "2026-12-02"], today);
+  assert.equal(s.dailyFrom, "2026-08-03");
+  assert.equal(s.daily.length, 122);
+  assert.deepEqual(s.daily.slice(-5), [1, 0, 2, 0, 1]);
+  assert.equal(s.totalDone, 4);
+  assert.equal(s.startDate, "2026-11-28");
+  assert.equal(s.missedPeriods, 2);
+});
