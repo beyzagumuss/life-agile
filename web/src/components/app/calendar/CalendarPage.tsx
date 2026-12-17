@@ -24,7 +24,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { useCalendarItems } from "@/lib/items";
-import { addDays, fmt, minutesToTime, shortDate, timeToMinutes, weekDates, weekStart } from "@/lib/dates";
+import { addDays, fmt, shortDate, weekDates, weekStart } from "@/lib/dates";
+import {
+  formatVisualHour,
+  MIDNIGHT_MIN,
+  projectTimedSpan,
+  VISUAL_DAY_END_H,
+  VISUAL_DAY_START_H,
+  visualMinToClock,
+  visualNow,
+  visualSlotToReal,
+  visualSpanToReal,
+} from "@/lib/visualDay";
 import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
 import { useHolidays } from "@/lib/holidays";
 import { PRIORITY_LABEL, WEEKDAY_SHORT } from "@/lib/strings";
@@ -38,20 +49,19 @@ import { usePanel } from "../DetailPanel";
 import { FocusTrack } from "../focus/FocusTrack";
 import { isUnmarked, nowMinutes } from "./eventMeta";
 
-const START_H = 0;
-const END_H = 24;
+const START_H = VISUAL_DAY_START_H;
+const END_H = VISUAL_DAY_END_H;
 const HOUR_PX = 44;
 const SNAP = 15;
 const GRID_H = (END_H - START_H) * HOUR_PX;
-const DAY_END = 24 * 60 - 1;
 
 type Item =
-  | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: TaskBlock["status"]; block: TaskBlock; task: Task; segment?: boolean }
-  // `segment`: one day of a timed multi-day item (e.g. Fri 19:00 → Sat 23:30 is drawn as two day pieces).
-  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
+  | { key: string; kind: "block"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: TaskBlock["status"]; block: TaskBlock; task: Task; segment?: boolean }
+  // `segment`: one visual-day piece of a timed span that crosses a 03:00 boundary.
+  | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
   // A habit log. Bad: a fact, never marked (status stays "planned", left out of the unmarked list).
   // Good: its own status (planned, done, missed), marked like a task part.
-  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; status: MarkStatus; log: HabitLog; habit: BadHabit };
+  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: MarkStatus; log: HabitLog; habit: BadHabit; segment?: boolean };
 
 /** Bands and multi-day bars: only task parts and events (habit logs are never long or multi-day). */
 type LongItem = Exclude<Item, { kind: "habit" }>;
@@ -80,8 +90,8 @@ const isBackground = (i: Item) => {
 
 const snap = (m: number) => Math.round(m / SNAP) * SNAP;
 const clampMin = (m: number) => Math.max(START_H * 60, Math.min(END_H * 60, m));
-const itemStart = (i: Item) => timeToMinutes(i.startTime!);
-const itemEnd = (i: Item) => (i.endTime ? timeToMinutes(i.endTime) : itemStart(i) + 60);
+const itemStart = (i: Item) => i.startMin!;
+const itemEnd = (i: Item) => i.endMin!;
 
 function useIsMobile(): boolean {
   const [m, setM] = useState(() => window.matchMedia("(max-width: 767px)").matches);
@@ -396,7 +406,9 @@ export default function CalendarPage() {
     return () => ro.disconnect();
   }, []);
   const dates = weekDates(week);
-  const { events, setEvents, habitLogs, setHabitLogs } = useCalendarItems(dates[0], dates[6]);
+  // Fetch through next Monday so Sunday's 00:00–03:00 spillover appears at the bottom of Sunday's column.
+  const fetchTo = addDays(dates[6], 1);
+  const { events, setEvents, habitLogs, setHabitLogs } = useCalendarItems(dates[0], fetchTo);
   const holidays = useHolidays(dates[0], dates[6]);
   const shownDays = [0, 1, 2, 3, 4, 5, 6];
   // "Sprint görevleri" side panel: default open on wide screens; the choice is remembered on this device.
@@ -420,14 +432,14 @@ export default function CalendarPage() {
   const v = state.versions;
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 7 * HOUR_PX });
+    scrollRef.current?.scrollTo({ top: (7 - START_H) * HOUR_PX });
     const t = setInterval(() => setNowMin(nowMinutes()), 60_000);
     return () => clearInterval(t);
   }, []);
 
   // Tasks of weeks outside the open sprints (closed sprints) come from the server.
   useEffect(() => {
-    void api.get<Task[]>(`/api/calendar?from=${dates[0]}&to=${dates[6]}`).then(setFetchedTasks);
+    void api.get<Task[]>(`/api/calendar?from=${dates[0]}&to=${fetchTo}`).then(setFetchedTasks);
   }, [week, v["task.delete"], v["sprint.changed"]]);
 
 
@@ -443,55 +455,96 @@ export default function CalendarPage() {
     for (const t of tasksById.values()) {
       if (!matchesView(t, state.view) || t.cancelledAt) continue;
       for (const b of t.blocks) {
-        if (b.date > dates[6] || (b.endDate ?? b.date) < dates[0]) continue;
-        if (b.endDate && b.startTime) {
-          // Timed multi-day part: one piece per shown day, like a multi-day event.
-          for (const day of dates) {
-            if (day < b.date || day > b.endDate) continue;
-            const start = day === b.date ? b.startTime : "00:00";
-            const end = day === b.endDate ? (b.endTime ?? "23:59") : "23:59";
-            if (end <= start) continue;
-            out.push({ key: `b${b.id}@${day}`, kind: "block", date: day, endDate: null, startTime: start, endTime: end, status: b.status, block: b, task: t, segment: true });
+        if (b.date > fetchTo || (b.endDate ?? b.date) < dates[0]) continue;
+        if (b.startTime) {
+          for (const s of projectTimedSpan({ date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime }, dates, 60)) {
+            out.push({
+              key: s.clipped ? `b${b.id}@${s.visualDate}` : `b${b.id}`,
+              kind: "block",
+              date: s.visualDate,
+              endDate: null,
+              startTime: b.startTime,
+              endTime: b.endTime,
+              startMin: s.startMin,
+              endMin: s.endMin,
+              status: b.status,
+              block: b,
+              task: t,
+              segment: s.clipped,
+            });
           }
           continue;
         }
-        out.push({ key: `b${b.id}`, kind: "block", date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime, status: b.status, block: b, task: t });
+        if (b.date > dates[6] || (b.endDate ?? b.date) < dates[0]) continue;
+        out.push({ key: `b${b.id}`, kind: "block", date: b.date, endDate: b.endDate, startTime: null, endTime: null, status: b.status, block: b, task: t });
       }
     }
     for (const e of events) {
       if (!eventMatchesView(e, state.view)) continue;
-      if (e.endDate && e.startTime) {
-        // Timed multi-day event: one piece per shown day on the hour grid.
-        for (const day of dates) {
-          if (day < e.date || day > e.endDate) continue;
-          const start = day === e.date ? e.startTime : "00:00";
-          const end = day === e.endDate ? (e.endTime ?? "23:59") : "23:59";
-          if (end <= start) continue; // e.g. ends at 00:00
-          out.push({ key: `e${e.id}@${day}`, kind: "event", date: day, endDate: null, startTime: start, endTime: end, status: e.status, event: e, segment: true });
+      if (e.startTime) {
+        for (const s of projectTimedSpan({ date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime }, dates, 60)) {
+          out.push({
+            key: s.clipped ? `e${e.id}@${s.visualDate}` : `e${e.id}`,
+            kind: "event",
+            date: s.visualDate,
+            endDate: null,
+            startTime: e.startTime,
+            endTime: e.endTime,
+            startMin: s.startMin,
+            endMin: s.endMin,
+            status: e.status,
+            event: e,
+            segment: s.clipped,
+          });
         }
         continue;
       }
-      out.push({ key: `e${e.id}`, kind: "event", date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime, status: e.status, event: e });
+      if (e.date > dates[6] || (e.endDate ?? e.date) < dates[0]) continue;
+      out.push({ key: `e${e.id}`, kind: "event", date: e.date, endDate: e.endDate, startTime: null, endTime: null, status: e.status, event: e });
     }
     const habits = new Map(state.habits.map((h) => [h.id, h]));
     for (const l of habitLogs) {
       const habit = habits.get(l.habitId);
       if (!habit || (typeof state.view === "number" ? l.userId !== state.view : state.view === "shared")) continue;
-      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime, status: habit.kind === "good" ? l.status : "planned", log: l, habit });
+      const status = habit.kind === "good" ? l.status : "planned";
+      if (l.startTime) {
+        for (const s of projectTimedSpan({ date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime }, dates, 60)) {
+          out.push({
+            key: s.clipped ? `h${l.id}@${s.visualDate}` : `h${l.id}`,
+            kind: "habit",
+            date: s.visualDate,
+            endDate: null,
+            startTime: l.startTime,
+            endTime: l.endTime,
+            startMin: s.startMin,
+            endMin: s.endMin,
+            status,
+            log: l,
+            habit,
+            segment: s.clipped,
+          });
+        }
+        continue;
+      }
+      if (l.date < dates[0] || l.date > dates[6]) continue;
+      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: null, endTime: null, status, log: l, habit });
     }
     return out;
   }, [tasksById, events, habitLogs, state.habits, state.view, week]);
 
-  // A multi-day event counts once (its first shown piece), judged by the whole event.
+  // Each multi-piece item counts once (its first shown piece), judged by the real stored date and time.
   const unmarked = useMemo(
     () =>
       items.filter((i) => {
-        if (i.kind === "habit") return i.habit.kind === "good" && isUnmarked(i, state.today, nowMin);
-        if (i.kind === "event" && i.segment)
-          return items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i && isUnmarked(i.event, state.today, nowMin);
-        if (i.kind === "block" && i.segment)
-          return items.find((x) => x.kind === "block" && x.block.id === i.block.id) === i && isUnmarked(i.block, state.today, nowMin);
-        return isUnmarked(i, state.today, nowMin);
+        if (i.kind === "habit")
+          return (
+            i.habit.kind === "good" &&
+            (!i.segment || items.find((x) => x.kind === "habit" && x.log.id === i.log.id) === i) &&
+            isUnmarked(i.log, state.today, nowMin)
+          );
+        if (i.kind === "event")
+          return (!i.segment || items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i) && isUnmarked(i.event, state.today, nowMin);
+        return (!i.segment || items.find((x) => x.kind === "block" && x.block.id === i.block.id) === i) && isUnmarked(i.block, state.today, nowMin);
       }),
     [items, state.today, nowMin],
   );
@@ -532,19 +585,20 @@ export default function CalendarPage() {
   };
 
   // Local updates so a drag result shows at once; the server answer (SSE) follows.
-  const moveLocal = (it: Item, patch: { date: string; startTime: string | null; endTime: string | null }) => {
+  const moveLocal = (it: Item, patch: { date: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
     if (it.kind === "block") {
       const t = tasksById.get(it.task.id);
       if (!t) return;
-      const blocks = t.blocks.map((b) => (b.id === it.block.id ? { ...b, ...patch } : b));
+      const blocks = t.blocks.map((b) => (b.id === it.block.id ? { ...b, ...patch, endDate: patch.endDate ?? null } : b));
       if (state.tasks[t.id]) dispatch({ type: "task", task: { ...t, blocks } });
       else setFetchedTasks((list) => list.map((x) => (x.id === t.id ? { ...x, blocks } : x)));
       void api.patch(`/api/blocks/${it.block.id}`, patch);
     } else if (it.kind === "habit") {
-      setHabitLogs((list) => list.map((l) => (l.id === it.log.id ? { ...l, ...patch } : l)));
-      void api.patch(`/api/habit-logs/${it.log.id}`, patch);
+      const habitPatch = { date: patch.date, startTime: patch.startTime, endTime: patch.endTime };
+      setHabitLogs((list) => list.map((l) => (l.id === it.log.id ? { ...l, ...habitPatch } : l)));
+      void api.patch(`/api/habit-logs/${it.log.id}`, habitPatch);
     } else {
-      setEvents((list) => list.map((e) => (e.id === it.event.id ? { ...e, ...patch } : e)));
+      setEvents((list) => list.map((e) => (e.id === it.event.id ? { ...e, ...patch, endDate: patch.endDate ?? null } : e)));
       void api.patch(`/api/calendar-events/${it.event.id}`, patch);
     }
   };
@@ -553,14 +607,14 @@ export default function CalendarPage() {
     if (e.button !== 0 || e.target !== e.currentTarget || e.pointerType !== "mouse") return;
     const { day: d, min } = locate(e);
     gridRef.current!.setPointerCapture(e.pointerId);
-    setDrag({ kind: "create", day: d, from: min, toDay: d, to: min + 60 });
+    setDrag({ kind: "create", day: d, from: min, toDay: d, to: Math.min(min + 60, END_H * 60) });
   };
 
   const onGridClick = (e: React.MouseEvent) => {
     if (!mobile || e.target !== e.currentTarget) return;
     const { day: d, min } = locate(e);
     const start = Math.floor(min / 60) * 60;
-    setPanel({ type: "slot", slot: { date: dates[d], startTime: minutesToTime(start), endTime: minutesToTime(Math.min(start + 60, DAY_END)) } });
+    setPanel({ type: "slot", slot: visualSlotToReal(dates[d], start, Math.min(start + 60, END_H * 60), true) });
   };
 
   const startMove = (it: Item, at: { clientX: number; clientY: number }, pointerId: number, touch: boolean) => {
@@ -592,8 +646,8 @@ export default function CalendarPage() {
   const onItemDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
     lastPointer.current = e.pointerType;
-    // A day piece of a multi-day event cannot be dragged; a click opens the event.
-    const fixed = it.kind !== "habit" && it.segment;
+    // A clipped piece of a multi-day span cannot be dragged; a click opens the item.
+    const fixed = !!it.segment;
     if (e.pointerType === "mouse") {
       if (e.button !== 0) return;
       if (fixed) return void openItem(it);
@@ -623,7 +677,7 @@ export default function CalendarPage() {
   const onResizeDown = (it: Item) => (e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.pointerType !== "mouse") return;
-    if (it.kind !== "habit" && it.segment) return;
+    if (it.segment) return;
     gridRef.current!.setPointerCapture(e.pointerId);
     setDrag({ kind: "resize", item: it, day: dates.indexOf(it.date), start: itemStart(it), end: itemEnd(it) });
   };
@@ -652,17 +706,16 @@ export default function CalendarPage() {
     if (!drag) return;
     const d = dates[drag.day];
     if (drag.kind === "create") {
-      const endDate = drag.toDay !== drag.day ? dates[drag.toDay] : null;
-      setPanel({ type: "slot", slot: { date: d, endDate, startTime: minutesToTime(drag.from), endTime: minutesToTime(Math.min(drag.to, DAY_END)) } });
+      setPanel({ type: "slot", slot: visualSpanToReal(d, drag.from, dates[drag.toDay], drag.to) });
     } else if (drag.kind === "resize") {
-      moveLocal(drag.item, { date: drag.item.date, startTime: drag.item.startTime, endTime: minutesToTime(Math.min(drag.end, DAY_END)) });
+      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.end, drag.item.kind !== "habit"));
     } else if (!drag.moved) {
       if (!drag.touch) openItem(drag.item);
     } else {
       // A tap may still fire a click after the move ends: ignore it once.
       justMoved.current = true;
       window.setTimeout(() => (justMoved.current = false), 400);
-      moveLocal(drag.item, { date: d, startTime: minutesToTime(drag.start), endTime: minutesToTime(Math.min(drag.start + drag.dur, DAY_END)) });
+      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.start + drag.dur, drag.item.kind !== "habit"));
     }
     setDrag(null);
   };
@@ -677,7 +730,7 @@ export default function CalendarPage() {
       return;
     }
     const { day: d, min } = locate(e);
-    void api.post(`/api/tasks/${id}/blocks`, { date: dates[d], startTime: minutesToTime(min), endTime: minutesToTime(Math.min(min + 60, DAY_END)) });
+    void api.post(`/api/tasks/${id}/blocks`, visualSlotToReal(dates[d], min, Math.min(min + 60, END_H * 60), true));
   };
 
   const colWidth = `${100 / shownDays.length}%`;
@@ -811,11 +864,21 @@ export default function CalendarPage() {
           <div>
             <div className="flex">
               <div className="relative w-11 shrink-0 border-r" style={{ height: GRID_H }}>
-                {Array.from({ length: END_H - START_H }, (_, h) => (
-                  <span key={h} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted-foreground" style={{ top: h * HOUR_PX }}>
-                    {h > 0 && `${String(START_H + h).padStart(2, "0")}:00`}
-                  </span>
-                ))}
+                {Array.from({ length: END_H - START_H }, (_, h) => {
+                  const hour = START_H + h;
+                  return (
+                    <span
+                      key={h}
+                      className={cn(
+                        "absolute right-1 -translate-y-1/2 text-[10px] tabular-nums",
+                        hour === 24 ? "font-medium text-foreground/80" : "text-muted-foreground",
+                      )}
+                      style={{ top: h * HOUR_PX }}
+                    >
+                      {h > 0 && formatVisualHour(hour)}
+                    </span>
+                  );
+                })}
               </div>
               <div
                 ref={gridRef}
@@ -833,12 +896,21 @@ export default function CalendarPage() {
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => onDrop(e)}
               >
+                {/* Late-night spillover zone (00:00–03:00 of the next morning). */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 border-t border-dashed border-muted-foreground/35 bg-muted/20"
+                  style={{ top: ((MIDNIGHT_MIN - START_H * 60) / 60) * HOUR_PX, height: (END_H - 24) * HOUR_PX }}
+                  aria-hidden
+                />
                 {shownDays.map((_, idx) => (
                   <div key={idx} className="pointer-events-none absolute inset-y-0 border-r last:border-r-0" style={{ left: `calc(${colWidth} * ${idx})`, width: colWidth }} />
                 ))}
-                {shownDays.map((i, idx) =>
-                  dates[i] === state.today ? <NowLine key="now" min={nowMin} left={`calc(${colWidth} * ${idx})`} width={colWidth} /> : null,
-                )}
+                {(() => {
+                  const vNow = visualNow(state.today, nowMin);
+                  return shownDays.map((i, idx) =>
+                    dates[i] === vNow.visualDate ? <NowLine key="now" min={vNow.min} left={`calc(${colWidth} * ${idx})`} width={colWidth} /> : null,
+                  );
+                })()}
                 <FocusTrack dates={dates} columns={shownDays} colWidth={colWidth} hourPx={HOUR_PX} />
                 {/* Long items (8 h or more) are a background band with a label; the label moves down when an item covers its place. */}
                 {shownDays.map((i, idx) => {
@@ -918,10 +990,11 @@ export default function CalendarPage() {
                     if (drag.kind === "create") {
                       // One dashed box per day: first day from the start, middle days whole, last day to the end.
                       const last = Math.max(idx, shownDays.indexOf(drag.toDay));
+                      const real = visualSpanToReal(dates[drag.day], drag.from, dates[drag.toDay], drag.to);
                       const label =
                         drag.toDay !== drag.day
-                          ? `${fmt(dates[drag.day], "EEE")} ${minutesToTime(drag.from)} → ${fmt(dates[drag.toDay], "EEE")} ${minutesToTime(Math.min(drag.to, DAY_END))}`
-                          : `${minutesToTime(drag.from)}–${minutesToTime(Math.min(drag.to, DAY_END))}`;
+                          ? `${fmt(real.date, "EEE")} ${real.startTime} → ${fmt(real.endDate ?? real.date, "EEE")} ${real.endTime}`
+                          : `${real.startTime}–${real.endTime}`;
                       return Array.from({ length: last - idx + 1 }, (_, k) => {
                         const from = k === 0 ? drag.from : START_H * 60;
                         const to = idx + k === last ? drag.to : END_H * 60;
@@ -938,7 +1011,14 @@ export default function CalendarPage() {
                     }
                     const start = drag.start;
                     const end = drag.kind === "move" ? drag.start + drag.dur : drag.end;
-                    const ghost = { ...drag.item, startTime: minutesToTime(start), endTime: minutesToTime(Math.min(end, DAY_END)) } as Item;
+                    const ghost = {
+                      ...drag.item,
+                      startMin: start,
+                      endMin: end,
+                      startTime: visualMinToClock(start),
+                      endTime: visualMinToClock(end === MIDNIGHT_MIN ? MIDNIGHT_MIN - 1 : end),
+                      segment: false,
+                    } as Item;
                     return (
                       <ItemBox
                         ghost
@@ -1051,7 +1131,13 @@ export default function CalendarPage() {
             />
           )}
           {panel?.type === "unmarked" && (
-            <UnmarkedPanel items={unmarked as UnmarkedItem[]} onChanged={() => setNowMin(nowMinutes())} />
+            <UnmarkedPanel
+              items={unmarked.map((i) => ({
+                ...i,
+                date: i.kind === "block" ? i.block.date : i.kind === "event" ? i.event.date : i.log.date,
+              })) as UnmarkedItem[]}
+              onChanged={() => setNowMin(nowMinutes())}
+            />
           )}
         </DialogContent>
       </Dialog>

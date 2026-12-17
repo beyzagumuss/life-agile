@@ -2,8 +2,9 @@ import type { FocusRange, FocusSegment, FocusSession } from "@shared/types.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
-import { addDays, timeToMinutes } from "@/lib/dates";
+import { addDays } from "@/lib/dates";
 import { durationLabel, localClock, localDate, useNow } from "@/lib/focus";
+import { projectTimedSpan, VISUAL_DAY_START_MIN } from "@/lib/visualDay";
 import { useStore } from "@/lib/store";
 import { BREAK_CATEGORY_LABEL, INTERRUPT_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -27,11 +28,7 @@ interface Piece {
   end: string;
 }
 
-function minuteOf(iso: string): number {
-  return timeToMinutes(localClock(iso));
-}
-
-function piecesOf(sessions: FocusSession[], now: number): Piece[] {
+function piecesOf(sessions: FocusSession[], now: number, dates: string[]): Piece[] {
   const out: Piece[] = [];
   const nowIso = new Date(now).toISOString();
   for (const session of sessions)
@@ -40,11 +37,13 @@ function piecesOf(sessions: FocusSession[], now: number): Piece[] {
       if (Date.parse(end) <= Date.parse(seg.startedAt)) continue;
       const first = localDate(seg.startedAt);
       const last = localDate(end);
-      for (let d = first; d <= last; d = addDays(d, 1)) {
-        const from = d === first ? minuteOf(seg.startedAt) : 0;
-        const to = d === last ? minuteOf(end) : 24 * 60;
-        if (to <= from) continue;
-        out.push({ key: `${seg.id}@${d}`, date: d, from, to, seg, session, end });
+      const slices = projectTimedSpan(
+        { date: first, endDate: last > first ? last : null, startTime: localClock(seg.startedAt), endTime: localClock(end) },
+        dates,
+        0,
+      );
+      for (const s of slices) {
+        out.push({ key: `${seg.id}@${s.visualDate}`, date: s.visualDate, from: s.startMin, to: s.endMin, seg, session, end });
       }
     }
   return out;
@@ -104,12 +103,12 @@ export function FocusTrack({
   hourPx: number;
 }) {
   const { state } = useStore();
-  const sessions = useMyFocusRange(dates[0], dates[dates.length - 1]);
+  const sessions = useMyFocusRange(dates[0], addDays(dates[dates.length - 1], 1));
   const live = state.me ? state.focus[state.me.id] : undefined;
   const now = useNow(30_000, !!live);
   const [activities] = useActivities();
   const names = useMemo(() => Object.fromEntries(activities.map((a) => [a.id, a.name])), [activities]);
-  const pieces = useMemo(() => piecesOf(sessions, now), [sessions, now]);
+  const pieces = useMemo(() => piecesOf(sessions, now, dates), [sessions, now, dates.join()]);
   return (
     <>
       {pieces.map((p) => {
@@ -125,7 +124,7 @@ export function FocusTrack({
                 onClick={(e) => e.stopPropagation()}
                 className="group absolute z-20 flex w-2.5 justify-center"
                 style={{
-                  top: (p.from / 60) * hourPx,
+                  top: ((p.from - VISUAL_DAY_START_MIN) / 60) * hourPx,
                   height: Math.max(((p.to - p.from) / 60) * hourPx, 2),
                   left: `calc(${colWidth} * ${idx + 1} - 14px)`,
                 }}

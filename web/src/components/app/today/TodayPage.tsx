@@ -199,14 +199,14 @@ export default function TodayPage() {
               </EmptyState>
             ) : mode === "time" ? (
               <TimeView
-                items={items}
+                items={day.timeItems}
                 date={today}
                 open={open}
                 mark={day.mark}
                 gridRef={dnd.gridRef}
                 fromRef={dnd.fromRef}
                 drag={dnd.drag}
-                onSlot={(s) => setSlot({ date: today, ...s })}
+                onSlot={(s) => setSlot(s)}
               />
             ) : (
               <div className="space-y-1.5">
@@ -257,7 +257,7 @@ export default function TodayPage() {
               onNewTask={() => {
                 const s = slot;
                 setSlot(null);
-                openNew({ date: s.date, startTime: s.startTime, endTime: s.endTime, sprintId: state.activeSprint?.id ?? null });
+                openNew({ date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime, sprintId: state.activeSprint?.id ?? null });
               }}
               onNewEvent={() => {
                 const s = slot;

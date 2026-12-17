@@ -3,13 +3,15 @@
 import type { BadHabit, CalendarEvent, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
+import { addDays } from "@/lib/dates";
 import { useCalendarItems } from "@/lib/items";
 import { isActiveWork, matchesView, useStore } from "@/lib/store";
+import { projectTimedSpan } from "@/lib/visualDay";
 
 export type DayItem =
-  | { key: string; kind: "part"; start: string | null; end: string | null; status: MarkStatus; task: Task; block: TaskBlock }
-  | { key: string; kind: "event"; start: string | null; end: string | null; status: MarkStatus; event: CalendarEvent }
-  | { key: string; kind: "habit"; start: string | null; end: string | null; status: MarkStatus; log: HabitLog; habit: BadHabit };
+  | { key: string; kind: "part"; start: string | null; end: string | null; startMin?: number; endMin?: number; clipped?: boolean; status: MarkStatus; task: Task; block: TaskBlock }
+  | { key: string; kind: "event"; start: string | null; end: string | null; startMin?: number; endMin?: number; clipped?: boolean; status: MarkStatus; event: CalendarEvent }
+  | { key: string; kind: "habit"; start: string | null; end: string | null; startMin?: number; endMin?: number; clipped?: boolean; status: MarkStatus; log: HabitLog; habit: BadHabit };
 
 export const onDay = (b: { date: string; endDate: string | null }, day: string) => b.date <= day && (b.endDate ?? b.date) >= day;
 
@@ -29,7 +31,9 @@ function byUrgency(a: Task, b: Task): number {
 
 export function useDayData(date: string) {
   const { state } = useStore();
-  const { events, setEvents, habitLogs: logs, setHabitLogs: setLogs } = useCalendarItems(date, date);
+  // Fetch through next day so the UI-only 03:00 day grid can show late-night spillover (00:00–03:00).
+  const nextDate = addDays(date, 1);
+  const { events, setEvents, habitLogs: logs, setHabitLogs: setLogs } = useCalendarItems(date, nextDate);
 
   const tasks = useMemo(() => Object.values(state.tasks).filter((t) => !t.cancelledAt && matchesView(t, state.view)), [state.tasks, state.view]);
   const habitsById = useMemo(() => new Map(state.habits.map((h) => [h.id, h])), [state.habits]);
@@ -66,6 +70,47 @@ export function useDayData(date: string) {
       out.push({ key: `h${l.id}`, kind: "habit", start: l.startTime, end: l.endTime, status: habit.kind === "good" ? l.status : "planned", log: l, habit });
     }
     return out.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.key.localeCompare(b.key));
+  }, [tasks, events, viewLogs, habitsById, date, state.view]);
+
+  // Visual-day items for the hour grid (date 03:00 -> nextDate 03:00), plus real all-day items of `date`.
+  const timeItems = useMemo<DayItem[]>(() => {
+    const out: DayItem[] = [];
+    const windowDays = [date];
+    for (const t of tasks)
+      for (const b of t.blocks) {
+        if (b.startTime) {
+          for (const s of projectTimedSpan({ date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime }, windowDays, 30)) {
+            out.push({ key: `b${b.id}`, kind: "part", start: b.startTime, end: b.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status: b.status, task: t, block: b });
+          }
+        } else if (onDay(b, date)) {
+          out.push({ key: `b${b.id}`, kind: "part", start: null, end: null, status: b.status, task: t, block: b });
+        }
+      }
+    for (const e of events) {
+      const view = state.view;
+      const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));
+      if (!mine) continue;
+      if (e.startTime) {
+        for (const s of projectTimedSpan({ date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime }, windowDays, 30)) {
+          out.push({ key: `e${e.id}`, kind: "event", start: e.startTime, end: e.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status: e.status, event: e });
+        }
+      } else if (onDay(e, date)) {
+        out.push({ key: `e${e.id}`, kind: "event", start: null, end: null, status: e.status, event: e });
+      }
+    }
+    for (const l of viewLogs) {
+      const habit = habitsById.get(l.habitId);
+      if (!habit) continue;
+      const status = habit.kind === "good" ? l.status : "planned";
+      if (l.startTime) {
+        for (const s of projectTimedSpan({ date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime }, windowDays, 30)) {
+          out.push({ key: `h${l.id}`, kind: "habit", start: l.startTime, end: l.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status, log: l, habit });
+        }
+      } else if (l.date === date) {
+        out.push({ key: `h${l.id}`, kind: "habit", start: null, end: null, status, log: l, habit });
+      }
+    }
+    return out;
   }, [tasks, events, viewLogs, habitsById, date, state.view]);
 
   // Tasks you can take: open tasks of the running week without a part on this day, most urgent first.
@@ -109,15 +154,16 @@ export function useDayData(date: string) {
     it.kind === "part" ? markPart(it.block, s) : it.kind === "event" ? markEvent(it.event, s) : markHabit(it.log, s);
 
   /** Puts a task on this day: moves its single later planned part (times kept), else adds a part (all-day or timed). */
-  const takeTask = async (t: Task, times?: { startTime: string | null; endTime: string | null }) => {
+  const takeTask = async (t: Task, times?: { date?: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
+    const targetDate = times?.date ?? date;
     const only = t.blocks.length === 1 ? t.blocks[0] : null;
     if (only && only.status === "planned" && only.date > date && !only.endDate)
-      await api.patch(`/api/blocks/${only.id}`, { date, ...(times ?? { startTime: only.startTime, endTime: only.endTime }) });
-    else await api.post(`/api/tasks/${t.id}/blocks`, { date, ...(times ?? {}) });
+      await api.patch(`/api/blocks/${only.id}`, { date: targetDate, ...(times ?? { startTime: only.startTime, endTime: only.endTime }) });
+    else await api.post(`/api/tasks/${t.id}/blocks`, { date: targetDate, ...(times ?? {}) });
   };
   /** Plans a good habit on this day for me (no time, or the given time). */
-  const planHabit = async (h: BadHabit, times?: { startTime: string | null; endTime: string | null }) => {
-    const log = await api.post<HabitLog>("/api/habit-logs", { habitId: h.id, date, status: "planned", ...(times ?? {}) });
+  const planHabit = async (h: BadHabit, times?: { date?: string; startTime: string | null; endTime: string | null }) => {
+    const log = await api.post<HabitLog>("/api/habit-logs", { habitId: h.id, date: times?.date ?? date, status: "planned", startTime: times?.startTime ?? null, endTime: times?.endTime ?? null });
     setLogs((list) => [...list.filter((l) => l.id !== log.id), log]);
     return log;
   };
@@ -131,12 +177,13 @@ export function useDayData(date: string) {
     setLogs((list) => list.filter((x) => x.id !== l.id));
     await api.del(`/api/habit-logs/${l.id}`);
   };
-  const moveHabit = (l: HabitLog, times: { startTime: string | null; endTime: string | null }) => {
-    setLogs((list) => list.map((x) => (x.id === l.id ? { ...x, ...times } : x)));
-    void api.patch(`/api/habit-logs/${l.id}`, { date, ...times });
+  const moveHabit = (l: HabitLog, times: { date?: string; startTime: string | null; endTime: string | null }) => {
+    const patch = { date: times.date ?? date, startTime: times.startTime, endTime: times.endTime };
+    setLogs((list) => list.map((x) => (x.id === l.id ? { ...x, ...patch } : x)));
+    void api.patch(`/api/habit-logs/${l.id}`, patch);
   };
 
-  return { items, candidates, habitsToAdd, badHabits, myLogs, mark, takeTask, planHabit, logHabit, deleteLog, moveHabit };
+  return { items, timeItems, candidates, habitsToAdd, badHabits, myLogs, mark, takeTask, planHabit, logHabit, deleteLog, moveHabit };
 }
 
 export type DayData = ReturnType<typeof useDayData>;

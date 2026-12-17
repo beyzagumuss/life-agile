@@ -370,7 +370,7 @@ function Place({ date, day }: { date: string; day: DayData }) {
       )}
       <DndContext sensors={dnd.sensors} onDragStart={dnd.onDragStart} onDragMove={dnd.onDragMove} onDragEnd={dnd.onDragEnd} onDragCancel={dnd.onDragCancel}>
         <TimeView
-          items={day.items}
+          items={day.timeItems}
           date={date}
           open={(it) => setEditingKey(it.key === editingKey ? null : it.key)}
           mark={day.mark}

@@ -17,10 +17,21 @@ import { Check, CircleCheck, Clock, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type HTMLAttributes, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
-import { minutesToTime, shortDate } from "@/lib/dates";
+import { shortDate } from "@/lib/dates";
 import { itemTitle, type DayData, type DayItem } from "@/lib/day";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import {
+  formatVisualHour,
+  MIDNIGHT_MIN,
+  VISUAL_DAY_END_H,
+  VISUAL_DAY_END_MIN,
+  VISUAL_DAY_START_H,
+  VISUAL_DAY_START_MIN,
+  visualMinToClock,
+  visualNow,
+  visualSlotToReal,
+} from "@/lib/visualDay";
 import { kindMeta } from "../calendar/eventMeta";
 import { Assignees, CategoryDot, SpBadge, UserAvatar } from "../common";
 import {
@@ -84,10 +95,10 @@ export function DragBox({ id, disabled, className, ...rest }: { id: string; disa
   );
 }
 
-/** Drag id of a day item, or null when it cannot be dragged (events, multi-day parts). */
+/** Drag id of a day item, or null when it cannot be dragged (events, clipped multi-day parts). */
 export function dragIdOf(it: DayItem): string | null {
-  if (it.kind === "part") return it.block.endDate ? null : `part:${it.block.id}`;
-  if (it.kind === "habit") return `habit:${it.log.id}`;
+  if (it.kind === "part") return it.clipped || (it.clipped === undefined && it.block.endDate) ? null : `part:${it.block.id}`;
+  if (it.kind === "habit") return it.clipped ? null : `habit:${it.log.id}`;
   return null;
 }
 
@@ -155,7 +166,6 @@ export interface DragInfo {
 
 export const SNAP = 15;
 const HOUR_PX = 56;
-const DAY_END = 24 * 60 - 1;
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const nowMin = () => {
   const d = new Date();
@@ -198,13 +208,17 @@ export function useDayDnd(date: string, data: DayData) {
   const fromRef = useRef(7);
   const [drag, setDrag] = useState<DragInfo | null>(null);
 
-  const lengthOf = (s: string | null, e: string | null) => (s && e && e > s ? toMin(e) - toMin(s) : 60);
+  const lengthOf = (it: DayItem) => {
+    if (it.startMin != null && it.endMin != null && it.endMin > it.startMin) return it.endMin - it.startMin;
+    return it.start && it.end && it.end > it.start ? toMin(it.end) - toMin(it.start) : 60;
+  };
   const dragged = (id: string) => {
     const [kind, raw] = id.split(":");
     const n = Number(raw);
     if (kind === "part" || kind === "habit") {
-      const it = data.items.find((i) => (kind === "part" ? i.kind === "part" && i.block.id === n : i.kind === "habit" && i.log.id === n));
-      return it ? { kind, it, title: itemTitle(it), dur: lengthOf(it.start, it.end) } : null;
+      const match = (i: DayItem) => (kind === "part" ? i.kind === "part" && i.block.id === n : i.kind === "habit" && i.log.id === n);
+      const it = data.timeItems.find(match) ?? data.items.find(match);
+      return it ? { kind, it, title: itemTitle(it), dur: lengthOf(it) } : null;
     }
     if (kind === "task") {
       const t = state.tasks[n];
@@ -224,7 +238,10 @@ export function useDayDnd(date: string, data: DayData) {
     const g = gridRef.current?.getBoundingClientRect();
     if (!rect || !g) return { zone: null, min: null };
     const raw = fromRef.current * 60 + ((rect.top - g.top) / HOUR_PX) * 60;
-    return { zone: "grid", min: Math.max(0, Math.min(Math.round(raw / SNAP) * SNAP, DAY_END + 1 - Math.max(dur, SNAP))) };
+    return {
+      zone: "grid",
+      min: Math.max(VISUAL_DAY_START_MIN, Math.min(Math.round(raw / SNAP) * SNAP, VISUAL_DAY_END_MIN - Math.max(dur, SNAP))),
+    };
   };
 
   const onDragStart = (e: DragStartEvent) => {
@@ -244,18 +261,26 @@ export function useDayDnd(date: string, data: DayData) {
     if (!d) return;
     const w = where(e, d.dur);
     if (!w.zone) return;
-    const times =
-      w.zone === "grid" && w.min !== null
-        ? { startTime: minutesToTime(w.min), endTime: minutesToTime(Math.min(w.min + d.dur, DAY_END)) }
-        : { startTime: null, endTime: null };
+    const isGrid = w.zone === "grid" && w.min !== null;
     if (d.kind === "part" && d.it?.kind === "part") {
       if (w.zone === "allday" && !d.it.block.startTime) return;
-      void api.patch(`/api/blocks/${d.it.block.id}`, { date, ...times });
+      const patch = isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, true) : { date, endDate: null, startTime: null, endTime: null };
+      void api.patch(`/api/blocks/${d.it.block.id}`, patch);
     } else if (d.kind === "habit" && d.it?.kind === "habit") {
       if (w.zone === "allday" && !d.it.log.startTime) return;
-      data.moveHabit(d.it.log, times);
-    } else if (d.kind === "task" && d.task) void data.takeTask(d.task, w.zone === "grid" ? times : undefined);
-    else if (d.kind === "goodhabit" && d.habit) void data.planHabit(d.habit, w.zone === "grid" ? times : undefined);
+      const patch = isGrid
+        ? (() => {
+            const s = visualSlotToReal(date, w.min!, w.min! + d.dur, false);
+            return { date: s.date, startTime: s.startTime, endTime: s.endTime };
+          })()
+        : { date, startTime: null, endTime: null };
+      data.moveHabit(d.it.log, patch);
+    } else if (d.kind === "task" && d.task) {
+      void data.takeTask(d.task, isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, true) : undefined);
+    } else if (d.kind === "goodhabit" && d.habit) {
+      const slot = isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, false) : null;
+      void data.planHabit(d.habit, slot ? { date: slot.date, startTime: slot.startTime, endTime: slot.endTime } : undefined);
+    }
   };
 
   return { sensors, gridRef, fromRef, drag, onDragStart, onDragMove, onDragEnd, onDragCancel: () => setDrag(null) };
@@ -306,7 +331,7 @@ export function TimeView({
   fromRef: RefObject<number>;
   drag: DragInfo | null;
   /** Optional: click or drag on an empty hour slot opens the slot chooser. */
-  onSlot?: (slot: { startTime: string; endTime: string }) => void;
+  onSlot?: (slot: { date: string; endDate?: string | null; startTime: string; endTime: string }) => void;
 }) {
   const grid = useDroppable({ id: "grid" });
   const allDayZone = useDroppable({ id: "allday" });
@@ -318,15 +343,16 @@ export function TimeView({
     const t = setInterval(() => setNow(nowMin()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const isToday = state.today === date;
+  const vNow = visualNow(state.today, now);
+  const showNow = vNow.visualDate === date;
   const strip = showOwnerStrip(state);
 
   const allDay = items.filter((i) => !i.start);
   const timed = items
     .filter((i) => i.start)
     .map((it) => {
-      const s = toMin(it.start!);
-      const e = it.end && toMin(it.end) > s ? toMin(it.end) : s + 30;
+      const s = it.startMin ?? toMin(it.start!);
+      const e = it.endMin ?? (it.end && toMin(it.end) > s ? toMin(it.end) : s + 30);
       return { it, s, e };
     });
   const isLong = (x: { it: DayItem; s: number; e: number }) =>
@@ -334,11 +360,13 @@ export function TimeView({
   const bands = timed.filter(isLong);
   const placed = layout(timed.filter((x) => !isLong(x)));
 
-  // Hours shown: 07–23 at least, wider when an item (or the drag ghost) is outside.
-  const ghost = drag?.zone === "grid" && drag.min !== null ? { s: drag.min, e: Math.min(drag.min + drag.dur, DAY_END) } : null;
-  const fromH = Math.min(7, ...timed.map((x) => Math.floor(x.s / 60)), ...(isToday ? [Math.floor(now / 60)] : []));
-  const toH = Math.max(23, ...timed.map((x) => Math.ceil(x.e / 60)), ...(isToday ? [Math.ceil((now + 1) / 60)] : []));
-  const end = Math.min(24, toH);
+  // Hours shown: 07:00–03:00 (next morning) at least, earlier down to 03:00 when an item or now is earlier.
+  const ghost = drag?.zone === "grid" && drag.min !== null ? { s: drag.min, e: Math.min(drag.min + drag.dur, VISUAL_DAY_END_MIN) } : null;
+  const fromH = Math.max(
+    VISUAL_DAY_START_H,
+    Math.min(7, ...timed.map((x) => Math.floor(x.s / 60)), ...(showNow ? [Math.floor(vNow.min / 60)] : [])),
+  );
+  const end = VISUAL_DAY_END_H;
   const top = (m: number) => ((m - fromH * 60) / 60) * HOUR_PX;
   fromRef.current = fromH;
 
@@ -363,13 +391,29 @@ export function TimeView({
         className={cn("relative rounded-lg border bg-card", grid.isOver && "border-primary")}
         style={{ height: (end - fromH) * HOUR_PX }}
       >
-        {Array.from({ length: end - fromH }, (_, i) => (
-          <div key={i} className="absolute inset-x-0 border-t border-border/60 first:border-t-0" style={{ top: i * HOUR_PX }}>
-            <span className="absolute top-0.5 left-1.5 text-[10px] text-muted-foreground tabular-nums">{String(fromH + i).padStart(2, "0")}:00</span>
-            {/* Quarter-hour ticks show the snap steps while dragging. */}
-            {drag && [1, 2, 3].map((q) => <span key={q} className="absolute left-12 right-1 border-t border-dashed border-border/40" style={{ top: (q * HOUR_PX) / 4 }} />)}
-          </div>
-        ))}
+        {/* Late-night spillover zone (00:00–03:00 of the next morning). */}
+        <div
+          className="pointer-events-none absolute inset-x-0 rounded-b-lg border-t border-dashed border-muted-foreground/35 bg-muted/20"
+          style={{ top: top(MIDNIGHT_MIN), height: ((end * 60 - MIDNIGHT_MIN) / 60) * HOUR_PX }}
+          aria-hidden
+        />
+        {Array.from({ length: end - fromH }, (_, i) => {
+          const hour = fromH + i;
+          return (
+            <div key={i} className="absolute inset-x-0 border-t border-border/60 first:border-t-0" style={{ top: i * HOUR_PX }}>
+              <span
+                className={cn(
+                  "absolute top-0.5 left-1.5 text-[10px] tabular-nums",
+                  hour === 24 ? "font-medium text-foreground/80" : "text-muted-foreground",
+                )}
+              >
+                {formatVisualHour(hour)}
+              </span>
+              {/* Quarter-hour ticks show the snap steps while dragging. */}
+              {drag && [1, 2, 3].map((q) => <span key={q} className="absolute left-12 right-1 border-t border-dashed border-border/40" style={{ top: (q * HOUR_PX) / 4 }} />)}
+            </div>
+          );
+        })}
         <div
           ref={slotAreaRef}
           className="absolute inset-y-0 right-1 left-12"
@@ -392,7 +436,7 @@ export function TimeView({
             if (!creating || !onSlot) return;
             const { from, to } = creating;
             setCreating(null);
-            onSlot({ startTime: minutesToTime(from), endTime: minutesToTime(Math.min(to, DAY_END)) });
+            onSlot(visualSlotToReal(date, from, to, true));
           }}
           onPointerCancel={() => setCreating(null)}
         >
@@ -401,7 +445,7 @@ export function TimeView({
               className="pointer-events-none absolute inset-x-0 z-10 rounded-md border-2 border-dashed border-primary/60 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary tabular-nums"
               style={{ top: top(creating.from), height: Math.max(20, top(creating.to) - top(creating.from)) }}
             >
-              {minutesToTime(creating.from)}–{minutesToTime(Math.min(creating.to, DAY_END))}
+              {visualMinToClock(creating.from)}–{visualMinToClock(creating.to === MIDNIGHT_MIN ? MIDNIGHT_MIN - 1 : creating.to)}
             </div>
           )}
           {bands.map(({ it, s, e }) => {
@@ -468,12 +512,12 @@ export function TimeView({
             >
               <span className="truncate font-medium">{drag!.title}</span>
               <span className="ml-auto shrink-0 font-semibold text-primary tabular-nums">
-                {minutesToTime(ghost.s)}–{minutesToTime(ghost.e)}
+                {visualMinToClock(ghost.s)}–{visualMinToClock(ghost.e === MIDNIGHT_MIN ? MIDNIGHT_MIN - 1 : ghost.e)}
               </span>
             </div>
           )}
-          {isToday && now >= fromH * 60 && now < end * 60 && (
-            <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-red-500" style={{ top: top(now) }}>
+          {showNow && vNow.min >= fromH * 60 && vNow.min < end * 60 && (
+            <div className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-red-500" style={{ top: top(vNow.min) }}>
               <span className="absolute -top-1 -left-1 size-2.5 rounded-full bg-red-500" />
             </div>
           )}
