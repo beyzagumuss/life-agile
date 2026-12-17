@@ -210,7 +210,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const status = logStatus(habit.kind, b.status);
     // Timed habit logs (good and bad) auto-assign SP from duration unless the request sets SP.
     const sp = "sp" in b ? v.points(b.sp, "sp") : spFromDuration(startTime, endTime, date, endDate);
-    const { logId, joined } = tx(db, () => {
+    const { logId } = tx(db, () => {
       const itemId = insertItem(db, "habit", { date, endDate, startTime, endTime, status, sp });
       const newId = Number(
         db
@@ -218,13 +218,13 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
           .run(itemId, habitId, userId, note, quantity, c.get("user").id).lastInsertRowid,
       );
       const nowDay = today();
-      const m = db
+      db
         .prepare("INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, joined_date) VALUES (?, ?, 'day', ?, ?)")
         .run(habitId, userId, habit.kind === "good" ? 1 : 0, date < nowDay ? date : nowDay);
-      return { logId: newId, joined: Number(m.changes) > 0 };
+      return { logId: newId };
     });
     const log = getHabitLog(db, logId)!;
-    if (joined) emitHabits(db, c);
+    emitHabits(db, c);
     emit(c, "habitLog.upsert", log);
     logActivity(db, c, "create", "habitLog", log.id, status === "planned" ? `"${habit.name}" planladı` : `"${habit.name}" kaydı ekledi`);
     return c.json(log, 201);
@@ -262,6 +262,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
       updateItem(db, "habit", id, { date, endDate, startTime, endTime, status, sp: nextSp });
     });
     const log = getHabitLog(db, id)!;
+    if (habitId !== prev.habitId || userId !== prev.userId) emitHabits(db, c);
     emit(c, "habitLog.upsert", log);
     return c.json(log);
   });
@@ -271,6 +272,7 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const log = getHabitLog(db, id);
     if (!log) throw new HttpError(404, "not found");
     db.prepare("DELETE FROM habit_logs WHERE id = ?").run(id);
+    emitHabits(db, c);
     emit(c, "habitLog.delete", { id });
     const habit = getHabitRow(db, log.habitId);
     logActivity(db, c, "delete", "habitLog", id, `"${habit.name}" kaydını sildi`);

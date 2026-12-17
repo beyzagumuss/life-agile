@@ -1,17 +1,20 @@
 // Create / edit a habit log. A bad habit log is a fact; a good habit log can be planned, then done or missed.
 // See openwiki/habits.md.
+import { filterHabits, rankHabits } from "@shared/habits.ts";
 import { spFromDuration } from "@shared/sp.ts";
 import type { BadHabit, HabitKind, HabitLog, MarkStatus } from "@shared/types.ts";
-import { CircleCheck, Minus, Plus, Trash2, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { Check, CircleCheck, Minus, MoreHorizontal, Plus, Search, Trash2, TriangleAlert, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { fmt } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { MarkButtons, timeLabel } from "./CalendarDialogs";
 import { useConfirm } from "../ConfirmDialog";
 import { MarkProp, PeopleProp, SpProp, WhenProp } from "../ItemFields";
 
@@ -57,8 +60,18 @@ export const HABIT_KIND = {
 } as const;
 
 /** Small form to add a shared habit of one kind. */
-function NewHabit({ kind, onCreated, onCancel }: { kind: HabitKind; onCreated: (h: BadHabit) => void; onCancel?: () => void }) {
-  const [name, setName] = useState("");
+function NewHabit({
+  kind,
+  initialName = "",
+  onCreated,
+  onCancel,
+}: {
+  kind: HabitKind;
+  initialName?: string;
+  onCreated: (h: BadHabit) => void;
+  onCancel?: () => void;
+}) {
+  const [name, setName] = useState(initialName);
   const [color, setColor] = useState(HABIT_COLORS[kind][0]);
   const create = async () => {
     if (!name.trim()) return;
@@ -110,17 +123,17 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
   const me = state.me?.id;
   const kind: HabitKind = state.habits.find((h) => h.id === draft.habitId)?.kind ?? draft.kind ?? "bad";
   const K = HABIT_KIND[kind];
-  const active = state.habits
-    .filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId))
-    .sort((a, b) => {
-      const uid = draft.userId ?? me;
-      const am = uid != null && a.members.some((m) => m.userId === uid) ? 0 : 1;
-      const bm = uid != null && b.members.some((m) => m.userId === uid) ? 0 : 1;
-      return am - bm || a.id - b.id;
-    });
+  const initialActive = useMemo(
+    () =>
+      rankHabits(
+        state.habits.filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId)),
+        draft.userId ?? me,
+      ),
+    [state.habits, kind, draft.habitId, draft.userId, me],
+  );
   const initialAutoSp = spFromDuration(draft.startTime, draft.endTime, draft.date, draft.endDate);
   const [d, setD] = useState({
-    habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
+    habitId: draft.habitId ?? (initialActive.length === 1 ? initialActive[0].id : null),
     userId: draft.userId ?? me ?? null,
     date: draft.date,
     endDate: draft.endDate ?? null,
@@ -132,11 +145,47 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     // Timed habits auto-fill SP from duration; user can still override it.
     sp: draft.sp !== undefined ? draft.sp : initialAutoSp,
   });
+  const active = useMemo(
+    () =>
+      rankHabits(
+        state.habits.filter((h) => h.kind === kind && (!h.archived || h.id === draft.habitId)),
+        d.userId ?? me,
+      ),
+    [state.habits, kind, draft.habitId, d.userId, me],
+  );
   const [spManual, setSpManual] = useState(() => !!draft.id && draft.sp != null && draft.sp !== initialAutoSp);
-  const [adding, setAdding] = useState(active.length === 0);
+  const [adding, setAdding] = useState(initialActive.length === 0);
+  const [newHabitName, setNewHabitName] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
   const editing = !!draft.id;
+
+  const top3 = useMemo(() => active.slice(0, 3), [active]);
+  const selectedHabit = active.find((h) => h.id === d.habitId) ?? null;
+  const visibleChips = useMemo(
+    () => (selectedHabit && !top3.some((h) => h.id === selectedHabit.id) ? [selectedHabit, ...top3] : top3),
+    [selectedHabit, top3],
+  );
+  const hasMore = active.length > 3;
+  const matches = useMemo(() => {
+    if (!query.trim()) return active.filter((h) => !top3.some((t) => t.id === h.id));
+    return filterHabits(active, query);
+  }, [active, top3, query]);
+
+  const pickHabit = (id: number) => {
+    set({ habitId: id });
+    setSearching(false);
+    setQuery("");
+    setHighlight(0);
+  };
+
+  const quickMark = async (status: MarkStatus) => {
+    set({ status });
+    if (draft.id) await api.patch(`/api/habit-logs/${draft.id}`, { status });
+  };
 
 
   const save = async (e: { preventDefault(): void }) => {
@@ -168,35 +217,167 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
         <DialogDescription>{K.hint}</DialogDescription>
       </DialogHeader>
       <div className="space-y-4 p-4">
+        {editing && kind === "good" && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+            <span className="text-sm">
+              <span className="text-muted-foreground">Bu kayıt · </span>
+              {fmt(d.date, "d MMM EEE")} {timeLabel({ startTime: d.startTime, endTime: d.endTime })}
+            </span>
+            <div className="ml-auto">
+              <MarkButtons size="sm" status={d.status} onChange={(s) => void quickMark(s)} />
+            </div>
+          </div>
+        )}
         <div className="space-y-2">
           <Label>Alışkanlık</Label>
           <div className="flex flex-wrap gap-1.5">
-                {active.map((h) => (
+            {visibleChips.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => pickHabit(h.id)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm",
+                  d.habitId === h.id ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
+                )}
+              >
+                <span className="size-2 rounded-full" style={{ backgroundColor: h.color }} />
+                {h.name}
+              </button>
+            ))}
+            {hasMore && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearching((v) => !v);
+                  setQuery("");
+                  setHighlight(0);
+                }}
+                aria-label="Diğer alışkanlıkları ara"
+                aria-expanded={searching}
+                title="Diğer alışkanlıkları ara"
+                className={cn(
+                  "flex items-center justify-center rounded-md border px-2.5 py-1.5 text-sm",
+                  searching ? "border-foreground bg-accent" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+            )}
+          </div>
+          {searching && (
+            <div className="space-y-1.5 rounded-lg border bg-muted/20 p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+                <Input
+                  autoFocus
+                  placeholder="Alışkanlık ara…"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setHighlight(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setHighlight((i) => (matches.length ? Math.min(matches.length - 1, i + 1) : 0));
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setHighlight((i) => Math.max(0, i - 1));
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const hit = matches[highlight] ?? matches[0];
+                      if (hit) pickHabit(hit.id);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSearching(false);
+                      setQuery("");
+                    }
+                  }}
+                  className="h-9 bg-background pr-8 pl-8"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearching(false);
+                    setQuery("");
+                  }}
+                  aria-label="Aramayı kapat"
+                  className="absolute top-2 right-2 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                {matches.map((h, idx) => (
                   <button
                     key={h.id}
                     type="button"
-                    onClick={() => set({ habitId: h.id })}
+                    onMouseEnter={() => setHighlight(idx)}
+                    onClick={() => pickHabit(h.id)}
                     className={cn(
-                      "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm",
-                      d.habitId === h.id ? "border-foreground bg-accent font-medium" : "hover:bg-accent",
+                      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                      idx === highlight ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
                     )}
                   >
-                    <span className="size-2 rounded-full" style={{ backgroundColor: h.color }} />
-                    {h.name}
+                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: h.color }} />
+                    <span className="flex-1 truncate">{h.name}</span>
+                    {d.habitId === h.id && <Check className="size-3.5 text-muted-foreground" />}
                   </button>
                 ))}
-          </div>
+                {matches.length === 0 && (
+                  <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+                    <span>Eşleşen alışkanlık yok.</span>
+                    {query.trim() && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => {
+                          setNewHabitName(query.trim());
+                          setSearching(false);
+                          setQuery("");
+                          setAdding(true);
+                        }}
+                      >
+                        <Plus className="size-3" /> &ldquo;{query.trim()}&rdquo; ekle
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
           {adding ? (
             <NewHabit
               kind={kind}
-              onCancel={active.length ? () => setAdding(false) : undefined}
+              initialName={newHabitName}
+              onCancel={
+                active.length
+                  ? () => {
+                      setAdding(false);
+                      setNewHabitName("");
+                    }
+                  : undefined
+              }
               onCreated={(h) => {
                 set({ habitId: h.id });
                 setAdding(false);
+                setNewHabitName("");
               }}
             />
           ) : (
-            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAdding(true)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => {
+                setNewHabitName("");
+                setAdding(true);
+              }}
+            >
               <Plus className="size-3.5" /> Yeni alışkanlık
             </Button>
           )}
@@ -221,7 +402,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
               });
             }}
           />
-          {kind === "good" && <MarkProp status={d.status} onChange={(status) => set({ status })} />}
+          {kind === "good" && <MarkProp status={d.status} onChange={(status) => (editing ? void quickMark(status) : set({ status }))} />}
           {(state.habits.find((h) => h.id === d.habitId)?.counter || d.quantity > 1) && (
             <div className="inline-flex h-7 items-center gap-1 rounded-full border px-1.5 text-xs">
               <span className="px-1 text-muted-foreground">Adet</span>

@@ -99,6 +99,8 @@ export interface BadHabit {
   counter: boolean;
   /** People tracking this habit, each with their own target. */
   members: HabitMember[];
+  /** Log counts per userId (all statuses), used to rank most-used habits. */
+  logCounts?: Record<number, number>;
 }
 
 /**

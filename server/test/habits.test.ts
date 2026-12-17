@@ -208,3 +208,49 @@ test("overnight habit logs: logMinutes, cleanSpan endDate, and auto-SP", async (
   assert.deepEqual(span, { endDate: "2026-12-15", start: "23:00", end: "01:00" });
   assert.equal(spFromDuration(span.start, span.end, "2026-12-14", span.endDate), 3);
 });
+
+test("rankHabits orders by user usage, then total usage, then membership", async () => {
+  const { rankHabits } = await import("../../shared/habits.ts");
+  const mk = (id: number, name: string, logCounts: Record<number, number>, memberIds: number[] = []): BadHabit => ({
+    ...habit,
+    id,
+    name,
+    kind: "good",
+    logCounts,
+    members: memberIds.map((userId) => ({ userId, targetPeriod: "day", targetCount: 1, targetUnit: "count", joinedDate: "2026-11-01" })),
+  });
+  const list = [
+    mk(1, "Meditasyon", { 1: 1, 2: 10 }, [1, 2]),
+    mk(2, "Yürüyüş", { 1: 5 }, [1]),
+    mk(3, "Kitap okuma", { 1: 3, 2: 2 }, [1]),
+    mk(4, "Su içme", { 2: 4 }, [2]),
+    mk(5, "Esneme", {}, [1]),
+  ];
+  assert.deepEqual(
+    rankHabits(list, 1).map((h) => h.name),
+    ["Yürüyüş", "Kitap okuma", "Meditasyon", "Su içme", "Esneme"],
+  );
+  assert.deepEqual(
+    rankHabits(list, 2).map((h) => h.name),
+    ["Meditasyon", "Su içme", "Kitap okuma", "Yürüyüş", "Esneme"],
+  );
+});
+
+test("filterHabits folds Turkish diacritics and prioritizes prefix matches", async () => {
+  const { filterHabits } = await import("../../shared/habits.ts");
+  const list: BadHabit[] = [
+    { ...habit, id: 1, name: "Akşam yürüyüşü", kind: "good" },
+    { ...habit, id: 2, name: "Yürüyüş", kind: "good" },
+    { ...habit, id: 3, name: "Kitap okuma", kind: "good" },
+    { ...habit, id: 4, name: "Ilık duş", kind: "good" },
+  ];
+  assert.deepEqual(
+    filterHabits(list, "yuruyus").map((h) => h.name),
+    ["Yürüyüş", "Akşam yürüyüşü"],
+  );
+  assert.deepEqual(
+    filterHabits(list, "ilik dus").map((h) => h.name),
+    ["Ilık duş"],
+  );
+  assert.equal(filterHabits(list, "").length, 4);
+});

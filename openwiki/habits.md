@@ -22,7 +22,7 @@ Code: `server/src/routes/habits.ts`, `server/src/domain/habits.ts`, `web/src/com
 
 ## Calendar
 
-- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form lists only habits of that kind. A pill row below it has "Kim" (who did it), Zaman (the week ruler picker, see [calendar.md](calendar.md#date-and-time-pickers-ruler-family)) and, for good habits, Durum. Then a note. It can also add a new shared habit of that kind.
+- Add a log from the add chooser (header "Ekle", or a click/drag on an empty slot): "İyi alışkanlık" or "Kötü alışkanlık". The form shows the 3 most-used habits of that kind for the chosen person (ranked by `logCounts` via `shared/habits.ts`, plus the currently selected habit if outside the top 3). When more than 3 habits exist, a `...` button opens a live predictive search input (Turkish diacritic-folding, prefix-first matching, keyboard navigation). A pill row below it has "Kim" (who did it), Zaman (the week ruler picker, see [calendar.md](calendar.md#date-and-time-pickers-ruler-family)) and, for good habits, Durum. Then a note. It can also add a new shared habit of that kind.
 - A log shows like an event: habit color tint, a left edge (bad: dashed, with a warning icon; good: solid, with a check icon) and the photo of the person who did it. Logs without time sit in the all-day row.
 - Logs can be dragged and resized. They are never a long band or a multi-day bar.
 - Logs are not in the unmarked list and do not count as busy hours. A log with SP counts in the sprint SP of its person (planned unless missed, done when done).
@@ -83,5 +83,5 @@ A good habit works like a task part with a mark: plan it ("18:00 spor"), then ma
 - `habit_logs.status` (v16): `planned`, `done` (default, all old logs) or `missed`. POST and PATCH `/api/habit-logs` take `status`; a bad habit accepts only `done` (400 "only good habits can be planned").
 - Stats and motivation lines count only `done` logs. A planned or missed log does not make a streak.
 - Bugün and the day wizards show my good-habit logs of the day as items with ✓ / ✕, and list the habits I can still plan ([today.md](today.md)).
-- Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. The log form has "Durum" (Planlı / Yapıldı / Yapılmadı) for good habits.
+- Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. Opening a good-habit log shows the top Yapıldı / Yapılmadı bar (`MarkButtons`, saved immediately) and the "Durum" pill (Planlı / Yapıldı / Yapılmadı).
 - Notifications: a timed planned log gets the task reminder before its start ([notifications.md](notifications.md)).

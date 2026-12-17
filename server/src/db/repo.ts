@@ -242,7 +242,7 @@ function mapHabitMember(r: Row): HabitMember {
   };
 }
 
-export function mapHabit(r: Row, members: HabitMember[] = []): BadHabit {
+export function mapHabit(r: Row, members: HabitMember[] = [], logCounts: Record<number, number> = {}): BadHabit {
   return {
     id: r.id,
     name: r.name,
@@ -253,6 +253,7 @@ export function mapHabit(r: Row, members: HabitMember[] = []): BadHabit {
     sp: r.sp ?? null,
     counter: !!r.counter,
     members,
+    logCounts,
   };
 }
 
@@ -263,8 +264,14 @@ export function listHabits(db: DB): BadHabit[] {
     list.push(mapHabitMember(r));
     byHabit.set(r.habit_id, list);
   }
+  const countsByHabit = new Map<number, Record<number, number>>();
+  for (const r of db.prepare("SELECT habit_id, user_id, count(*) AS cnt FROM habit_logs GROUP BY habit_id, user_id").all() as Row[]) {
+    const counts = countsByHabit.get(r.habit_id) ?? {};
+    counts[Number(r.user_id)] = Number(r.cnt);
+    countsByHabit.set(r.habit_id, counts);
+  }
   return (db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all() as Row[]).map((r) =>
-    mapHabit(r, byHabit.get(r.id) ?? []),
+    mapHabit(r, byHabit.get(r.id) ?? [], countsByHabit.get(r.id) ?? {}),
   );
 }
 
@@ -272,7 +279,11 @@ export function getHabit(db: DB, id: number): BadHabit | null {
   const r = db.prepare("SELECT * FROM bad_habits WHERE id = ?").get(id) as Row | undefined;
   if (!r) return null;
   const members = (db.prepare("SELECT * FROM habit_members WHERE habit_id = ? ORDER BY user_id").all(id) as Row[]).map(mapHabitMember);
-  return mapHabit(r, members);
+  const logCounts: Record<number, number> = {};
+  for (const c of db.prepare("SELECT user_id, count(*) AS cnt FROM habit_logs WHERE habit_id = ? GROUP BY user_id").all(id) as Row[]) {
+    logCounts[Number(c.user_id)] = Number(c.cnt);
+  }
+  return mapHabit(r, members, logCounts);
 }
 
 export function mapHabitLog(r: Row): HabitLog {
