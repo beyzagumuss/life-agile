@@ -509,4 +509,18 @@ export const MIGRATIONS: Migration[] = [
   `
   ALTER TABLE recurring_rules ADD COLUMN day_of_month INTEGER;
   `,
+  // 25: personal API tokens for MCP access (SHA-256 hash only).
+  `
+  CREATE TABLE api_tokens (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    last_used_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    revoked_at TEXT
+  );
+  CREATE INDEX api_tokens_user ON api_tokens(user_id);
+  `,
 ];

@@ -23,6 +23,7 @@ Node process (container life_agile, port 8080)
     /auth/*        password login, setup, invites, Google OAuth, dev login, logout
     /api/*         JSON API (session required)
     /api/events    SSE stream (session required)
+    /mcp           Streamable HTTP MCP endpoint (Bearer API token required)
     static         web/dist (session required, except /giris and assets)
   realtime hub     in-memory map of SSE clients, presence
   jobs             1-minute ticker: reminders, daily backup

@@ -12,6 +12,7 @@ import { api, ApiError } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { PasswordForm, PeopleSection, SourceLink } from "./AccountSections";
 import { AvatarEditor } from "./AvatarEditor";
+import { McpTokensSection } from "./McpTokensSection";
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -349,6 +350,7 @@ export default function SettingsPage() {
         </Row>
       </Section>
       <PeopleSection />
+      <McpTokensSection />
       <Notifications />
       <Categories />
       <SourceLink />

@@ -4,12 +4,15 @@ import { extname, join, normalize, resolve } from "node:path";
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import type { User } from "../../shared/types.ts";
 import type { AppEnv } from "./auth/auth.ts";
 import { authRoutes, requireUser, SESSION_COOKIE, userFromSession } from "./auth/auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db/db.ts";
 import { setTimeZone } from "./domain/time.ts";
 import { setQuotaDb } from "./domain/quota.ts";
+import { mcpRoutes } from "./mcp/protocol.ts";
+import { ToolError, type InternalCall } from "./mcp/tools.ts";
 import { addClient } from "./realtime/hub.ts";
 import { accountRoutes } from "./routes/admin.ts";
 import { calendarRoutes } from "./routes/calendar.ts";
@@ -23,6 +26,7 @@ import { planningRoutes } from "./routes/planning.ts";
 import { profileRoutes } from "./routes/profile.ts";
 import { pushRoutes } from "./routes/push.ts";
 import { taskRoutes } from "./routes/tasks.ts";
+import { tokenRoutes } from "./routes/tokens.ts";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -39,6 +43,16 @@ const MIME: Record<string, string> = {
 
 const PUBLIC_PREFIXES = ["/_astro/", "/icons/", "/giris", "/kurulum", "/davet"];
 const PUBLIC_FILES = new Set(["/manifest.webmanifest", "/sw.js", "/favicon.svg", "/favicon.ico", "/robots.txt"]);
+
+function mountDomainRoutes(target: Hono<AppEnv>, db: DB, cfg: Config): void {
+  target.route("/", miscRoutes(db, cfg));
+  target.route("/", taskRoutes(db));
+  target.route("/", planningRoutes(db));
+  target.route("/", calendarRoutes(db));
+  target.route("/", epicRoutes(db));
+  target.route("/", habitRoutes(db));
+  target.route("/", suggestRoutes(db, cfg));
+}
 
 export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => void): Hono<AppEnv> {
   setQuotaDb(db);
@@ -79,19 +93,50 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
       }
     });
   });
-  api.route("/", miscRoutes(db, cfg));
-  api.route("/", taskRoutes(db));
-  api.route("/", planningRoutes(db));
+  mountDomainRoutes(api, db, cfg);
   api.route("/", pushRoutes(db));
-  api.route("/", calendarRoutes(db));
-  api.route("/", epicRoutes(db));
-  api.route("/", habitRoutes(db));
   api.route("/", focusRoutes(db));
-  api.route("/", suggestRoutes(db, cfg));
   api.route("/", profileRoutes(db));
   api.route("/", accountRoutes(db, cfg));
+  api.route("/", tokenRoutes(db, cfg));
   extra?.(api);
   app.route("/api", api);
+
+  // Internal domain router for MCP tool execution (bypasses cookie/Origin, keeps validation, history and SSE).
+  const internalUsers = new WeakMap<Request, User>();
+  const internalApi = new Hono<AppEnv>();
+  internalApi.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+    console.error("[mcp] internal error", err);
+    return c.json({ error: "server error" }, 500);
+  });
+  internalApi.use("*", async (c, next) => {
+    const user = internalUsers.get(c.req.raw);
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    c.set("user", user);
+    c.set("clientId", null);
+    await next();
+  });
+  mountDomainRoutes(internalApi, db, cfg);
+
+  const makeMcpCall = (user: User): InternalCall => async (method, path, payload) => {
+    const init: RequestInit = { method };
+    if (payload !== undefined) {
+      init.headers = { "content-type": "application/json" };
+      init.body = JSON.stringify(payload);
+    }
+    const req = new Request(`http://internal${path}`, init);
+    internalUsers.set(req, user);
+    const res = await internalApi.fetch(req);
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      const msg = data && typeof data === "object" && "error" in data ? String(data.error) : `HTTP ${res.status}`;
+      throw new ToolError(msg);
+    }
+    return data;
+  };
+  app.route("/mcp", mcpRoutes(db, makeMcpCall));
 
   // Static UI (web/dist). Pages need a session; assets and the login page do not.
   const root = resolve(cfg.webDist);

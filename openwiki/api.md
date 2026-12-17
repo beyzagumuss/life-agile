@@ -20,6 +20,10 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | DELETE | `/api/me/avatar` | Back to the Google photo |
 | GET | `/api/me/password` | `{hasPassword}` |
 | PUT | `/api/me/password` | `{current?, password}`. `current` is needed when a password exists |
+| GET | `/api/me/tokens` | Active personal MCP tokens (`ApiToken[]`) |
+| POST | `/api/me/tokens` | `{name}` → `{item, token, mcpUrl}`. The token is shown once |
+| DELETE | `/api/me/tokens/:id` | Revoke an own MCP token |
+| POST | `/mcp` | Streamable HTTP MCP endpoint (`Authorization: Bearer <token>`). See [mcp.md](mcp.md) |
 | GET | `/api/admin/invites` | Open invites (admin) |
 | POST | `/api/admin/invites` | `{name, email}` → `{invite, url}` (admin). The URL holds the token; it is shown once |
 | DELETE | `/api/admin/invites/:id` | Revoke an open invite (admin) |

@@ -651,3 +651,11 @@ export interface FocusRange {
   days: FocusDay[];
   sessions: FocusSession[];
 }
+
+export interface ApiToken {
+  id: number;
+  name: string;
+  prefix: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}

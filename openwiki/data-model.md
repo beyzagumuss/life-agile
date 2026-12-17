@@ -15,6 +15,9 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### sessions
 `id` (random token), `user_id`, `expires_at`.
 
+### api_tokens (v25)
+`id`, `user_id`, `name`, `token_hash` (SHA-256 of the Bearer token, unique), `token_prefix` (first 14 chars for display), `last_used_at`, `created_at`, `revoked_at`. Used by `/mcp` ([mcp.md](mcp.md)).
+
 ### categories
 `id`, `name`, `color`, `archived`. Seed: Ev, İş, Sağlık, Finans, Sosyal, Kişisel.
 

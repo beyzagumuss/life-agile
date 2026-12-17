@@ -21,6 +21,7 @@ Life Agile is a self-hosted agile board for a couple or a small group. It plans 
 | [metrics.md](metrics.md) | Dashboard metric definitions |
 | [notifications.md](notifications.md) | Web Push, reminders, scheduled jobs |
 | [api.md](api.md) | HTTP API reference |
+| [mcp.md](mcp.md) | Token-authenticated MCP server and tool catalog |
 | [deploy.md](deploy.md) | Docker install, environment, reverse proxy, backups |
 
 ## Rules
