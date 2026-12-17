@@ -21,6 +21,8 @@ Browser (PWA)
 Node process (container life_agile, port 8080)
   Hono app
     /auth/*        password login, setup, invites, Google OAuth, dev login, logout
+    /.well-known/* OAuth 2.1 protected resource and authorization server metadata
+    /oauth/*       MCP OAuth 2.1 (DCR register, consent authorize, PKCE token exchange)
     /api/*         JSON API (session required)
     /api/events    SSE stream (session required)
     /mcp           Streamable HTTP MCP endpoint (Bearer API token required)

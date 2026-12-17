@@ -79,6 +79,11 @@ function useOptions() {
   return opts;
 }
 
+function safeNext(): string {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && next.startsWith("/oauth/authorize") ? next : "/";
+}
+
 function useSubmit(run: (form: FormData) => Promise<string | null>) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,7 +93,7 @@ function useSubmit(run: (form: FormData) => Promise<string | null>) {
     const err = await run(new FormData(e.currentTarget));
     setBusy(false);
     if (err) setError(err);
-    else window.location.href = "/";
+    else window.location.href = safeNext();
   };
   return { error, busy, onSubmit };
 }
@@ -106,7 +111,7 @@ function LoginForm() {
 
   useEffect(() => {
     fetch("/api/me").then((r) => {
-      if (r.ok) window.location.href = "/";
+      if (r.ok) window.location.href = safeNext();
     });
   }, []);
   useEffect(() => {

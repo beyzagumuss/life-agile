@@ -11,6 +11,7 @@ import type { Config } from "./config.ts";
 import type { DB } from "./db/db.ts";
 import { setTimeZone } from "./domain/time.ts";
 import { setQuotaDb } from "./domain/quota.ts";
+import { oauthDiscoveryRoutes, oauthRoutes } from "./mcp/oauth.ts";
 import { mcpRoutes } from "./mcp/protocol.ts";
 import { ToolError, type InternalCall } from "./mcp/tools.ts";
 import { addClient } from "./realtime/hub.ts";
@@ -66,6 +67,8 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
   });
 
   app.get("/api/health", (c) => c.json({ ok: true }));
+  app.route("/.well-known", oauthDiscoveryRoutes(cfg));
+  app.route("/oauth", oauthRoutes(db, cfg));
   app.route("/auth", authRoutes(db, cfg));
 
   const api = new Hono<AppEnv>();
@@ -136,7 +139,7 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
     }
     return data;
   };
-  app.route("/mcp", mcpRoutes(db, makeMcpCall));
+  app.route("/mcp", mcpRoutes(db, cfg, makeMcpCall));
 
   // Static UI (web/dist). Pages need a session; assets and the login page do not.
   const root = resolve(cfg.webDist);

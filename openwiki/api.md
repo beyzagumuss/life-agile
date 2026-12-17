@@ -23,6 +23,11 @@ All `/api/*` routes need a session cookie, except `/api/health`. Write calls (`P
 | GET | `/api/me/tokens` | Active personal MCP tokens (`ApiToken[]`) |
 | POST | `/api/me/tokens` | `{name}` → `{item, token, mcpUrl}`. The token is shown once |
 | DELETE | `/api/me/tokens/:id` | Revoke an own MCP token |
+| GET | `/.well-known/oauth-protected-resource` | RFC 9728 MCP OAuth protected resource metadata |
+| GET | `/.well-known/oauth-authorization-server` | RFC 8414 OAuth 2.1 authorization server metadata |
+| POST | `/oauth/register` | RFC 7591 Dynamic Client Registration for MCP OAuth clients |
+| GET/POST | `/oauth/authorize` | OAuth 2.1 PKCE (`S256`) consent screen and authorization code grant |
+| POST | `/oauth/token` | OAuth 2.1 PKCE token exchange; issues a tracked `api_tokens` Bearer token |
 | POST | `/mcp` | Streamable HTTP MCP endpoint (`Authorization: Bearer <token>`). See [mcp.md](mcp.md) |
 | GET | `/api/admin/invites` | Open invites (admin) |
 | POST | `/api/admin/invites` | `{name, email}` → `{invite, url}` (admin). The URL holds the token; it is shown once |

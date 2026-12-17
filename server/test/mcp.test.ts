@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { createApp } from "../src/app.ts";
 import { createSession, seedUsers } from "../src/auth/auth.ts";
@@ -241,4 +242,150 @@ test("MCP tools execute end-to-end across all 5 modules and broadcast SSE", asyn
   } finally {
     unsub();
   }
+});
+
+test("MCP OAuth 2.1 discovery, DCR, PKCE authorize, token exchange, and revocation", async () => {
+  const { app, adaCookie, api, callTool, mcp } = setup();
+
+  // 401 on /mcp advertises RFC 9728 resource_metadata
+  const unauth = await mcp({ jsonrpc: "2.0", id: 1, method: "ping" });
+  assert.equal(unauth.status, 401);
+  assert.match(unauth.headers.get("www-authenticate") ?? "", /resource_metadata="https:\/\/agile\.test\/\.well-known\/oauth-protected-resource"/);
+
+  // Discovery endpoints
+  const prm = await (await app.request("/.well-known/oauth-protected-resource")).json();
+  assert.equal(prm.resource, "https://agile.test/mcp");
+  assert.deepEqual(prm.authorization_servers, ["https://agile.test"]);
+
+  const asMeta = await (await app.request("/.well-known/oauth-authorization-server")).json();
+  assert.equal(asMeta.authorization_endpoint, "https://agile.test/oauth/authorize");
+  assert.equal(asMeta.token_endpoint, "https://agile.test/oauth/token");
+  assert.equal(asMeta.registration_endpoint, "https://agile.test/oauth/register");
+  assert.deepEqual(asMeta.code_challenge_methods_supported, ["S256"]);
+
+  // Dynamic Client Registration (DCR)
+  const regRes = await app.request("/oauth/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Gemini",
+      redirect_uris: ["https://gemini.google.com/oauth/callback"],
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const reg = (await regRes.json()) as { client_id: string };
+  assert.ok(reg.client_id.startsWith("la_cli_"));
+
+  const verifier = "test-pkce-code-verifier-string-with-sufficient-entropy-123456";
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const authQs = new URLSearchParams({
+    response_type: "code",
+    client_id: reg.client_id,
+    redirect_uri: "https://gemini.google.com/oauth/callback",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "xyz123",
+    scope: "mcp",
+  }).toString();
+
+  // Signed-out user is redirected to /giris?next=...
+  const anonAuth = await app.request(`/oauth/authorize?${authQs}`);
+  assert.equal(anonAuth.status, 302);
+  assert.match(anonAuth.headers.get("location") ?? "", /^\/giris\?next=/);
+
+  // Signed-in user sees the Turkish consent page and gets a CSRF cookie
+  const consentRes = await app.request(`/oauth/authorize?${authQs}`, { headers: { cookie: adaCookie } });
+  assert.equal(consentRes.status, 200);
+  const html = await consentRes.text();
+  assert.match(html, /Gemini/);
+  const csrfMatch = /name="csrf" value="([^"]+)"/.exec(html);
+  assert.ok(csrfMatch);
+  const csrfCookie = consentRes.headers
+    .getSetCookie()
+    .map((h) => h.split(";")[0])
+    .find((kv) => kv.startsWith("la_oauth_csrf="))!;
+  assert.ok(csrfCookie);
+
+  // Approve consent
+  const approveRes = await app.request("/oauth/authorize", {
+    method: "POST",
+    headers: {
+      cookie: `${adaCookie}; ${csrfCookie}`,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      csrf: csrfMatch[1],
+      client_id: reg.client_id,
+      redirect_uri: "https://gemini.google.com/oauth/callback",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "xyz123",
+      scope: "mcp",
+      decision: "allow",
+    }).toString(),
+  });
+  assert.equal(approveRes.status, 302);
+  const redirectBack = new URL(approveRes.headers.get("location")!);
+  assert.equal(redirectBack.origin + redirectBack.pathname, "https://gemini.google.com/oauth/callback");
+  assert.equal(redirectBack.searchParams.get("state"), "xyz123");
+  const code = redirectBack.searchParams.get("code")!;
+  assert.ok(code);
+
+  // Wrong PKCE verifier is rejected
+  const badPkce = await app.request("/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: "https://gemini.google.com/oauth/callback",
+      client_id: reg.client_id,
+      code_verifier: "wrong-verifier",
+    }).toString(),
+  });
+  assert.equal(badPkce.status, 400);
+
+  // Valid PKCE exchange returns Bearer access_token
+  const tokRes = await app.request("/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: "https://gemini.google.com/oauth/callback",
+      client_id: reg.client_id,
+      code_verifier: verifier,
+    }).toString(),
+  });
+  assert.equal(tokRes.status, 200);
+  const tok = (await tokRes.json()) as { access_token: string; token_type: string };
+  assert.equal(tok.token_type, "Bearer");
+  assert.ok(tok.access_token.startsWith("la_mcp_"));
+
+  // Replaying the same authorization code fails
+  const replay = await app.request("/oauth/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: "https://gemini.google.com/oauth/callback",
+      client_id: reg.client_id,
+      code_verifier: verifier,
+    }).toString(),
+  });
+  assert.equal(replay.status, 400);
+
+  // Issued OAuth token works on /mcp and appears in Settings token list
+  const ov = await callTool(tok.access_token, "get_overview");
+  assert.equal(ov.isError, false);
+  assert.equal(ov.data.me.email, "ada@test.local");
+
+  const tokens = (await (await api("GET", "/api/me/tokens")).json()) as { id: number; name: string }[];
+  assert.equal(tokens.length, 1);
+  assert.equal(tokens[0].name, "Gemini (OAuth)");
+
+  // Revoking from Settings cuts off the OAuth MCP connection
+  await api("DELETE", `/api/me/tokens/${tokens[0].id}`);
+  assert.equal((await mcp({ jsonrpc: "2.0", id: 2, method: "ping" }, tok.access_token)).status, 401);
 });

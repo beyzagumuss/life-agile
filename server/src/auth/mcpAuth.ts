@@ -1,6 +1,7 @@
 // Bearer token authentication for the MCP endpoint. See openwiki/mcp.md.
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { User } from "../../../shared/types.ts";
+import type { Config } from "../config.ts";
 import type { AppEnv } from "./auth.ts";
 import { hashToken } from "./password.ts";
 import type { DB } from "../db/db.ts";
@@ -37,14 +38,31 @@ export function userFromApiToken(db: DB, rawToken: string | undefined): User | n
   return mapUser(row);
 }
 
+/** Resolves the public origin for OAuth metadata and WWW-Authenticate headers. */
+export function publicOrigin(c: Context, cfg: Config): string {
+  if (!cfg.publicUrlDefault) return cfg.publicUrl.replace(/\/+$/, "");
+  const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
+  const host = c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || c.req.header("host");
+  if (proto && host) return `${proto}://${host}`;
+  try {
+    return new URL(c.req.url).origin;
+  } catch {
+    return cfg.publicUrl.replace(/\/+$/, "");
+  }
+}
+
 /** Requires a valid Bearer API token for /mcp requests. */
-export function requireMcpToken(db: DB): MiddlewareHandler<AppEnv> {
+export function requireMcpToken(db: DB, cfg: Config): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const auth = c.req.header("authorization") ?? "";
     const match = /^Bearer\s+(\S+)$/i.exec(auth.trim());
     const user = userFromApiToken(db, match?.[1]);
     if (!user) {
-      c.header("WWW-Authenticate", 'Bearer realm="life-agile-mcp"');
+      const origin = publicOrigin(c, cfg);
+      c.header(
+        "WWW-Authenticate",
+        `Bearer realm="life-agile-mcp", resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+      );
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } }, 401);
     }
     c.set("user", user);

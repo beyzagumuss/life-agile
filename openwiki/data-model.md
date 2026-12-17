@@ -18,6 +18,10 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### api_tokens (v25)
 `id`, `user_id`, `name`, `token_hash` (SHA-256 of the Bearer token, unique), `token_prefix` (first 14 chars for display), `last_used_at`, `created_at`, `revoked_at`. Used by `/mcp` ([mcp.md](mcp.md)).
 
+### oauth_clients, oauth_codes (v26)
+`oauth_clients`: `client_id` (PK), `client_secret_hash`, `client_name`, `redirect_uris` (JSON array), `created_by`, `created_at`.
+`oauth_codes`: `code_hash` (PK), `client_id`, `user_id`, `redirect_uri`, `code_challenge`, `code_challenge_method` (`S256`), `scope`, `expires_at`, `used_at`, `created_at`. Single-use 5-minute codes for MCP OAuth 2.1 ([mcp.md](mcp.md)).
+
 ### categories
 `id`, `name`, `color`, `archived`. Seed: Ev, İş, Sağlık, Finans, Sosyal, Kişisel.
 

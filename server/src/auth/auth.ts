@@ -11,6 +11,7 @@ import { hashPassword, hashToken, PASSWORD_MAX, PASSWORD_MIN, RateLimiter, verif
 
 export const SESSION_COOKIE = "la_session";
 const STATE_COOKIE = "la_oauth_state";
+const OAUTH_NEXT_COOKIE = "la_oauth_next";
 const SESSION_DAYS = 30;
 const COLORS = ["#3b82f6", "#ec4899", "#10b981", "#f59e0b"];
 
@@ -164,6 +165,11 @@ export function authRoutes(db: DB, cfg: Config): Hono {
     if (claims.picture) db.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(claims.picture, user.id);
     const s = createSession(db, user.id);
     setSessionCookie(c, cfg, s.id, s.expires);
+    const next = getCookie(c, OAUTH_NEXT_COOKIE);
+    if (next && next.startsWith("/oauth/authorize")) {
+      deleteCookie(c, OAUTH_NEXT_COOKIE, { path: "/" });
+      return c.redirect(next);
+    }
     return c.redirect("/");
   });
 
@@ -173,6 +179,11 @@ export function authRoutes(db: DB, cfg: Config): Hono {
     if (!user) return c.redirect("/giris?hata=yetki");
     const s = createSession(db, user.id);
     setSessionCookie(c, cfg, s.id, s.expires);
+    const next = getCookie(c, OAUTH_NEXT_COOKIE);
+    if (next && next.startsWith("/oauth/authorize")) {
+      deleteCookie(c, OAUTH_NEXT_COOKIE, { path: "/" });
+      return c.redirect(next);
+    }
     return c.redirect("/");
   });
 

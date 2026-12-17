@@ -12,12 +12,24 @@ Life Agile exposes a Model Context Protocol (MCP) endpoint at `/mcp`. External A
 
 ## Authentication
 
+Life Agile supports two authentication methods for `/mcp`:
+
+### 1. Personal Bearer tokens (Cursor, Claude Code, Antigravity, VS Code)
 - Each user creates personal tokens in Settings (`/ayarlar` -> **MCP Erişimi**).
 - Token management uses cookie-authenticated `/api/me/tokens` routes. An MCP token cannot create, list, or revoke tokens.
 - A token has the prefix `la_mcp_` plus 32 random bytes (base64url). Only the SHA-256 hash is stored in `api_tokens`.
 - Send the token in the `Authorization: Bearer <token>` header on `/mcp`.
 - Valid requests update `api_tokens.last_used_at` (at most once per minute) and `users.last_seen_at`.
 - MCP tokens only authenticate `/mcp`. They do not authenticate `/api/*` routes.
+
+### 2. OAuth 2.1 with PKCE and Dynamic Client Registration (Gemini, Claude.ai)
+- Discovery metadata:
+  - `GET /.well-known/oauth-protected-resource` (and `/mcp` suffix)
+  - `GET /.well-known/oauth-authorization-server`
+  - Unauthenticated `/mcp` responses include `WWW-Authenticate: Bearer realm="life-agile-mcp", resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+- Dynamic Client Registration: `POST /oauth/register` (RFC 7591) registers the client in `oauth_clients`. Leave "OAuth Client ID / Secret" blank in Gemini to use DCR automatically.
+- Consent flow: `GET/POST /oauth/authorize` checks the Life Agile session (redirects to `/giris?next=...` if signed out), shows a Turkish consent screen with CSRF protection, and issues a single-use 5-minute PKCE (`S256`) code in `oauth_codes`.
+- Token exchange: `POST /oauth/token` verifies PKCE (`S256`) and creates an `api_tokens` row (`<clientName> (OAuth)`). The user sees and can revoke the OAuth connection in Settings -> **MCP Erişimi**.
 
 ## Client configuration example
 

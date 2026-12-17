@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { User } from "../../../shared/types.ts";
 import type { AppEnv } from "../auth/auth.ts";
 import { requireMcpToken } from "../auth/mcpAuth.ts";
+import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import { MCP_TOOLS, TOOL_BY_NAME, ToolError, type InternalCall } from "./tools.ts";
 
@@ -92,9 +93,19 @@ async function handleRpc(
   }
 }
 
-export function mcpRoutes(db: DB, makeCall: (user: User) => InternalCall): Hono<AppEnv> {
+export function mcpRoutes(db: DB, cfg: Config, makeCall: (user: User) => InternalCall): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use("*", requireMcpToken(db));
+
+  app.use("*", async (c, next) => {
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS");
+    c.header("Access-Control-Allow-Headers", "Authorization, Content-Type, MCP-Protocol-Version, Mcp-Session-Id");
+    c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
+    if (c.req.method === "OPTIONS") return c.body(null, 204);
+    await next();
+  });
+
+  app.use("*", requireMcpToken(db, cfg));
 
   app.post("/", async (c) => {
     let payload: unknown;
