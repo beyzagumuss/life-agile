@@ -111,6 +111,7 @@ export interface HabitLog {
   /** Who did it (or will do it). */
   userId: number;
   date: string;
+  endDate: string | null;
   startTime: string | null;
   endTime: string | null;
   note: string;

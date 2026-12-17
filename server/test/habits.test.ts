@@ -197,3 +197,14 @@ test("habitStats: daily grid from a Monday 18 weeks back, totals and missed days
   assert.equal(s.startDate, "2026-11-28");
   assert.equal(s.missedPeriods, 2);
 });
+
+test("overnight habit logs: logMinutes, cleanSpan endDate, and auto-SP", async () => {
+  const { logMinutes } = await import("../src/domain/habits.ts");
+  const { spFromDuration } = await import("../../shared/sp.ts");
+  const { cleanSpan } = await import("../src/domain/blocks.ts");
+
+  assert.equal(logMinutes("23:00", "01:00", "2026-12-14", "2026-12-15"), 120);
+  const span = cleanSpan("2026-12-14", null, "23:00", "01:00");
+  assert.deepEqual(span, { endDate: "2026-12-15", start: "23:00", end: "01:00" });
+  assert.equal(spFromDuration(span.start, span.end, "2026-12-14", span.endDate), 3);
+});

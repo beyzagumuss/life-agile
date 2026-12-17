@@ -267,7 +267,7 @@ export default function TodayPage() {
               onNewHabit={(kind) => {
                 const s = slot;
                 setSlot(null);
-                panel.open({ kind: "habit", draft: { kind, date: s.date, startTime: s.startTime, endTime: s.endTime } });
+                panel.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
               }}
             />
           )}

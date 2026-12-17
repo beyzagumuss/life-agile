@@ -281,6 +281,7 @@ export function mapHabitLog(r: Row): HabitLog {
     habitId: r.habit_id,
     userId: r.user_id ?? r.created_by,
     date: r.date,
+    endDate: r.end_date ?? null,
     startTime: r.start_time ?? null,
     endTime: r.end_time ?? null,
     note: r.note,

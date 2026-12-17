@@ -268,18 +268,12 @@ export function useDayDnd(date: string, data: DayData) {
       void api.patch(`/api/blocks/${d.it.block.id}`, patch);
     } else if (d.kind === "habit" && d.it?.kind === "habit") {
       if (w.zone === "allday" && !d.it.log.startTime) return;
-      const patch = isGrid
-        ? (() => {
-            const s = visualSlotToReal(date, w.min!, w.min! + d.dur, false);
-            return { date: s.date, startTime: s.startTime, endTime: s.endTime };
-          })()
-        : { date, startTime: null, endTime: null };
+      const patch = isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, true) : { date, endDate: null, startTime: null, endTime: null };
       data.moveHabit(d.it.log, patch);
     } else if (d.kind === "task" && d.task) {
       void data.takeTask(d.task, isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, true) : undefined);
     } else if (d.kind === "goodhabit" && d.habit) {
-      const slot = isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, false) : null;
-      void data.planHabit(d.habit, slot ? { date: slot.date, startTime: slot.startTime, endTime: slot.endTime } : undefined);
+      void data.planHabit(d.habit, isGrid ? visualSlotToReal(date, w.min!, w.min! + d.dur, true) : undefined);
     }
   };
 

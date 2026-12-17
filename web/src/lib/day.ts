@@ -66,8 +66,11 @@ export function useDayData(date: string) {
     // Both good and bad habit logs of the day (bad habits stay unmarked facts on the grid/list).
     for (const l of viewLogs) {
       const habit = habitsById.get(l.habitId);
-      if (!habit || l.date !== date) continue;
-      out.push({ key: `h${l.id}`, kind: "habit", start: l.startTime, end: l.endTime, status: habit.kind === "good" ? l.status : "planned", log: l, habit });
+      if (!habit || !onDay(l, date)) continue;
+      const multi = !!l.endDate && !!l.startTime;
+      const start = multi && date !== l.date ? "00:00" : l.startTime;
+      const end = multi && date !== l.endDate ? "23:59" : l.endTime;
+      out.push({ key: `h${l.id}`, kind: "habit", start, end, status: habit.kind === "good" ? l.status : "planned", log: l, habit });
     }
     return out.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "") || a.key.localeCompare(b.key));
   }, [tasks, events, viewLogs, habitsById, date, state.view]);
@@ -103,10 +106,10 @@ export function useDayData(date: string) {
       if (!habit) continue;
       const status = habit.kind === "good" ? l.status : "planned";
       if (l.startTime) {
-        for (const s of projectTimedSpan({ date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime }, windowDays, 30)) {
+        for (const s of projectTimedSpan({ date: l.date, endDate: l.endDate, startTime: l.startTime, endTime: l.endTime }, windowDays, 30)) {
           out.push({ key: `h${l.id}`, kind: "habit", start: l.startTime, end: l.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status, log: l, habit });
         }
-      } else if (l.date === date) {
+      } else if (onDay(l, date)) {
         out.push({ key: `h${l.id}`, kind: "habit", start: null, end: null, status, log: l, habit });
       }
     }
@@ -162,8 +165,15 @@ export function useDayData(date: string) {
     else await api.post(`/api/tasks/${t.id}/blocks`, { date: targetDate, ...(times ?? {}) });
   };
   /** Plans a good habit on this day for me (no time, or the given time). */
-  const planHabit = async (h: BadHabit, times?: { date?: string; startTime: string | null; endTime: string | null }) => {
-    const log = await api.post<HabitLog>("/api/habit-logs", { habitId: h.id, date: times?.date ?? date, status: "planned", startTime: times?.startTime ?? null, endTime: times?.endTime ?? null });
+  const planHabit = async (h: BadHabit, times?: { date?: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
+    const log = await api.post<HabitLog>("/api/habit-logs", {
+      habitId: h.id,
+      date: times?.date ?? date,
+      endDate: times?.endDate ?? null,
+      status: "planned",
+      startTime: times?.startTime ?? null,
+      endTime: times?.endTime ?? null,
+    });
     setLogs((list) => [...list.filter((l) => l.id !== log.id), log]);
     return log;
   };
@@ -177,8 +187,8 @@ export function useDayData(date: string) {
     setLogs((list) => list.filter((x) => x.id !== l.id));
     await api.del(`/api/habit-logs/${l.id}`);
   };
-  const moveHabit = (l: HabitLog, times: { date?: string; startTime: string | null; endTime: string | null }) => {
-    const patch = { date: times.date ?? date, startTime: times.startTime, endTime: times.endTime };
+  const moveHabit = (l: HabitLog, times: { date?: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
+    const patch = { date: times.date ?? date, endDate: times.endDate ?? null, startTime: times.startTime, endTime: times.endTime };
     setLogs((list) => list.map((x) => (x.id === l.id ? { ...x, ...patch } : x)));
     void api.patch(`/api/habit-logs/${l.id}`, patch);
   };

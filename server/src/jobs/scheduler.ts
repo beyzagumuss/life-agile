@@ -155,7 +155,7 @@ export async function tick(db: DB, dbPath: string, now: LocalNow = localNow()): 
     // Good habits of the user today: planned ones work like task parts (reminder, "yapıldı mı?").
     const allHabits = db
       .prepare(
-        `SELECT l.id, h.name AS title, l.start_time, l.end_time, NULL AS end_date, l.status FROM v_habit_logs l
+        `SELECT l.id, h.name AS title, l.start_time, l.end_time, l.end_date, l.status FROM v_habit_logs l
          JOIN bad_habits h ON h.id = l.habit_id
          WHERE l.date = ? AND l.user_id = ? AND h.kind = 'good'
          ORDER BY coalesce(l.start_time, '')`,

@@ -299,7 +299,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
 /** Stats of active habits: for one person (only habits they track, using their goal) or all people combined (with the goal of the only member, when there is one). */
 export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
   const logs = db.prepare(
-    `SELECT date, start_time, end_time, quantity FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
+    `SELECT date, end_date, start_time, end_time, quantity FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
   );
   return listHabits(db)
     .filter((h) => !h.archived && (userId == null || h.members.some((m) => m.userId === userId)))
@@ -307,9 +307,9 @@ export function activeHabitStats(db: DB, todayDate: string, userId: number | nul
       const member = userId != null ? h.members.find((m) => m.userId === userId) : h.members.length === 1 ? h.members[0] : undefined;
       return habitStats(
         h,
-        (logs.all(h.id, todayDate) as { date: string; start_time: string | null; end_time: string | null; quantity: number }[]).map((r) => ({
+        (logs.all(h.id, todayDate) as { date: string; end_date: string | null; start_time: string | null; end_time: string | null; quantity: number }[]).map((r) => ({
           date: r.date,
-          minutes: logMinutes(r.start_time, r.end_time),
+          minutes: logMinutes(r.start_time, r.end_time, r.date, r.end_date),
           quantity: Math.max(1, Number(r.quantity ?? 1)),
         })),
         todayDate,

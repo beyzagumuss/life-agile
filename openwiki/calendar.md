@@ -59,7 +59,7 @@ All date and time inputs of the app use one set of parts in `When.tsx`. No form 
 
 | Mode | Component | Where |
 |---|---|---|
-| Span: day strip + ruler | `WhenFields` | Task parts (`TaskParts.tsx`), new task, event form, habit log form (`oneDay`) |
+| Span: day strip + ruler | `WhenFields` | Task parts (`TaskParts.tsx`), new task, event form, habit log form |
 | Time only: ruler of one day | `TimeRangeFields` | Repeating rule times (`RecurringPage.tsx`), "Yaptım" rows of the day wizard |
 | Day only: day strip + month popup | `DayFields` | Due date "Son tarih" |
 
@@ -75,7 +75,7 @@ The span picker, top to bottom:
    - The change is sent once, on release.
 3. Summary line with duration and two time fields for exact input. Clearing the start time removes the time (and `endDate`) to make a single-day all-day item.
 
-`oneDay` (habit logs, repeating events) keeps the end on the start day. An open part picker stays open after each save (the part row follows the saved values).
+`oneDay` (repeating events) keeps the end on the start day. An open part picker stays open after each save (the part row follows the saved values).
 
 ### Shared form fields
 

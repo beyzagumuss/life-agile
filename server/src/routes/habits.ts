@@ -6,10 +6,11 @@ import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
 import { getHabit, getHabitLog, listHabits, mapHabitLog } from "../db/repo.ts";
+import { cleanSpan } from "../domain/blocks.ts";
 import { motivationMessages } from "../domain/habits.ts";
 import { activeHabitStats } from "../domain/metrics.ts";
 import { addDays, today } from "../domain/time.ts";
-import { body, emit, HttpError, idParam, logActivity, v, type C } from "./common.ts";
+import { body, emit, HttpError, idParam, logActivity, spanEnd, v, type C } from "./common.ts";
 
 const DEFAULT_COLOR = { bad: "#ef4444", good: "#10b981" } as const;
 
@@ -47,12 +48,17 @@ function getHabitRow(db: DB, id: number): Row {
   return r;
 }
 
-/** Start and end time: end needs a start and must be after it (else it is dropped). */
-function times(b: Record<string, any>, prev?: { startTime: string | null; endTime: string | null }) {
-  const startTime = "startTime" in b ? v.time(b.startTime, "startTime") : (prev?.startTime ?? null);
-  let endTime = "endTime" in b ? v.time(b.endTime, "endTime") : (prev?.endTime ?? null);
-  if (!startTime || (endTime && endTime <= startTime)) endTime = null;
-  return { startTime, endTime };
+/** Normalizes habit log span (supports overnight/multi-day spans via cleanSpan). */
+function times(
+  date: string,
+  b: Record<string, any>,
+  prev?: { date: string; endDate: string | null; startTime: string | null; endTime: string | null },
+) {
+  const startRaw = "startTime" in b ? v.time(b.startTime, "startTime") : (prev?.startTime ?? null);
+  const endRaw = "endTime" in b ? v.time(b.endTime, "endTime") : (prev?.endTime ?? null);
+  const endDateRaw = "endDate" in b ? spanEnd(date, b.endDate) : (prev?.endDate ?? null);
+  const { endDate, start, end } = cleanSpan(date, endDateRaw, startRaw, endRaw);
+  return { endDate, startTime: start, endTime: end };
 }
 
 /** Mark of a log: a bad habit log is always done; a good habit log can be planned, done or missed. */
@@ -185,8 +191,8 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if (!from || !to || to < from) throw new HttpError(400, "from and to required");
     if (addDays(from, 62) < to) throw new HttpError(400, "range too long");
     const rows = db
-      .prepare("SELECT * FROM v_habit_logs WHERE date >= ? AND date <= ? ORDER BY date, coalesce(start_time, ''), id")
-      .all(from, to) as Row[];
+      .prepare("SELECT * FROM v_habit_logs WHERE date <= ? AND coalesce(end_date, date) >= ? ORDER BY date, coalesce(start_time, ''), id")
+      .all(to, from) as Row[];
     return c.json(rows.map(mapHabitLog));
   });
 
@@ -197,15 +203,15 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if (habit.archived_at) throw new HttpError(400, "habit archived");
     const date = v.date(b.date, "date");
     if (!date) throw new HttpError(400, "date required");
-    const { startTime, endTime } = times(b);
+    const { endDate, startTime, endTime } = times(date, b);
     const note = v.str(b.note ?? "", "note", 2000);
     const quantity = b.quantity === undefined ? 1 : v.int(b.quantity, "quantity", 1, 999, false)!;
     const userId = logUser(db, c, b.userId);
     const status = logStatus(habit.kind, b.status);
     // Timed habit logs (good and bad) auto-assign SP from duration unless the request sets SP.
-    const sp = "sp" in b ? v.points(b.sp, "sp") : spFromDuration(startTime, endTime);
+    const sp = "sp" in b ? v.points(b.sp, "sp") : spFromDuration(startTime, endTime, date, endDate);
     const { logId, joined } = tx(db, () => {
-      const itemId = insertItem(db, "habit", { date, startTime, endTime, status, sp });
+      const itemId = insertItem(db, "habit", { date, endDate, startTime, endTime, status, sp });
       const newId = Number(
         db
           .prepare("INSERT INTO habit_logs (item_id, habit_id, user_id, note, quantity, created_by) VALUES (?, ?, ?, ?, ?, ?)")
@@ -242,18 +248,18 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
       if (!d) throw new HttpError(400, "date required");
       date = d;
     }
-    const { startTime, endTime } = times(b, prev);
+    const { endDate, startTime, endTime } = times(date, b, prev);
     const note = "note" in b ? v.str(b.note ?? "", "note", 2000) : prev.note;
     const quantity = "quantity" in b ? v.int(b.quantity, "quantity", 1, 999, false)! : prev.quantity;
     const userId = "userId" in b ? logUser(db, c, b.userId) : prev.userId;
     let nextSp: number | null | undefined = "sp" in b ? v.points(b.sp, "sp") : undefined;
-    if (nextSp === undefined && (startTime !== prev.startTime || endTime !== prev.endTime)) {
-      const prevAuto = spFromDuration(prev.startTime, prev.endTime);
-      if (prev.sp === null || prev.sp === prevAuto) nextSp = spFromDuration(startTime, endTime);
+    if (nextSp === undefined && (startTime !== prev.startTime || endTime !== prev.endTime || endDate !== prev.endDate)) {
+      const prevAuto = spFromDuration(prev.startTime, prev.endTime, prev.date, prev.endDate);
+      if (prev.sp === null || prev.sp === prevAuto) nextSp = spFromDuration(startTime, endTime, date, endDate);
     }
     tx(db, () => {
       db.prepare("UPDATE habit_logs SET habit_id = ?, user_id = ?, note = ?, quantity = ? WHERE id = ?").run(habitId, userId, note, quantity, id);
-      updateItem(db, "habit", id, { date, startTime, endTime, status, sp: nextSp });
+      updateItem(db, "habit", id, { date, endDate, startTime, endTime, status, sp: nextSp });
     });
     const log = getHabitLog(db, id)!;
     emit(c, "habitLog.upsert", log);

@@ -178,10 +178,10 @@ test("bad habits: create, log on the calendar, stats, archive", async () => {
   assert.equal(mine.userId, 1);
   await call("DELETE", `/api/habit-logs/${bobs.id}`);
   assert.equal((await call("POST", "/api/habit-logs", { habitId: h.id })).status, 400);
-  const log = await (await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-16", startTime: "21:00", endTime: "20:00" })).json();
-  assert.equal(log.endTime, null); // end before start is dropped
-  const moved = await (await call("PATCH", `/api/habit-logs/${log.id}`, { date: "2026-11-17", endTime: "21:30" })).json();
-  assert.deepEqual([moved.date, moved.startTime, moved.endTime], ["2026-11-17", "21:00", "21:30"]);
+  const log = await (await call("POST", "/api/habit-logs", { habitId: h.id, date: "2026-11-16", startTime: "23:00", endTime: "01:00" })).json();
+  assert.deepEqual([log.date, log.endDate, log.startTime, log.endTime], ["2026-11-16", "2026-11-17", "23:00", "01:00"]); // overnight span
+  const moved = await (await call("PATCH", `/api/habit-logs/${log.id}`, { date: "2026-11-17", endDate: null, startTime: "21:00", endTime: "21:30" })).json();
+  assert.deepEqual([moved.date, moved.endDate, moved.startTime, moved.endTime], ["2026-11-17", null, "21:00", "21:30"]);
   const list = await (await call("GET", "/api/habit-logs?from=2026-11-16&to=2026-11-22")).json();
   assert.equal(list.length, 1);
   const m = await (await call("GET", "/api/metrics")).json();

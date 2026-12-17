@@ -22,6 +22,7 @@ export interface HabitLogDraft {
   kind?: HabitKind;
   userId?: number;
   date: string;
+  endDate?: string | null;
   startTime?: string | null;
   endTime?: string | null;
   note?: string;
@@ -117,11 +118,12 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
       const bm = uid != null && b.members.some((m) => m.userId === uid) ? 0 : 1;
       return am - bm || a.id - b.id;
     });
-  const initialAutoSp = spFromDuration(draft.startTime, draft.endTime);
+  const initialAutoSp = spFromDuration(draft.startTime, draft.endTime, draft.date, draft.endDate);
   const [d, setD] = useState({
     habitId: draft.habitId ?? (active.length === 1 ? active[0].id : null),
     userId: draft.userId ?? me ?? null,
     date: draft.date,
+    endDate: draft.endDate ?? null,
     startTime: draft.startTime ?? null,
     endTime: draft.endTime ?? null,
     note: draft.note ?? "",
@@ -142,7 +144,7 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
     if (!d.habitId || !d.userId || busy) return;
     setBusy(true);
     try {
-      const body = { habitId: d.habitId, userId: d.userId, date: d.date, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, quantity: d.quantity, ...(kind === "good" ? { status: d.status } : {}), sp: d.sp };
+      const body = { habitId: d.habitId, userId: d.userId, date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.startTime ? d.endTime : null, note: d.note, quantity: d.quantity, ...(kind === "good" ? { status: d.status } : {}), sp: d.sp };
       if (editing) await api.patch<HabitLog>(`/api/habit-logs/${draft.id}`, body);
       else await api.post<HabitLog>("/api/habit-logs", body);
       onClose();
@@ -203,14 +205,16 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
         <div className="flex flex-wrap gap-1.5">
           <PeopleProp single ids={d.userId ? [d.userId] : []} onChange={(ids) => set({ userId: ids[0] ?? null })} />
           <WhenProp
-            oneDay
-            value={{ date: d.date, endDate: null, startTime: d.startTime, endTime: d.endTime }}
+            value={{ date: d.date, endDate: d.endDate, startTime: d.startTime, endTime: d.endTime }}
             onChange={(p) => {
+              const nextDate = p.date ?? d.date;
+              const nextEndDate = "endDate" in p ? (p.endDate ?? null) : d.endDate;
               const startTime = "startTime" in p ? (p.startTime ?? null) : d.startTime;
               const endTime = "endTime" in p ? (p.endTime ?? null) : d.endTime;
-              const nextSp = !spManual ? spFromDuration(startTime, endTime) : d.sp;
+              const nextSp = !spManual ? spFromDuration(startTime, endTime, nextDate, nextEndDate) : d.sp;
               set({
-                ...(p.date ? { date: p.date } : {}),
+                date: nextDate,
+                endDate: nextEndDate,
                 startTime,
                 endTime,
                 sp: nextSp,

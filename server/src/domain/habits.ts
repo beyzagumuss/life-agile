@@ -21,10 +21,18 @@ export interface HabitTargetOptions {
   joinedDate?: string;
 }
 
-/** Log length in minutes: end - start when both are set, else 0. */
-export function logMinutes(startTime: string | null, endTime: string | null): number {
+/** Log length in minutes (supports overnight/multi-day spans via date and endDate), else 0. */
+export function logMinutes(
+  startTime: string | null,
+  endTime: string | null,
+  date?: string | null,
+  endDate?: string | null,
+): number {
   if (!startTime || !endTime) return 0;
   const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  if (date && endDate && endDate > date) {
+    return Math.max(0, daysBetween(date, endDate) * 1440 + m(endTime) - m(startTime));
+  }
   return Math.max(0, m(endTime) - m(startTime));
 }
 

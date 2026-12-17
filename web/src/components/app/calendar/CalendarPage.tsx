@@ -61,7 +61,7 @@ type Item =
   | { key: string; kind: "event"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: CalendarEvent["status"]; event: CalendarEvent; segment?: boolean }
   // A habit log. Bad: a fact, never marked (status stays "planned", left out of the unmarked list).
   // Good: its own status (planned, done, missed), marked like a task part.
-  | { key: string; kind: "habit"; date: string; endDate: null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: MarkStatus; log: HabitLog; habit: BadHabit; segment?: boolean };
+  | { key: string; kind: "habit"; date: string; endDate: string | null; startTime: string | null; endTime: string | null; startMin?: number; endMin?: number; status: MarkStatus; log: HabitLog; habit: BadHabit; segment?: boolean };
 
 /** Bands and multi-day bars: only task parts and events (habit logs are never long or multi-day). */
 type LongItem = Exclude<Item, { kind: "habit" }>;
@@ -508,7 +508,7 @@ export default function CalendarPage() {
       if (!habit || (typeof state.view === "number" ? l.userId !== state.view : state.view === "shared")) continue;
       const status = habit.kind === "good" ? l.status : "planned";
       if (l.startTime) {
-        for (const s of projectTimedSpan({ date: l.date, endDate: null, startTime: l.startTime, endTime: l.endTime }, dates, 60)) {
+        for (const s of projectTimedSpan({ date: l.date, endDate: l.endDate, startTime: l.startTime, endTime: l.endTime }, dates, 60)) {
           out.push({
             key: s.clipped ? `h${l.id}@${s.visualDate}` : `h${l.id}`,
             kind: "habit",
@@ -527,7 +527,7 @@ export default function CalendarPage() {
         continue;
       }
       if (l.date < dates[0] || l.date > dates[6]) continue;
-      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: null, startTime: null, endTime: null, status, log: l, habit });
+      out.push({ key: `h${l.id}`, kind: "habit", date: l.date, endDate: l.endDate, startTime: null, endTime: null, status, log: l, habit });
     }
     return out;
   }, [tasksById, events, habitLogs, state.habits, state.view, week]);
@@ -594,7 +594,7 @@ export default function CalendarPage() {
       else setFetchedTasks((list) => list.map((x) => (x.id === t.id ? { ...x, blocks } : x)));
       void api.patch(`/api/blocks/${it.block.id}`, patch);
     } else if (it.kind === "habit") {
-      const habitPatch = { date: patch.date, startTime: patch.startTime, endTime: patch.endTime };
+      const habitPatch = { date: patch.date, endDate: patch.endDate ?? null, startTime: patch.startTime, endTime: patch.endTime };
       setHabitLogs((list) => list.map((l) => (l.id === it.log.id ? { ...l, ...habitPatch } : l)));
       void api.patch(`/api/habit-logs/${it.log.id}`, habitPatch);
     } else {
@@ -708,14 +708,14 @@ export default function CalendarPage() {
     if (drag.kind === "create") {
       setPanel({ type: "slot", slot: visualSpanToReal(d, drag.from, dates[drag.toDay], drag.to) });
     } else if (drag.kind === "resize") {
-      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.end, drag.item.kind !== "habit"));
+      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.end, true));
     } else if (!drag.moved) {
       if (!drag.touch) openItem(drag.item);
     } else {
       // A tap may still fire a click after the move ends: ignore it once.
       justMoved.current = true;
       window.setTimeout(() => (justMoved.current = false), 400);
-      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.start + drag.dur, drag.item.kind !== "habit"));
+      moveLocal(drag.item, visualSlotToReal(d, drag.start, drag.start + drag.dur, true));
     }
     setDrag(null);
   };
@@ -1126,7 +1126,7 @@ export default function CalendarPage() {
               onNewHabit={(kind) => {
                 const s = panel.slot;
                 closePanel();
-                detail.open({ kind: "habit", draft: { kind, date: s.date, startTime: s.startTime, endTime: s.endTime } });
+                detail.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
               }}
             />
           )}
