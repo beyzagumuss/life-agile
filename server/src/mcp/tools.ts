@@ -1,5 +1,5 @@
 // Safe-mode MCP tool definitions and handlers for Life Agile. See openwiki/mcp.md.
-import type { Task, User } from "../../../shared/types.ts";
+import type { CalendarItem, RecurringRule, Task, User } from "../../../shared/types.ts";
 import { today } from "../domain/time.ts";
 
 export type InternalCall = (method: string, path: string, payload?: unknown) => Promise<unknown>;
@@ -45,6 +45,25 @@ function qs(params: Record<string, string | number | undefined | null>): string 
   return s ? `?${s}` : "";
 }
 
+/** Resolves target user filter: null when allUsers=true, explicit userId/assigneeId if given, else current user. */
+function targetUser(args: Record<string, unknown>, currentUserId: number, key = "userId"): number | null {
+  if (args.allUsers === true) return null;
+  if (typeof args[key] === "number" && Number.isInteger(args[key]) && (args[key] as number) > 0) return args[key] as number;
+  return currentUserId;
+}
+
+function filterCalendarItems(items: CalendarItem[], tasksById: Map<number, Task>, uid: number | null): CalendarItem[] {
+  if (uid === null) return items;
+  return items.filter((item) => {
+    if (item.type === "part") {
+      const task = tasksById.get(item.taskId);
+      return task ? task.assigneeIds.includes(uid) : false;
+    }
+    if (item.type === "event") return item.event.attendeeIds.includes(uid);
+    return item.log.userId === uid;
+  });
+}
+
 const SP_SCHEMA = {
   type: ["number", "null"],
   enum: [0, 0.5, 1, 2, 3, 4, 5, null],
@@ -77,32 +96,57 @@ export const MCP_TOOLS: McpTool[] = [
   },
   {
     name: "get_today",
-    description: "Get today's calendar items (task parts, events, habit logs), availability, and active sprint open tasks.",
+    description:
+      "Get today's calendar items (task parts, events, habit logs), availability, and active sprint open tasks. Defaults to the authenticated user. Pass userId for another user (see get_overview for user IDs) or allUsers: true for everyone.",
     inputSchema: {
       type: "object",
       properties: {
         date: { type: "string", description: "Optional YYYY-MM-DD date (defaults to today in app timezone)." },
+        userId: { type: "integer", description: "Optional user ID (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users (default: false)." },
       },
       additionalProperties: false,
     },
-    async run(args, { call }) {
+    async run(args, { user, call }) {
       const d = typeof args.date === "string" && args.date ? args.date : today();
-      const [items, availability, b] = await Promise.all([
-        call("GET", `/items${qs({ from: d, to: d })}`),
-        call("GET", `/availability${qs({ from: d, to: d })}`),
+      const uid = targetUser(args, user.id, "userId");
+      const [rawItems, rawAvailability, calTasks, b] = await Promise.all([
+        call("GET", `/items${qs({ from: d, to: d })}`) as Promise<CalendarItem[]>,
+        call("GET", `/availability${qs({ from: d, to: d })}`) as Promise<{ userId: number }[]>,
+        call("GET", `/calendar${qs({ from: d, to: d })}`) as Promise<Task[]>,
         call("GET", "/bootstrap") as Promise<{ activeSprint: { id: number } | null; tasks: Task[] }>,
       ]);
+      const tasksById = new Map<number, Task>();
+      for (const t of b.tasks) tasksById.set(t.id, t);
+      for (const t of calTasks) tasksById.set(t.id, t);
+
+      const items = filterCalendarItems(rawItems, tasksById, uid);
+      const availability = uid === null ? rawAvailability : rawAvailability.filter((a) => a.userId === uid);
       const activeTasks = b.activeSprint
-        ? b.tasks.filter((t) => t.sprintId === b.activeSprint!.id && !t.cancelledAt && t.status !== "done")
+        ? b.tasks.filter(
+            (t) =>
+              t.sprintId === b.activeSprint!.id &&
+              !t.cancelledAt &&
+              t.status !== "done" &&
+              (uid === null || t.assigneeIds.includes(uid)),
+          )
         : [];
-      return { date: d, activeSprint: b.activeSprint, items, availability, openSprintTasks: activeTasks };
+      return {
+        date: d,
+        filteredUserId: uid,
+        activeSprint: b.activeSprint,
+        items,
+        availability,
+        openSprintTasks: activeTasks,
+      };
     },
   },
 
   // --- Tasks & Backlog (9) ---
   {
     name: "list_tasks",
-    description: "List and filter tasks from the active sprint, planned sprint, backlog, or a specific sprint.",
+    description:
+      "List and filter tasks from the active sprint, planned sprint, backlog, or a specific sprint. Defaults to the authenticated user's tasks. Pass assigneeId for another user or allUsers: true for everyone.",
     inputSchema: {
       type: "object",
       properties: {
@@ -112,7 +156,8 @@ export const MCP_TOOLS: McpTool[] = [
           description: "Which tasks to fetch (default: active).",
         },
         sprintId: { type: "integer", description: "Fetch tasks for a specific sprint ID (overrides scope)." },
-        assigneeId: { type: "integer", description: "Filter by assignee user ID." },
+        assigneeId: { type: "integer", description: "Filter by assignee user ID (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include tasks for all users (default: false)." },
         status: { type: "string", enum: ["todo", "in_progress", "done"], description: "Filter by status." },
         epicId: { type: "integer", description: "Filter by epic ID." },
         categoryId: { type: "integer", description: "Filter by category ID." },
@@ -121,7 +166,7 @@ export const MCP_TOOLS: McpTool[] = [
       },
       additionalProperties: false,
     },
-    async run(args, { call }) {
+    async run(args, { user, call }) {
       let tasks: Task[];
       if (typeof args.sprintId === "number") {
         tasks = (await call("GET", `/sprints/${reqInt(args, "sprintId")}/tasks`)) as Task[];
@@ -140,8 +185,9 @@ export const MCP_TOOLS: McpTool[] = [
           else tasks = b.activeSprint ? b.tasks.filter((t) => t.sprintId === b.activeSprint!.id) : [];
         }
       }
+      const uid = targetUser(args, user.id, "assigneeId");
       if (!args.includeCancelled) tasks = tasks.filter((t) => !t.cancelledAt);
-      if (typeof args.assigneeId === "number") tasks = tasks.filter((t) => t.assigneeIds.includes(args.assigneeId as number));
+      if (uid !== null) tasks = tasks.filter((t) => t.assigneeIds.includes(uid));
       if (typeof args.status === "string") tasks = tasks.filter((t) => t.status === args.status);
       if (typeof args.epicId === "number") tasks = tasks.filter((t) => t.epicId === args.epicId);
       if (typeof args.categoryId === "number") tasks = tasks.filter((t) => t.categoryId === args.categoryId);
@@ -358,20 +404,33 @@ export const MCP_TOOLS: McpTool[] = [
   // --- Calendar & Availability (4) ---
   {
     name: "list_calendar_items",
-    description: "List all calendar items (task parts, events, habit logs) and availability in a date range (max 62 days).",
+    description:
+      "List calendar items (task parts, events, habit logs) and availability in a date range (max 62 days). Defaults to the authenticated user. Pass userId for another user or allUsers: true for everyone.",
     inputSchema: {
       type: "object",
       properties: {
         from: { type: "string", description: "Start date YYYY-MM-DD." },
         to: { type: "string", description: "End date YYYY-MM-DD." },
+        userId: { type: "integer", description: "Optional user ID (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users (default: false)." },
       },
       required: ["from", "to"],
       additionalProperties: false,
     },
-    async run(args, { call }) {
+    async run(args, { user, call }) {
+      const uid = targetUser(args, user.id, "userId");
       const q = qs({ from: reqStr(args, "from"), to: reqStr(args, "to") });
-      const [items, availability] = await Promise.all([call("GET", `/items${q}`), call("GET", `/availability${q}`)]);
-      return { items, availability };
+      const [rawItems, rawAvailability, calTasks] = await Promise.all([
+        call("GET", `/items${q}`) as Promise<CalendarItem[]>,
+        call("GET", `/availability${q}`) as Promise<{ userId: number }[]>,
+        call("GET", `/calendar${q}`) as Promise<Task[]>,
+      ]);
+      const tasksById = new Map<number, Task>(calTasks.map((t) => [t.id, t]));
+      return {
+        filteredUserId: uid,
+        items: filterCalendarItems(rawItems, tasksById, uid),
+        availability: uid === null ? rawAvailability : rawAvailability.filter((a) => a.userId === uid),
+      };
     },
   },
   {
@@ -477,16 +536,19 @@ export const MCP_TOOLS: McpTool[] = [
   },
   {
     name: "get_habit_stats",
-    description: "Get habit streaks and statistics for a user or the whole group.",
+    description:
+      "Get habit streaks and statistics. Defaults to the authenticated user. Pass userId for another user or allUsers: true for the whole group.",
     inputSchema: {
       type: "object",
       properties: {
-        userId: { type: "integer", description: "Optional user ID filter." },
+        userId: { type: "integer", description: "Optional user ID filter (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users (default: false)." },
       },
       additionalProperties: false,
     },
-    async run(args, { call }) {
-      const q = typeof args.userId === "number" ? qs({ userId: args.userId }) : "";
+    async run(args, { user, call }) {
+      const uid = targetUser(args, user.id, "userId");
+      const q = uid !== null ? qs({ userId: uid }) : "";
       return call("GET", `/habit-stats${q}`);
     },
   },
@@ -551,34 +613,40 @@ export const MCP_TOOLS: McpTool[] = [
   },
   {
     name: "get_sprint_report",
-    description: "Get a detailed report for a sprint: stats, burndown, open tasks, missed items, and habits.",
+    description:
+      "Get a detailed report for a sprint: stats, burndown, open tasks, missed items, and habits. Defaults to the authenticated user. Pass userId for another user or allUsers: true for everyone.",
     inputSchema: {
       type: "object",
       properties: {
         sprintId: { type: "integer" },
-        userId: { type: "integer", description: "Optional user ID filter." },
+        userId: { type: "integer", description: "Optional user ID filter (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users (default: false)." },
       },
       required: ["sprintId"],
       additionalProperties: false,
     },
-    async run(args, { call }) {
+    async run(args, { user, call }) {
       const id = reqInt(args, "sprintId");
-      const q = typeof args.userId === "number" ? qs({ userId: args.userId }) : "";
+      const uid = targetUser(args, user.id, "userId");
+      const q = uid !== null ? qs({ userId: uid }) : "";
       return call("GET", `/sprints/${id}/report${q}`);
     },
   },
   {
     name: "get_metrics",
-    description: "Get dashboard metrics (velocity, hit rate, category breakdown, habits).",
+    description:
+      "Get dashboard metrics (velocity, hit rate, category breakdown, habits). Defaults to the authenticated user. Pass userId for another user or allUsers: true for everyone.",
     inputSchema: {
       type: "object",
       properties: {
-        userId: { type: "integer", description: "Optional user ID filter." },
+        userId: { type: "integer", description: "Optional user ID filter (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users (default: false)." },
       },
       additionalProperties: false,
     },
-    async run(args, { call }) {
-      const q = typeof args.userId === "number" ? qs({ userId: args.userId }) : "";
+    async run(args, { user, call }) {
+      const uid = targetUser(args, user.id, "userId");
+      const q = uid !== null ? qs({ userId: uid }) : "";
       return call("GET", `/metrics${q}`);
     },
   },
@@ -662,10 +730,20 @@ export const MCP_TOOLS: McpTool[] = [
   // --- Recurring Rules & Categories (4) ---
   {
     name: "list_recurring_rules",
-    description: "List recurring task rules.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    async run(_args, { call }) {
-      return call("GET", "/recurring");
+    description:
+      "List recurring task rules. Defaults to the authenticated user's rules. Pass assigneeId for another user or allUsers: true for everyone.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        assigneeId: { type: "integer", description: "Optional assignee user ID (defaults to the authenticated user)." },
+        allUsers: { type: "boolean", description: "Set true to include all users' rules (default: false)." },
+      },
+      additionalProperties: false,
+    },
+    async run(args, { user, call }) {
+      const rules = (await call("GET", "/recurring")) as RecurringRule[];
+      const uid = targetUser(args, user.id, "assigneeId");
+      return uid === null ? rules : rules.filter((r) => r.assigneeIds.includes(uid));
     },
   },
   {

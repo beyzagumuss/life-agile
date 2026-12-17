@@ -389,3 +389,44 @@ test("MCP OAuth 2.1 discovery, DCR, PKCE authorize, token exchange, and revocati
   await api("DELETE", `/api/me/tokens/${tokens[0].id}`);
   assert.equal((await mcp({ jsonrpc: "2.0", id: 2, method: "ping" }, tok.access_token)).status, 401);
 });
+
+test("MCP read tools default to the authenticated user and support userId/allUsers", async () => {
+  const { ada, ece, api, callTool } = setup();
+  const { token } = (await (await api("POST", "/api/me/tokens", { name: "Gemini" })).json()) as { token: string };
+
+  const d = "2026-12-19";
+  // Create one task for Ada, one for Ece, and one shared task (in backlog, scheduled on date d).
+  await callTool(token, "create_task", { title: "Ada görevi", assigneeIds: [ada.id], date: d });
+  await callTool(token, "create_task", { title: "Ece görevi", assigneeIds: [ece.id], date: d });
+  await callTool(token, "create_task", { title: "Ortak görev", assigneeIds: [ada.id, ece.id], date: d });
+  await callTool(token, "create_calendar_event", { title: "Ece etkinliği", date: d, attendeeIds: [ece.id] });
+  await callTool(token, "set_availability", { date: d, kind: "off", userId: ece.id });
+
+  // Default get_today only returns Ada's own + shared items (excludes Ece's private task, event, availability).
+  const myDay = await callTool(token, "get_today", { date: d });
+  assert.equal(myDay.isError, false);
+  assert.equal(myDay.data.filteredUserId, ada.id);
+  assert.equal(myDay.data.items.length, 2);
+  assert.equal(myDay.data.availability.length, 0);
+
+  // Explicit userId returns Ece's items (Ece task + shared task + Ece event) and Ece's availability.
+  const eceDay = await callTool(token, "get_today", { date: d, userId: ece.id });
+  assert.equal(eceDay.isError, false);
+  assert.equal(eceDay.data.filteredUserId, ece.id);
+  assert.equal(eceDay.data.items.length, 3);
+  assert.equal(eceDay.data.availability.length, 1);
+
+  // allUsers: true returns everyone's items.
+  const allDay = await callTool(token, "get_today", { date: d, allUsers: true });
+  assert.equal(allDay.isError, false);
+  assert.equal(allDay.data.filteredUserId, null);
+  assert.equal(allDay.data.items.length, 4);
+
+  // list_tasks defaults to Ada, supports assigneeId and allUsers.
+  const myTasks = await callTool(token, "list_tasks", { scope: "backlog" });
+  assert.equal(myTasks.data.length, 2);
+  const eceTasks = await callTool(token, "list_tasks", { scope: "backlog", assigneeId: ece.id });
+  assert.equal(eceTasks.data.length, 2);
+  const allTasks = await callTool(token, "list_tasks", { scope: "backlog", allUsers: true });
+  assert.equal(allTasks.data.length, 3);
+});
