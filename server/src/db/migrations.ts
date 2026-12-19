@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { migration17 } from "./migration17.ts";
 import { migration30 } from "./migration30.ts";
 import { migration32 } from "./migration32.ts";
+import { migration33 } from "./migration33.ts";
 
 export type Migration = string | ((db: DatabaseSync) => void);
 
@@ -622,4 +623,6 @@ export const MIGRATIONS: Migration[] = [
   `,
   // 32: extend global master_templates to categories & ordinary presets and merge same-group duplicates.
   migration32,
+  // 33: Vision Board infinite canvas tables (vision_images and vision_items).
+  migration33,
 ];

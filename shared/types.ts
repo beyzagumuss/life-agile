@@ -558,6 +558,25 @@ export interface Metrics {
   habits: HabitStats[];
 }
 
+export type VisionItemKind = "note" | "image" | "epic";
+
+export interface VisionItem {
+  id: number;
+  groupId: number;
+  kind: VisionItemKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  zIndex: number;
+  title: string;
+  body: string;
+  color: string;
+  imageUrl: string | null;
+  epicId: number | null;
+  updatedAt: string;
+}
+
 export type ServerEventType =
   | "task.upsert"
   | "task.delete"
@@ -581,7 +600,9 @@ export type ServerEventType =
   | "ordinaryPresets.changed"
   | "birthdays.changed"
   | "users.changed"
-  | "focus.changed";
+  | "focus.changed"
+  | "vision.upsert"
+  | "vision.delete";
 
 export interface ServerEvent<T = unknown> {
   type: ServerEventType;

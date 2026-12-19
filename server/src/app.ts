@@ -30,6 +30,7 @@ import { profileRoutes } from "./routes/profile.ts";
 import { pushRoutes } from "./routes/push.ts";
 import { taskRoutes } from "./routes/tasks.ts";
 import { tokenRoutes } from "./routes/tokens.ts";
+import { visionRoutes } from "./routes/vision.ts";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -55,6 +56,7 @@ function mountDomainRoutes(target: Hono<AppEnv>, db: DB, cfg: Config): void {
   target.route("/", epicRoutes(db));
   target.route("/", habitRoutes(db));
   target.route("/", suggestRoutes(db, cfg));
+  target.route("/", visionRoutes(db));
 }
 
 export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => void): Hono<AppEnv> {

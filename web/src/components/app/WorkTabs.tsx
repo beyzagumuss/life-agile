@@ -17,6 +17,7 @@ export const TAB_GROUPS = {
   backlog: [
     { page: "backlog", href: "/backlog", label: "Backlog" },
     { page: "epics", href: "/epikler", label: "Epikler" },
+    { page: "vision", href: "/vizyon", label: "Vision Board", shortLabel: "Vision" },
   ],
 } as const;
 
@@ -100,7 +101,14 @@ export function GroupTabs({ group, page }: { group: TabGroup; page: string }) {
               v.page === page ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {v.label}
+            {"shortLabel" in v && v.shortLabel ? (
+              <>
+                <span className="sm:hidden">{v.shortLabel}</span>
+                <span className="hidden sm:inline">{v.label}</span>
+              </>
+            ) : (
+              v.label
+            )}
           </a>
         ))}
       </nav>

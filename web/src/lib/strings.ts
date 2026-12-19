@@ -30,6 +30,7 @@ export const PAGE_LABEL: Record<string, string> = {
   backlog: "Backlog",
   recurring: "Tekrarlayanlar",
   epics: "Epikler",
+  vision: "Vision Board",
   planning: "Planlama",
   dashboard: "Dashboard",
   time: "Zaman",

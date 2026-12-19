@@ -13,6 +13,7 @@ import TodayPage from "./today/TodayPage";
 import PlanningPage from "./planning/PlanningPage";
 import RecurringPage from "./recurring/RecurringPage";
 import SettingsPage from "./settings/SettingsPage";
+import VisionPage from "./vision/VisionPage";
 import { ConfirmProvider } from "./ConfirmDialog";
 
 const PAGES: Record<string, () => React.ReactElement> = {
@@ -21,6 +22,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   today: TodayPage,
   backlog: BacklogPage,
   epics: EpicsPage,
+  vision: VisionPage,
   recurring: RecurringPage,
   planning: PlanningPage,
   dashboard: DashboardPage,
