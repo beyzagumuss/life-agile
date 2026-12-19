@@ -1,11 +1,11 @@
 // Birthdays management screen content (rendered inside SettingsSlideOver).
 // Only Name, Day, and Month are used.
 import type { Birthday } from "@shared/types.ts";
-import { Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarDays, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -41,6 +41,9 @@ export function birthdayDaysLabel(d: number): string {
   return `${d} gün sonra`;
 }
 
+const MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 function DayMonthSelect({
   day,
   month,
@@ -54,33 +57,72 @@ function DayMonthSelect({
   onMonthChange: (v: string) => void;
   triggerClass?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const m = Number(month) || 1;
+  const d = Number(day) || 1;
+  const maxDay = DAYS_IN_MONTH[m - 1] ?? 31;
+
+  const pickMonth = (nextMonth: number) => {
+    onMonthChange(String(nextMonth));
+    const max = DAYS_IN_MONTH[nextMonth - 1] ?? 31;
+    if (d > max) onDayChange(String(max));
+  };
+
   return (
-    <>
-      <Select value={day} onValueChange={onDayChange}>
-        <SelectTrigger size="sm" className={cn("w-20", triggerClass)} aria-label="Gün">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-            <SelectItem key={d} value={String(d)}>
-              {d}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select value={month} onValueChange={onMonthChange}>
-        <SelectTrigger size="sm" className={cn("w-28", triggerClass)} aria-label="Ay">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {MONTHS.map((m, i) => (
-            <SelectItem key={m} value={String(i + 1)}>
-              {m}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={cn("min-w-32 justify-start gap-1.5 font-normal tabular-nums", triggerClass)}>
+          <CalendarDays className="size-3.5 text-muted-foreground" />
+          <span>
+            {d} {MONTHS[m - 1]}
+          </span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 space-y-3 p-3">
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Ay</p>
+          <div className="grid grid-cols-4 gap-1">
+            {MONTHS_SHORT.map((label, idx) => {
+              const val = idx + 1;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => pickMonth(val)}
+                  className={cn(
+                    "h-7 rounded-md text-xs transition-colors",
+                    val === m ? "bg-primary font-medium text-primary-foreground" : "hover:bg-accent",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Gün</p>
+          <div className="grid grid-cols-7 gap-1">
+            {Array.from({ length: maxDay }, (_, i) => i + 1).map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => {
+                  onDayChange(String(val));
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-md text-xs tabular-nums transition-colors",
+                  val === d ? "bg-primary font-medium text-primary-foreground" : "hover:bg-accent",
+                )}
+              >
+                {val}
+              </button>
+            ))}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
