@@ -18,7 +18,7 @@ export function useCalendarItems(from: string, to: string) {
         setHabitLogs(items.flatMap((i) => (i.type === "habit" ? [i.log] : [])));
       })
       .catch(() => {});
-  }, [from, to]);
+  }, [from, to, state.activeGroupId]);
   useEffect(load, [
     load,
     v["calendarEvent.upsert"],

@@ -22,6 +22,7 @@ import {
   syncFutureEvents,
   updateEvent,
 } from "../domain/events.ts";
+import { visibleGroupIdsFor } from "../domain/groups.ts";
 import { generateOccurrences, ruleHitsDate } from "../domain/recurrence.ts";
 import { addDays, today } from "../domain/time.ts";
 import { body, emit, HttpError, idParam, logActivity, shortTitle, spanEnd, v, type C } from "./common.ts";
@@ -50,21 +51,37 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
   app.get("/calendar-events", (c) => {
     const { from, to } = range(c);
     materializeEvents(db, from, to);
-    return c.json(listEvents(db, from, to));
+    return c.json(listEvents(db, from, to, c.get("groupId")));
   });
 
   // All calendar items of a range in one list: task parts, events and habit logs (overlap with [from, to]).
   app.get("/items", (c) => {
     const { from, to } = range(c);
+    const gid = c.get("groupId");
     materializeEvents(db, from, to);
-    const overlap = "date <= ? AND coalesce(end_date, date) >= ? ORDER BY date, coalesce(start_time, ''), id";
-    const parts = (db.prepare(`SELECT * FROM v_task_blocks WHERE ${overlap}`).all(to, from) as Record<string, any>[]).map(
-      (r): CalendarItem => ({ type: "part", taskId: r.task_id, block: mapBlock(r) }),
-    );
-    const events = listEvents(db, from, to).map((event): CalendarItem => ({ type: "event", event }));
-    const logs = (db.prepare(`SELECT * FROM v_habit_logs WHERE ${overlap}`).all(to, from) as Record<string, any>[]).map(
-      (r): CalendarItem => ({ type: "habit", log: mapHabitLog(r) }),
-    );
+    const taskGids = visibleGroupIdsFor(db, gid, "sync_tasks");
+    const taskPh = taskGids.map(() => "?").join(",");
+    const habitGids = visibleGroupIdsFor(db, gid, "sync_habits");
+    const habitPh = habitGids.map(() => "?").join(",");
+    const parts = (
+      db
+        .prepare(
+          `SELECT b.* FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
+           WHERE (t.group_id IN (${taskPh}) OR t.group_id IS NULL) AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?
+           ORDER BY b.date, coalesce(b.start_time, ''), b.id`,
+        )
+        .all(...taskGids, to, from) as Record<string, any>[]
+    ).map((r): CalendarItem => ({ type: "part", taskId: r.task_id, block: mapBlock(r) }));
+    const events = listEvents(db, from, to, gid).map((event): CalendarItem => ({ type: "event", event }));
+    const logs = (
+      db
+        .prepare(
+          `SELECT l.* FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+           WHERE (h.group_id IN (${habitPh}) OR h.group_id IS NULL) AND l.date <= ? AND coalesce(l.end_date, l.date) >= ?
+           ORDER BY l.date, coalesce(l.start_time, ''), l.id`,
+        )
+        .all(...habitGids, to, from) as Record<string, any>[]
+    ).map((r): CalendarItem => ({ type: "habit", log: mapHabitLog(r) }));
     return c.json([...parts, ...events, ...logs]);
   });
 
@@ -88,6 +105,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       attendeeIds: attendees(db, b.attendeeIds ?? [c.get("user").id]),
       sp: ordinary ? null : v.points(b.sp, "sp"),
       ordinary,
+      groupId: c.get("groupId"),
       ...(status ? { status } : {}),
     };
     const userId = c.get("user").id;
@@ -219,10 +237,13 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
   // Tasks that have parts in a date range (weeks outside the open sprints).
   app.get("/calendar", (c) => {
     const { from, to } = range(c);
+    const taskGids = visibleGroupIdsFor(db, c.get("groupId"), "sync_tasks");
+    const ph = taskGids.map(() => "?").join(",");
     return c.json(
       listTasks(
         db,
-        "EXISTS (SELECT 1 FROM v_task_blocks b WHERE b.task_id = t.id AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?) ORDER BY t.id",
+        `(t.group_id IN (${ph}) OR t.group_id IS NULL) AND EXISTS (SELECT 1 FROM v_task_blocks b WHERE b.task_id = t.id AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?) ORDER BY t.id`,
+        ...taskGids,
         to,
         from,
       ),
@@ -267,13 +288,14 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     const defaultSp = "defaultSp" in b ? v.points(b.defaultSp, "defaultSp") : task.sp;
     const ruleLike = { freq, weekdaysMask: mask, dayOfMonth };
 
+    const gid = c.get("groupId");
     const { ruleId, linked } = tx(db, () => {
       const res = db
         .prepare(
-          `INSERT INTO recurring_rules (title, description, category_id, freq, weekdays_mask, times_per_week, day_of_month, start_time, end_time, default_sp, active, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO recurring_rules (title, description, category_id, freq, weekdays_mask, times_per_week, day_of_month, start_time, end_time, default_sp, active, created_by, group_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(title, description, categoryId, freq, mask, timesPerWeek, dayOfMonth, startTime, endTime, defaultSp, active, c.get("user").id);
+        .run(title, description, categoryId, freq, mask, timesPerWeek, dayOfMonth, startTime, endTime, defaultSp, active, c.get("user").id, gid);
       const ruleId = Number(res.lastInsertRowid);
       for (const u of assignees) db.prepare("INSERT INTO recurring_rule_assignees (rule_id, user_id) VALUES (?, ?)").run(ruleId, u);
       // A dated task on a day the rule hits becomes that day's occurrence (one part only).
@@ -286,33 +308,34 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       if (linked)
         db.prepare("UPDATE tasks SET recurring_rule_id = ?, occurrence_date = ? WHERE id = ?").run(ruleId, task.date, taskId);
       const from = today();
-      const activeSprint = getSprintByStatus(db, "active");
-      const planned = getSprintByStatus(db, "planned");
+      const activeSprint = getSprintByStatus(db, "active", gid);
+      const planned = getSprintByStatus(db, "planned", gid);
       if (activeSprint) generateOccurrences(db, activeSprint.id, from, ruleId);
       if (planned?.groomedAt) generateOccurrences(db, planned.id, from, ruleId);
       return { ruleId, linked };
     });
 
     for (const t of listTasks(db, "t.recurring_rule_id = ?", ruleId)) emit(c, "task.upsert", t);
-    emit(c, "recurring.changed", listRules(db));
+    emit(c, "recurring.changed", listRules(db, visibleGroupIdsFor(db, gid, "sync_recurring")));
     logActivity(db, c, "create", "recurring", ruleId, `"${shortTitle(task)}" görevini tekrarlayana çevirdi`);
     return c.json({ rule: getRule(db, ruleId), linked }, 201);
   });
 
   // Reusable presets for ordinary daily activities ("Günlük iş").
-  app.get("/ordinary-presets", (c) => c.json(listOrdinaryPresets(db)));
+  app.get("/ordinary-presets", (c) => c.json(listOrdinaryPresets(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_ordinary"))));
   app.post("/ordinary-presets", async (c) => {
     const b = await body(c);
     const name = v.str(b.name, "name", 80);
     if (!name) throw new HttpError(400, "name required");
-    const preset = createOrdinaryPreset(db, name);
-    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db));
+    const gid = c.get("groupId");
+    const preset = createOrdinaryPreset(db, name, gid);
+    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db, visibleGroupIdsFor(db, gid, "sync_ordinary")));
     return c.json(preset, 201);
   });
   app.delete("/ordinary-presets/:id", (c) => {
     const id = idParam(c);
     if (!deleteOrdinaryPreset(db, id)) throw new HttpError(404, "not found");
-    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db));
+    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_ordinary")));
     return c.json({ ok: true });
   });
 

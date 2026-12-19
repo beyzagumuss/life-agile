@@ -3,6 +3,7 @@ import type { PlanningStep, SpSplit, Sprint, SprintStats } from "../../../shared
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { getSprint, getSprintByStatus, listUsers } from "../db/repo.ts";
+import { visibleGroupIdsFor } from "./groups.ts";
 import { generateOccurrences } from "./recurrence.ts";
 import { addDays, nextSprintStart, today } from "./time.ts";
 
@@ -10,30 +11,37 @@ export const STEPS: PlanningStep[] = ["retro", "grooming", "estimation", "start"
 
 export class PlanningError extends Error {}
 
+function sprintGroupId(db: DB, sprintId: number): number | undefined {
+  const r = db.prepare("SELECT group_id FROM sprints WHERE id = ?").get(sprintId) as { group_id: number | null } | undefined;
+  return r?.group_id ?? undefined;
+}
+
 /** Starts a planning session, or returns the open one. A scheduled plan opens again for editing (start step). */
-export function startPlanning(db: DB, todayDate = today()): Sprint {
-  const open = getSprintByStatus(db, "planned");
+export function startPlanning(db: DB, todayDate = today(), groupId?: number): Sprint {
+  const open = getSprintByStatus(db, "planned", groupId);
   if (open && !open.planningStep) {
     db.prepare("UPDATE sprints SET planning_step = 'start', scheduled_at = NULL WHERE id = ?").run(open.id);
     return getSprint(db, open.id)!;
   }
   if (open) return open;
-  const active = getSprintByStatus(db, "active");
+  const active = getSprintByStatus(db, "active", groupId);
   return tx(db, () => {
     const start = nextSprintStart(active?.endDate ?? null, todayDate);
-    const max = db.prepare("SELECT coalesce(max(number), 0) AS n FROM sprints").get() as { n: number };
+    const max = groupId
+      ? (db.prepare("SELECT coalesce(max(number), 0) AS n FROM sprints WHERE group_id = ?").get(groupId) as { n: number })
+      : (db.prepare("SELECT coalesce(max(number), 0) AS n FROM sprints").get() as { n: number });
     const res = db
       .prepare(
-        `INSERT INTO sprints (number, start_date, end_date, status, planning_step)
-         VALUES (?, ?, ?, 'planned', ?)`,
+        `INSERT INTO sprints (number, start_date, end_date, status, planning_step, group_id)
+         VALUES (?, ?, ?, 'planned', ?, ?)`,
       )
-      .run(max.n + 1, start, addDays(start, 6), active ? "retro" : "grooming");
+      .run(max.n + 1, start, addDays(start, 6), active ? "retro" : "grooming", groupId ?? null);
     const id = Number(res.lastInsertRowid);
-    for (const u of listUsers(db)) {
+    for (const u of listUsers(db, groupId)) {
       const prev = active?.members.find((m) => m.userId === u.id)?.targetSp ?? 0;
       db.prepare("INSERT INTO sprint_members (sprint_id, user_id, target_sp) VALUES (?, ?, ?)").run(id, u.id, prev);
     }
-    if (!active) enterGrooming(db, id);
+    if (!active) enterGrooming(db, id, groupId);
     return getSprint(db, id)!;
   });
 }
@@ -42,10 +50,11 @@ export function startPlanning(db: DB, todayDate = today()): Sprint {
  * First entry into grooming: carry unfinished non-recurring tasks of the active sprint
  * and generate recurring occurrences for the new week.
  */
-export function enterGrooming(db: DB, plannedId: number): void {
+export function enterGrooming(db: DB, plannedId: number, groupId?: number): void {
   const planned = getSprint(db, plannedId);
   if (!planned || planned.groomedAt) return;
-  const active = getSprintByStatus(db, "active");
+  const gid = groupId ?? sprintGroupId(db, plannedId);
+  const active = getSprintByStatus(db, "active", gid);
   tx(db, () => {
     if (active) {
       db.prepare(
@@ -64,22 +73,22 @@ export function enterGrooming(db: DB, plannedId: number): void {
   });
 }
 
-export function setStep(db: DB, step: PlanningStep): Sprint {
-  const planned = getSprintByStatus(db, "planned");
+export function setStep(db: DB, step: PlanningStep, groupId?: number): Sprint {
+  const planned = getSprintByStatus(db, "planned", groupId);
   if (!planned) throw new PlanningError("no planning session");
   if (!STEPS.includes(step)) throw new PlanningError("bad step");
   tx(db, () => {
-    if (step !== "retro") enterGrooming(db, planned.id);
+    if (step !== "retro") enterGrooming(db, planned.id, groupId);
     db.prepare("UPDATE sprints SET planning_step = ? WHERE id = ?").run(step, planned.id);
   });
   return getSprint(db, planned.id)!;
 }
 
 /** Cancels planning and puts tasks back where they came from. */
-export function cancelPlanning(db: DB): void {
-  const planned = getSprintByStatus(db, "planned");
+export function cancelPlanning(db: DB, groupId?: number): void {
+  const planned = getSprintByStatus(db, "planned", groupId);
   if (!planned) return;
-  const active = getSprintByStatus(db, "active");
+  const active = getSprintByStatus(db, "active", groupId);
   tx(db, () => {
     if (active) {
       db.prepare(
@@ -109,8 +118,8 @@ export function doneSpByUser(db: DB, sprintId: number): Map<number, number> {
     )
     .all(sprintId) as { user_id: number; sp: number | null }[];
   const done = new Map(rows.map((r) => [r.user_id, r.sp ?? 0]));
-  const s = db.prepare("SELECT start_date, end_date FROM sprints WHERE id = ?").get(sprintId) as { start_date: string; end_date: string };
-  for (const r of itemSpByUser(db, s.start_date, s.end_date)) done.set(r.user_id, (done.get(r.user_id) ?? 0) + r.done);
+  const s = db.prepare("SELECT start_date, end_date, group_id FROM sprints WHERE id = ?").get(sprintId) as { start_date: string; end_date: string; group_id: number | null };
+  for (const r of itemSpByUser(db, s.start_date, s.end_date, s.group_id ?? undefined)) done.set(r.user_id, (done.get(r.user_id) ?? 0) + r.done);
   return done;
 }
 
@@ -122,28 +131,34 @@ export function itemSpByUser(
   db: DB,
   from: string,
   to: string,
+  groupId?: number,
 ): { user_id: number; source: "event" | "habit"; planned: number; done: number }[] {
   const sums = `sum(CASE WHEN i.status != 'missed' THEN i.sp ELSE 0 END) AS planned, sum(CASE WHEN i.status = 'done' THEN i.sp ELSE 0 END) AS done`;
+  const evFilter = groupId ? ` AND (i.group_id = ${Number(groupId)} OR i.group_id IS NULL)` : "";
+  const habitGids = groupId ? visibleGroupIdsFor(db, groupId, "sync_habits") : null;
+  const habitFilter = habitGids ? ` AND (h.group_id IN (${habitGids.join(",")}) OR h.group_id IS NULL)` : "";
   return db
     .prepare(
       `SELECT a.user_id, 'event' AS source, ${sums}
        FROM v_calendar_events i JOIN calendar_event_attendees a ON a.event_id = i.id
-       WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ? GROUP BY a.user_id
+       WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${evFilter} GROUP BY a.user_id
        UNION ALL
        SELECT i.user_id, 'habit' AS source, ${sums}
        FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
-       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ? GROUP BY i.user_id`,
+       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${habitFilter} GROUP BY i.user_id`,
     )
     .all(from, to, from, to) as { user_id: number; source: "event" | "habit"; planned: number; done: number }[];
 }
 
 /** Opportunity-cost SP of bad-habit logs per person in [from, to]. */
-function badHabitSpByUser(db: DB, from: string, to: string): Map<number, number> {
+function badHabitSpByUser(db: DB, from: string, to: string, groupId?: number): Map<number, number> {
+  const habitGids = groupId ? visibleGroupIdsFor(db, groupId, "sync_habits") : null;
+  const habitFilter = habitGids ? ` AND (h.group_id IN (${habitGids.join(",")}) OR h.group_id IS NULL)` : "";
   const rows = db
     .prepare(
       `SELECT i.user_id, coalesce(sum(i.sp), 0) AS sp
        FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
-       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?
+       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?${habitFilter}
        GROUP BY i.user_id`,
     )
     .all(from, to) as { user_id: number; sp: number }[];
@@ -156,13 +171,17 @@ function itemSpTotals(
   from: string,
   to: string,
   userId: number | null | undefined,
+  groupId?: number,
 ): Pick<SpSplit, "event" | "habit"> & { badHabitSp: number } {
   const sums = `coalesce(sum(CASE WHEN i.status != 'missed' THEN i.sp ELSE 0 END), 0) AS planned,
     coalesce(sum(CASE WHEN i.status = 'done' THEN i.sp ELSE 0 END), 0) AS done`;
   const u = userId ? Number(userId) : null;
+  const evFilter = groupId ? ` AND (i.group_id = ${Number(groupId)} OR i.group_id IS NULL)` : "";
+  const habitGids = groupId ? visibleGroupIdsFor(db, groupId, "sync_habits") : null;
+  const habitFilter = habitGids ? ` AND (h.group_id IN (${habitGids.join(",")}) OR h.group_id IS NULL)` : "";
   const event = db
     .prepare(
-      `SELECT ${sums} FROM v_calendar_events i WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${
+      `SELECT ${sums} FROM v_calendar_events i WHERE i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${evFilter}${
         u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = i.id AND a.user_id = ${u})` : ""
       }`,
     )
@@ -170,13 +189,13 @@ function itemSpTotals(
   const habit = db
     .prepare(
       `SELECT ${sums} FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
-       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${u ? ` AND i.user_id = ${u}` : ""}`,
+       WHERE h.kind = 'good' AND i.sp IS NOT NULL AND i.date >= ? AND i.date <= ?${habitFilter}${u ? ` AND i.user_id = ${u}` : ""}`,
     )
     .get(from, to) as { planned: number; done: number };
   const bad = db
     .prepare(
       `SELECT coalesce(sum(i.sp), 0) AS sp FROM v_habit_logs i JOIN bad_habits h ON h.id = i.habit_id
-       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?${u ? ` AND i.user_id = ${u}` : ""}`,
+       WHERE h.kind = 'bad' AND i.sp IS NOT NULL AND i.status = 'done' AND i.date >= ? AND i.date <= ?${habitFilter}${u ? ` AND i.user_id = ${u}` : ""}`,
     )
     .get(from, to) as { sp: number };
   return { event: { ...event }, habit: { ...habit }, badHabitSp: bad.sp };
@@ -186,20 +205,20 @@ function itemSpTotals(
  * Ends the wizard without starting: the planned sprint starts by itself at 00:00 of its start date
  * (scheduler, openwiki/sprint-flow.md). Until then the active sprint keeps running.
  */
-export function schedulePlanning(db: DB, todayDate = today()): Sprint {
-  const planned = getSprintByStatus(db, "planned");
+export function schedulePlanning(db: DB, todayDate = today(), groupId?: number): Sprint {
+  const planned = getSprintByStatus(db, "planned", groupId);
   if (!planned) throw new PlanningError("no planning session");
   if (planned.startDate <= todayDate) throw new PlanningError("the sprint week has started: start it now");
   tx(db, () => {
-    enterGrooming(db, planned.id);
+    enterGrooming(db, planned.id, groupId);
     db.prepare("UPDATE sprints SET planning_step = NULL, scheduled_at = ? WHERE id = ?").run(nowIso(), planned.id);
   });
   return getSprint(db, planned.id)!;
 }
 
 /** The scheduled sprint whose start date has come, or null. */
-export function dueScheduledSprint(db: DB, todayDate = today()): Sprint | null {
-  const planned = getSprintByStatus(db, "planned");
+export function dueScheduledSprint(db: DB, todayDate = today(), groupId?: number): Sprint | null {
+  const planned = getSprintByStatus(db, "planned", groupId);
   return planned && planned.scheduledAt && !planned.planningStep && planned.startDate <= todayDate ? planned : null;
 }
 
@@ -208,8 +227,10 @@ export function dueScheduledSprint(db: DB, todayDate = today()): Sprint | null {
  * the running week: it moves to the active sprint (and so leaves the grooming lists). Returns true when moved.
  */
 export function settleDoneTask(db: DB, taskId: number): boolean {
-  const planned = getSprintByStatus(db, "planned");
-  const active = getSprintByStatus(db, "active");
+  const row = db.prepare("SELECT group_id FROM tasks WHERE id = ?").get(taskId) as { group_id: number | null } | undefined;
+  const gid = row?.group_id ?? undefined;
+  const planned = getSprintByStatus(db, "planned", gid);
+  const active = getSprintByStatus(db, "active", gid);
   if (!planned || !active) return false;
   return (
     db
@@ -222,12 +243,13 @@ export function settleDoneTask(db: DB, taskId: number): boolean {
 }
 
 /** Closes the active sprint and activates the planned one. */
-export function finishPlanning(db: DB): Sprint {
-  const planned = getSprintByStatus(db, "planned");
+export function finishPlanning(db: DB, groupId?: number): Sprint {
+  const planned = getSprintByStatus(db, "planned", groupId);
   if (!planned) throw new PlanningError("no planning session");
-  const active = getSprintByStatus(db, "active");
+  const gid = groupId ?? sprintGroupId(db, planned.id);
+  const active = getSprintByStatus(db, "active", gid);
   tx(db, () => {
-    enterGrooming(db, planned.id);
+    enterGrooming(db, planned.id, gid);
     if (active) {
       // Carried tasks finished before the start belong to the old sprint (planned early, done in the old week).
       db.prepare(
@@ -317,9 +339,10 @@ export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): Spr
        WHERE t.sprint_id = ? AND t.cancelled_at IS NULL GROUP BY a.user_id`,
     )
     .all(sprint.id) as { user_id: number; planned: number; done: number }[];
+  const gid = sprintGroupId(db, sprint.id);
   const perMap = new Map(per.map((p) => [p.user_id, p]));
-  const items = itemSpByUser(db, sprint.startDate, sprint.endDate);
-  const badByUser = badHabitSpByUser(db, sprint.startDate, sprint.endDate);
+  const items = itemSpByUser(db, sprint.startDate, sprint.endDate, gid);
+  const badByUser = badHabitSpByUser(db, sprint.startDate, sprint.endDate, gid);
   const itemOf = (uid: number, source: "event" | "habit") => {
     const r = items.find((x) => x.user_id === uid && x.source === source);
     return { planned: r?.planned ?? 0, done: r?.done ?? 0 };
@@ -329,7 +352,7 @@ export function sprintStats(db: DB, sprint: Sprint, userId?: number | null): Spr
     planned: tasks.reduce((s, t) => s + (t.sp ?? 0), 0),
     done: tasks.filter((t) => t.status === "done").reduce((s, t) => s + (t.sp ?? 0), 0),
   };
-  const totals = itemSpTotals(db, sprint.startDate, sprint.endDate, userId);
+  const totals = itemSpTotals(db, sprint.startDate, sprint.endDate, userId, gid);
   const bySource: SpSplit = { task: taskSplit, event: totals.event, habit: totals.habit };
   const sum = (x: SpSplit, k: "planned" | "done") => x.task[k] + x.event[k] + x.habit[k];
   return {

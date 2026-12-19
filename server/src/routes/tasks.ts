@@ -6,6 +6,7 @@ import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { getTask, getTaskDetail, listTasks, mapChecklist, mapComment, setAssignees } from "../db/repo.ts";
 import { addBlock, deleteBlock, followTaskStatus, getBlock, setBlockStatus, updateBlockTime } from "../domain/blocks.ts";
+import { visibleGroupIdsFor } from "../domain/groups.ts";
 import { diffTask, listHistory, recordHistory } from "../domain/history.ts";
 import { settleDoneTask } from "../domain/sprint.ts";
 import { hooks } from "../hooks.ts";
@@ -27,8 +28,10 @@ function checkEpic(db: DB, cols: Record<string, unknown>): void {
   if (cols.epic_id != null && !db.prepare("SELECT 1 FROM epics WHERE id = ?").get(cols.epic_id as number)) throw new HttpError(400, "epicId invalid");
 }
 
-function activeSprintId(db: DB): number | null {
-  const r = db.prepare("SELECT id FROM sprints WHERE status = 'active' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;
+function activeSprintId(db: DB, groupId?: number): number | null {
+  const r = groupId
+    ? (db.prepare("SELECT id FROM sprints WHERE status = 'active' AND (group_id = ? OR group_id IS NULL) ORDER BY id DESC LIMIT 1").get(groupId) as { id: number } | undefined)
+    : (db.prepare("SELECT id FROM sprints WHERE status = 'active' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined);
   return r?.id ?? null;
 }
 
@@ -125,7 +128,11 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.get("/tasks", (c) => {
-    if (c.req.query("backlog")) return c.json(listTasks(db, "t.sprint_id IS NULL ORDER BY t.backlog_rank, t.id"));
+    if (c.req.query("backlog")) {
+      const taskGids = visibleGroupIdsFor(db, c.get("groupId"), "sync_tasks");
+      const ph = taskGids.map(() => "?").join(",");
+      return c.json(listTasks(db, `t.sprint_id IS NULL AND (t.group_id IN (${ph}) OR t.group_id IS NULL) ORDER BY t.backlog_rank, t.id`, ...taskGids));
+    }
     const sprintId = Number(c.req.query("sprintId"));
     if (!sprintId) throw new HttpError(400, "sprintId or backlog required");
     return c.json(listTasks(db, "t.sprint_id = ? ORDER BY t.id", sprintId));
@@ -152,11 +159,12 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
     checkEpic(db, cols);
     const schedule = takeSchedule(cols);
     normalize(null, cols);
+    const gid = c.get("groupId");
     if (!cols.sprint_id && !("backlog_rank" in cols)) cols.backlog_rank = nextBacklogRank(db);
     if (!("priority" in cols)) cols.priority = DEFAULT_PRIORITY;
-    if (!("unplanned_at" in cols) && cols.sprint_id && cols.sprint_id === activeSprintId(db)) cols.unplanned_at = nowIso();
+    if (!("unplanned_at" in cols) && cols.sprint_id && cols.sprint_id === activeSprintId(db, gid)) cols.unplanned_at = nowIso();
     const now = nowIso();
-    Object.assign(cols, { created_by: user.id, created_at: now, updated_at: now });
+    Object.assign(cols, { group_id: gid, created_by: user.id, created_at: now, updated_at: now });
     const keys = Object.keys(cols);
     const id = tx(db, () => {
       const res = db
@@ -197,7 +205,7 @@ export function taskRoutes(db: DB): Hono<AppEnv> {
       cols.backlog_rank = nextBacklogRank(db);
     // Moving into the running sprint is unplanned work; leaving it clears the mark.
     if ("sprint_id" in cols && cols.sprint_id !== prev.sprintId && !("unplanned_at" in cols))
-      cols.unplanned_at = cols.sprint_id && cols.sprint_id === activeSprintId(db) ? nowIso() : null;
+      cols.unplanned_at = cols.sprint_id && cols.sprint_id === activeSprintId(db, c.get("groupId")) ? nowIso() : null;
     const assignees = "assigneeIds" in b ? validUsers(db, v.ids(b.assigneeIds, "assigneeIds")) : null;
     cols.updated_at = nowIso();
     tx(db, () => {

@@ -128,3 +128,46 @@ test("global master templates: Turkish-folded search and custom habit auto-regis
   assert.equal(found.status, 200);
   assert.equal(found.data[0].name, "Çizim yapma");
 });
+
+test("group data isolation across bootstrap, calendar items, and metrics", async () => {
+  const { call, s1 } = setup();
+  const g0 = await call("GET", "/api/groups", undefined, s1);
+  const privId = g0.data.groups[0].id;
+  const created = await call("POST", "/api/groups", { name: "Ortak" }, s1);
+  const sharedId = created.data.group.id;
+
+  // Create a task and a calendar event inside the shared group.
+  const t = await call("POST", "/api/tasks", { title: "Ortak görev", date: "2026-05-04", startTime: "10:00", endTime: "11:00" }, s1, {
+    "x-group-id": String(sharedId),
+  });
+  assert.equal(t.status, 201);
+  const ev = await call(
+    "POST",
+    "/api/calendar-events",
+    { title: "Ortak etkinlik", date: "2026-05-04", startTime: "14:00", endTime: "15:00" },
+    s1,
+    { "x-group-id": String(sharedId) },
+  );
+  assert.equal(ev.status, 201);
+  const sp = await call("POST", "/api/planning/start", {}, s1, { "x-group-id": String(sharedId) });
+  assert.equal(sp.status, 200);
+  await call("POST", "/api/planning/finish", {}, s1, { "x-group-id": String(sharedId) });
+
+  // Shared group sees its task, event, and active sprint.
+  const sharedBoot = await call("GET", "/api/bootstrap", undefined, s1, { "x-group-id": String(sharedId) });
+  assert.ok(sharedBoot.data.tasks.some((x: any) => x.title === "Ortak görev"));
+  assert.ok(sharedBoot.data.activeSprint !== null);
+  const sharedItems = await call("GET", "/api/items?from=2026-05-01&to=2026-05-10", undefined, s1, { "x-group-id": String(sharedId) });
+  assert.equal(sharedItems.data.length, 2);
+  const sharedMetrics = await call("GET", "/api/metrics", undefined, s1, { "x-group-id": String(sharedId) });
+  assert.equal(sharedMetrics.data.sprints.length, 1);
+
+  // Private group does NOT see shared group's task, event, or sprint.
+  const privBoot = await call("GET", "/api/bootstrap", undefined, s1, { "x-group-id": String(privId) });
+  assert.equal(privBoot.data.tasks.length, 0);
+  assert.equal(privBoot.data.activeSprint, null);
+  const privItems = await call("GET", "/api/items?from=2026-05-01&to=2026-05-10", undefined, s1, { "x-group-id": String(privId) });
+  assert.equal(privItems.data.length, 0);
+  const privMetrics = await call("GET", "/api/metrics", undefined, s1, { "x-group-id": String(privId) });
+  assert.equal(privMetrics.data.sprints.length, 0);
+});

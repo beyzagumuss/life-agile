@@ -57,16 +57,19 @@ export function mapEventRule(r: Row): EventRule {
   };
 }
 
-export function listOrdinaryPresets(db: DB): OrdinaryPreset[] {
-  return (db.prepare("SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 ORDER BY id").all() as Row[]).map((r) => ({
-    id: r.id,
-    name: r.name,
-    archived: !!r.archived,
-  }));
+export function listOrdinaryPresets(db: DB, groupIds?: number[]): OrdinaryPreset[] {
+  const rows = (
+    groupIds && groupIds.length > 0
+      ? db
+          .prepare(`SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 AND (group_id IN (${groupIds.map(() => "?").join(",")}) OR group_id IS NULL) ORDER BY id`)
+          .all(...groupIds)
+      : db.prepare("SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 ORDER BY id").all()
+  ) as Row[];
+  return rows.map((r) => ({ id: r.id, name: r.name, archived: !!r.archived }));
 }
 
-export function createOrdinaryPreset(db: DB, name: string): OrdinaryPreset {
-  const res = db.prepare("INSERT INTO ordinary_presets (name) VALUES (?)").run(name);
+export function createOrdinaryPreset(db: DB, name: string, groupId?: number): OrdinaryPreset {
+  const res = db.prepare("INSERT INTO ordinary_presets (name, group_id) VALUES (?, ?)").run(name, groupId ?? null);
   return { id: Number(res.lastInsertRowid), name, archived: false };
 }
 
@@ -111,6 +114,7 @@ export interface EventInput {
   ordinary?: boolean;
   /** Optional initial mark status (defaults to "planned"). */
   status?: MarkStatus;
+  groupId?: number | null;
 }
 
 /** Events use the same span rules as task parts (cleanSpan in blocks.ts). */
@@ -126,8 +130,8 @@ export function createEvent(db: DB, input: EventInput, userId: number, ruleId: n
   return tx(db, () => {
     const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end, status: input.status ?? "planned", sp }, now);
     const res = db
-      .prepare("INSERT INTO calendar_events (item_id, title, note, kind, ordinary, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(itemId, input.title, input.note, kind, ordinary ? 1 : 0, ruleId, ruleId ? input.date : null, userId);
+      .prepare("INSERT INTO calendar_events (item_id, title, note, kind, ordinary, group_id, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(itemId, input.title, input.note, kind, ordinary ? 1 : 0, input.groupId ?? null, ruleId, ruleId ? input.date : null, userId);
     const id = Number(res.lastInsertRowid);
     setAttendees(db, "calendar_event_attendees", id, input.attendeeIds);
     return getEvent(db, id)!;
@@ -211,11 +215,18 @@ export function materializeEvents(db: DB, from: string, to: string, onlyRuleId?:
   return created;
 }
 
-export function listEvents(db: DB, from: string, to: string): CalendarEvent[] {
+export function listEvents(db: DB, from: string, to: string, groupId?: number): CalendarEvent[] {
   // Overlap: multi-day events that started before the range are included too.
-  return (db.prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? ORDER BY e.date, coalesce(e.start_time, ''), e.id`).all(to, from) as Row[]).map(
-    mapEvent,
-  );
+  const rows = (
+    groupId != null
+      ? db
+          .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND (e.group_id = ? OR e.group_id IS NULL) ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
+          .all(to, from, groupId)
+      : db
+          .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
+          .all(to, from)
+  ) as Row[];
+  return rows.map(mapEvent);
 }
 
 /**

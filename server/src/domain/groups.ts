@@ -53,6 +53,9 @@ export function ensureUserGroups(db: DB, userId: number): number {
          VALUES (?, ?, 'owner', 1, 1, 1, 1, 1)`,
       ).run(privId, userId);
       seedCategoriesForGroup(db, privId);
+      for (const preset of ["Yemek yemek", "Yemek hazırlamak", "Duş / kişisel bakım", "Yol / ulaşım", "Dinlenme"]) {
+        db.prepare("INSERT INTO ordinary_presets (name, group_id) VALUES (?, ?)").run(preset, privId);
+      }
       priv = { id: privId };
     });
   }

@@ -160,15 +160,27 @@ export function getSprint(db: DB, id: number): Sprint | null {
   return r ? mapSprint(db, r) : null;
 }
 
-export function getSprintByStatus(db: DB, status: "active" | "planned"): Sprint | null {
-  const r = db.prepare("SELECT * FROM sprints WHERE status = ? ORDER BY id DESC LIMIT 1").get(status) as
-    | Row
-    | undefined;
+function inClause(col: string, ids?: number[]): { sql: string; params: number[] } {
+  if (!ids || ids.length === 0) return { sql: "", params: [] };
+  return { sql: `${col} IN (${ids.map(() => "?").join(",")})`, params: ids };
+}
+
+export function getSprintByStatus(db: DB, status: "active" | "planned", groupId?: number): Sprint | null {
+  const r = (
+    groupId != null
+      ? db.prepare("SELECT * FROM sprints WHERE status = ? AND (group_id = ? OR group_id IS NULL) ORDER BY id DESC LIMIT 1").get(status, groupId)
+      : db.prepare("SELECT * FROM sprints WHERE status = ? ORDER BY id DESC LIMIT 1").get(status)
+  ) as Row | undefined;
   return r ? mapSprint(db, r) : null;
 }
 
-export function listSprints(db: DB): Sprint[] {
-  return (db.prepare("SELECT * FROM sprints ORDER BY number").all() as Row[]).map((r) => mapSprint(db, r));
+export function listSprints(db: DB, groupId?: number): Sprint[] {
+  const rows = (
+    groupId != null
+      ? db.prepare("SELECT * FROM sprints WHERE (group_id = ? OR group_id IS NULL) ORDER BY number").all(groupId)
+      : db.prepare("SELECT * FROM sprints ORDER BY number").all()
+  ) as Row[];
+  return rows.map((r) => mapSprint(db, r));
 }
 
 export function mapRule(r: Row): RecurringRule {
@@ -193,8 +205,10 @@ const RULE_SELECT = `
   SELECT r.*, (SELECT group_concat(user_id) FROM recurring_rule_assignees a WHERE a.rule_id = r.id) AS assignee_ids
   FROM recurring_rules r`;
 
-export function listRules(db: DB): RecurringRule[] {
-  return (db.prepare(`${RULE_SELECT} WHERE r.deleted_at IS NULL ORDER BY r.id`).all() as Row[]).map(mapRule);
+export function listRules(db: DB, groupIds?: number[]): RecurringRule[] {
+  const g = inClause("r.group_id", groupIds);
+  const where = g.sql ? `r.deleted_at IS NULL AND (${g.sql} OR r.group_id IS NULL)` : "r.deleted_at IS NULL";
+  return (db.prepare(`${RULE_SELECT} WHERE ${where} ORDER BY r.id`).all(...g.params) as Row[]).map(mapRule);
 }
 
 export function getRule(db: DB, id: number): RecurringRule | null {
@@ -202,12 +216,22 @@ export function getRule(db: DB, id: number): RecurringRule | null {
   return r ? mapRule(r) : null;
 }
 
-export function listUsers(db: DB): User[] {
-  return (db.prepare(`SELECT ${USER_COLS} FROM users u ORDER BY u.id`).all() as Row[]).map(mapUser);
+export function listUsers(db: DB, groupId?: number): User[] {
+  const rows = (
+    groupId != null
+      ? db.prepare(`SELECT ${USER_COLS} FROM users u JOIN group_members gm ON gm.user_id = u.id AND gm.group_id = ? ORDER BY u.id`).all(groupId)
+      : db.prepare(`SELECT ${USER_COLS} FROM users u ORDER BY u.id`).all()
+  ) as Row[];
+  return rows.map(mapUser);
 }
 
-export function listCategories(db: DB): Category[] {
-  return (db.prepare("SELECT * FROM categories ORDER BY id").all() as Row[]).map(mapCategory);
+export function listCategories(db: DB, groupId?: number): Category[] {
+  const rows = (
+    groupId != null
+      ? db.prepare("SELECT * FROM categories WHERE group_id = ? OR group_id IS NULL ORDER BY id").all(groupId)
+      : db.prepare("SELECT * FROM categories ORDER BY id").all()
+  ) as Row[];
+  return rows.map(mapCategory);
 }
 
 export function mapEpic(r: Row): Epic {
@@ -223,8 +247,13 @@ export function mapEpic(r: Row): Epic {
   };
 }
 
-export function listEpics(db: DB): Epic[] {
-  return (db.prepare("SELECT * FROM epics ORDER BY status = 'done', rank, id").all() as Row[]).map(mapEpic);
+export function listEpics(db: DB, groupId?: number): Epic[] {
+  const rows = (
+    groupId != null
+      ? db.prepare("SELECT * FROM epics WHERE group_id = ? ORDER BY status = 'done', rank, id").all(groupId)
+      : db.prepare("SELECT * FROM epics ORDER BY status = 'done', rank, id").all()
+  ) as Row[];
+  return rows.map(mapEpic);
 }
 
 export function getEpic(db: DB, id: number): Epic | null {
@@ -257,7 +286,7 @@ export function mapHabit(r: Row, members: HabitMember[] = [], logCounts: Record<
   };
 }
 
-export function listHabits(db: DB): BadHabit[] {
+export function listHabits(db: DB, groupIds?: number[]): BadHabit[] {
   const byHabit = new Map<number, HabitMember[]>();
   for (const r of db.prepare("SELECT * FROM habit_members ORDER BY user_id").all() as Row[]) {
     const list = byHabit.get(r.habit_id) ?? [];
@@ -270,9 +299,13 @@ export function listHabits(db: DB): BadHabit[] {
     counts[Number(r.user_id)] = Number(r.cnt);
     countsByHabit.set(r.habit_id, counts);
   }
-  return (db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all() as Row[]).map((r) =>
-    mapHabit(r, byHabit.get(r.id) ?? [], countsByHabit.get(r.id) ?? {}),
-  );
+  const g = inClause("group_id", groupIds);
+  const rows = (
+    g.sql
+      ? db.prepare(`SELECT * FROM bad_habits WHERE ${g.sql} ORDER BY archived_at IS NOT NULL, id`).all(...g.params)
+      : db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all()
+  ) as Row[];
+  return rows.map((r) => mapHabit(r, byHabit.get(r.id) ?? [], countsByHabit.get(r.id) ?? {}));
 }
 
 export function getHabit(db: DB, id: number): BadHabit | null {

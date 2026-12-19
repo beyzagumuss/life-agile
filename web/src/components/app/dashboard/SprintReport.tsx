@@ -27,7 +27,7 @@ export function useSprintReport(sprintId: number | undefined, userId: number | n
       .get<Report>(`/api/sprints/${sprintId}/report${userId ? `?userId=${userId}` : ""}`)
       .then(setReport)
       .catch(() => setReport(null));
-  }, [sprintId, userId, v["task.upsert"], v["task.delete"], v["calendarEvent.upsert"], v["habitLog.upsert"], v["sprint.changed"], v["focus.changed"]]);
+  }, [sprintId, userId, state.activeGroupId, v["task.upsert"], v["task.delete"], v["calendarEvent.upsert"], v["habitLog.upsert"], v["sprint.changed"], v["focus.changed"]]);
   return report;
 }
 

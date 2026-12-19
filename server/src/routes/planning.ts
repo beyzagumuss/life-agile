@@ -30,9 +30,10 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
 
   /** Sends the sprint state and the tasks of both open sprints and the backlog. */
   const broadcastAll = (c: C) => {
+    const gid = c.get("groupId");
     emit(c, "sprint.changed", {
-      activeSprint: getSprintByStatus(db, "active"),
-      plannedSprint: getSprintByStatus(db, "planned"),
+      activeSprint: getSprintByStatus(db, "active", gid),
+      plannedSprint: getSprintByStatus(db, "planned", gid),
     });
   };
 
@@ -45,10 +46,10 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
     }
   };
 
-  app.get("/sprints", (c) => c.json(listSprints(db).map((s) => sprintStats(db, s))));
+  app.get("/sprints", (c) => c.json(listSprints(db, c.get("groupId")).map((s) => sprintStats(db, s))));
   app.get("/metrics", (c) => {
     const u = Number(c.req.query("userId"));
-    return c.json(computeMetrics(db, undefined, Number.isInteger(u) && u > 0 ? u : null));
+    return c.json(computeMetrics(db, undefined, Number.isInteger(u) && u > 0 ? u : null, c.get("groupId")));
   });
   app.get("/sprints/:id/report", (c) => {
     const sprint = getSprint(db, idParam(c));
@@ -82,8 +83,9 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
   });
 
   app.post("/planning/start", (c) => {
-    const had = getSprintByStatus(db, "planned");
-    const sprint = wrap(() => startPlanning(db));
+    const gid = c.get("groupId");
+    const had = getSprintByStatus(db, "planned", gid);
+    const sprint = wrap(() => startPlanning(db, undefined, gid));
     if (!had) logActivity(db, c, "planning", "sprint", sprint.id, `Sprint ${sprint.number} planlamasını başlattı`);
     broadcastAll(c);
     emit(c, "planning.changed", { refresh: true });
@@ -92,7 +94,7 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
 
   app.post("/planning/step", async (c) => {
     const step = (await body(c)).step as PlanningStep;
-    const sprint = wrap(() => setStep(db, step));
+    const sprint = wrap(() => setStep(db, step, c.get("groupId")));
     broadcastAll(c);
     emit(c, "planning.changed", { refresh: true });
     logActivity(db, c, "planning", "sprint", sprint.id, `Planlama: ${STEP_TR[step]} adımına geçti`);
@@ -101,7 +103,7 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
 
   app.post("/planning/recurring-sp", async (c) => {
     const b = await body(c);
-    const planned = getSprintByStatus(db, "planned");
+    const planned = getSprintByStatus(db, "planned", c.get("groupId"));
     if (!planned) throw new HttpError(409, "no planning session");
     const ruleId = v.int(b.ruleId, "ruleId", 1, 1e9, false)!;
     const sp = v.points(b.sp, "sp");
@@ -113,7 +115,7 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
   });
 
   app.post("/planning/cancel", (c) => {
-    cancelPlanning(db);
+    cancelPlanning(db, c.get("groupId"));
     broadcastAll(c);
     emit(c, "planning.changed", { refresh: true });
     logActivity(db, c, "planning", "sprint", null, "Planlamayı iptal etti");
@@ -121,7 +123,7 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
   });
 
   app.post("/planning/schedule", (c) => {
-    const sprint = wrap(() => schedulePlanning(db));
+    const sprint = wrap(() => schedulePlanning(db, undefined, c.get("groupId")));
     broadcastAll(c);
     emit(c, "planning.changed", { refresh: true });
     logActivity(db, c, "planning", "sprint", sprint.id, `Sprint ${sprint.number} planlandı, ${sprint.startDate} 00:00'da başlayacak`);
@@ -129,7 +131,7 @@ export function planningRoutes(db: DB): Hono<AppEnv> {
   });
 
   app.post("/planning/finish", (c) => {
-    const sprint = wrap(() => finishPlanning(db));
+    const sprint = wrap(() => finishPlanning(db, c.get("groupId")));
     broadcastAll(c);
     emit(c, "planning.changed", { refresh: true });
     logActivity(db, c, "planning", "sprint", sprint.id, `Sprint ${sprint.number} başladı`);

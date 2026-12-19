@@ -209,6 +209,7 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
     setAppTimeZone(data.timeZone);
     if (data.activeGroupId) setStoredGroupId(data.activeGroupId);
     dispatch({ type: "hydrate", data });
+    void api.get<Activity[]>("/api/activity?limit=50").then((list) => dispatch({ type: "activity", list })).catch(() => {});
   }, []);
 
   const switchGroup = useCallback(
@@ -227,7 +228,6 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
       if (v) dispatch({ type: "view", view: v === "all" || v === "shared" ? v : Number(v) });
     } catch {}
     void reload();
-    void api.get<Activity[]>("/api/activity?limit=50").then((list) => dispatch({ type: "activity", list }));
   }, [reload]);
 
   // SSE stream.
@@ -315,7 +315,7 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
       clearInterval(ping);
       es?.close();
     };
-  }, [page, reload]);
+  }, [page, reload, state.activeGroupId]);
 
   const patchTask = useCallback(async (id: number, patch: Partial<Task> & { assigneeIds?: number[]; unplanned?: boolean; cancelled?: boolean }) => {
     const prev = stateRef.current.tasks[id];

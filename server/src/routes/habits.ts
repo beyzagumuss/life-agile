@@ -7,6 +7,7 @@ import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
 import { getHabit, getHabitLog, listHabits, mapHabitLog } from "../db/repo.ts";
 import { cleanSpan } from "../domain/blocks.ts";
+import { visibleGroupIdsFor } from "../domain/groups.ts";
 import { linkOrCreateMaster } from "../domain/masters.ts";
 import { motivationMessages } from "../domain/habits.ts";
 import { activeHabitStats } from "../domain/metrics.ts";
@@ -78,13 +79,13 @@ function logUser(db: DB, c: C, x: unknown): number {
 }
 
 function emitHabits(db: DB, c: C) {
-  emit(c, "habit.changed", listHabits(db));
+  emit(c, "habit.changed", listHabits(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_habits")));
 }
 
 export function habitRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  app.get("/habits", (c) => c.json(listHabits(db)));
+  app.get("/habits", (c) => c.json(listHabits(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_habits"))));
 
   app.post("/habits", async (c) => {
     const b = await body(c);
@@ -178,13 +179,13 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
   });
 
   /** Motivation lines of the current user (good news only), best first. */
-  app.get("/motivation", (c) => c.json(motivationMessages(activeHabitStats(db, today(), c.get("user").id))));
+  app.get("/motivation", (c) => c.json(motivationMessages(activeHabitStats(db, today(), c.get("user").id, c.get("groupId")))));
 
   /** Stats of every active habit: from one person's logs (`userId`) or from all logs. */
   app.get("/habit-stats", (c) => {
     const q = c.req.query("userId");
     const userId = q ? v.int(Number(q), "userId", 1, 1e9) : null;
-    return c.json(activeHabitStats(db, today(), userId));
+    return c.json(activeHabitStats(db, today(), userId, c.get("groupId")));
   });
 
   app.get("/habit-logs", (c) => {
@@ -192,9 +193,15 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const to = v.date(c.req.query("to"), "to");
     if (!from || !to || to < from) throw new HttpError(400, "from and to required");
     if (addDays(from, 62) < to) throw new HttpError(400, "range too long");
+    const habitGids = visibleGroupIdsFor(db, c.get("groupId"), "sync_habits");
+    const ph = habitGids.map(() => "?").join(",");
     const rows = db
-      .prepare("SELECT * FROM v_habit_logs WHERE date <= ? AND coalesce(end_date, date) >= ? ORDER BY date, coalesce(start_time, ''), id")
-      .all(to, from) as Row[];
+      .prepare(
+        `SELECT l.* FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+         WHERE (h.group_id IN (${ph}) OR h.group_id IS NULL) AND l.date <= ? AND coalesce(l.end_date, l.date) >= ?
+         ORDER BY l.date, coalesce(l.start_time, ''), l.id`,
+      )
+      .all(...habitGids, to, from) as Row[];
     return c.json(rows.map(mapHabitLog));
   });
 

@@ -1,7 +1,8 @@
 // Dashboard metrics. Definitions: openwiki/metrics.md.
 import type { HabitStats, Metrics, MissedKind, MissedSummary, Sprint, SprintReport, SprintStats } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
-import { getSprintByStatus, listHabits, listRules, listSprints } from "../db/repo.ts";
+import { getSprintByStatus, listHabits, listRules, listSprints, listUsers } from "../db/repo.ts";
+import { visibleGroupIdsFor } from "./groups.ts";
 import { GRID_WEEKS, habitStats, logMinutes } from "./habits.ts";
 import { assignedTo, sprintStats } from "./sprint.ts";
 import { addDays, daysBetween, localNow, today, weekStart } from "./time.ts";
@@ -63,6 +64,10 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
     ...t,
     assigneeIds: (taskAssignees.all(t.id) as { user_id: number }[]).map((r) => r.user_id),
   }));
+  const gid = (db.prepare("SELECT group_id FROM sprints WHERE id = ?").get(sprint.id) as { group_id: number | null } | undefined)?.group_id ?? undefined;
+  const evFilter = gid ? ` AND (e.group_id = ${Number(gid)} OR e.group_id IS NULL)` : "";
+  const habitGids = gid ? visibleGroupIdsFor(db, gid, "sync_habits") : null;
+  const habitFilter = habitGids ? ` AND (h.group_id IN (${habitGids.join(",")}) OR h.group_id IS NULL)` : "";
   // Parts of the sprint's tasks, events and habit logs in the sprint dates, with the person filter.
   const rawItems = (where: string) =>
     db
@@ -76,14 +81,14 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
          SELECT e.id AS id, e.id AS ref_id, 'event', e.title, e.date,
            coalesce(e.sp, 0) AS sp, NULL AS category_id, 0 AS is_recurring
          FROM v_calendar_events e
-         WHERE e.date >= ? AND e.date <= ? AND e.ordinary = 0 AND ${where.replaceAll("b.", "e.")}${
+         WHERE e.date >= ? AND e.date <= ? AND e.ordinary = 0${evFilter} AND ${where.replaceAll("b.", "e.")}${
            u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ${u})` : ""
          }
          UNION ALL
          SELECT l.id AS id, l.user_id AS ref_id, 'habit', h.name, l.date,
            coalesce(l.sp, 0) AS sp, NULL AS category_id, 0 AS is_recurring
          FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
-         WHERE l.date >= ? AND l.date <= ? AND ${where.replaceAll("b.", "l.")}${u ? ` AND l.user_id = ${u}` : ""}
+         WHERE l.date >= ? AND l.date <= ?${habitFilter} AND ${where.replaceAll("b.", "l.")}${u ? ` AND l.user_id = ${u}` : ""}
          ORDER BY 5, 4`,
       )
       .all(sprint.id, from, to, from, to) as {
@@ -166,7 +171,7 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
       `SELECT h.id AS habitId, h.name, h.color, h.kind,
          sum(CASE WHEN l.status = 'done' THEN l.quantity ELSE 0 END) AS done, sum(CASE WHEN l.status = 'missed' THEN 1 ELSE 0 END) AS missed
        FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
-       WHERE l.date >= ? AND l.date <= ?${u ? ` AND l.user_id = ${u}` : ""}
+       WHERE l.date >= ? AND l.date <= ?${habitFilter}${u ? ` AND l.user_id = ${u}` : ""}
        GROUP BY h.id ORDER BY h.kind DESC, h.id`,
     )
     .all(from, to) as SprintReport["habits"];
@@ -185,13 +190,14 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
  * All dashboard numbers. With userId: only that person's work (tasks they are assigned to, their recurring rules,
  * their habit logs). A shared task counts for each of its people.
  */
-export function computeMetrics(db: DB, todayDate = today(), userId: number | null = null): Metrics {
-  const sprints = listSprints(db).filter((s) => s.status !== "planned");
+export function computeMetrics(db: DB, todayDate = today(), userId: number | null = null, groupId?: number): Metrics {
+  const sprints = listSprints(db, groupId).filter((s) => s.status !== "planned");
   const stats: SprintStats[] = sprints.map((s) => sprintStats(db, s, userId));
   const closed = stats.filter((s) => s.sprint.status === "closed");
-  const allUsers = (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+  const allUsers = listUsers(db, groupId).map((u) => u.id);
   const userIds = userId ? allUsers.filter((u) => u === userId) : allUsers;
   const mine = (col: string) => assignedTo(col, userId);
+  const taskGroupFilter = groupId ? ` AND (group_id = ${Number(groupId)} OR group_id IS NULL)` : "";
 
   const hitRate: Metrics["hitRate"] = [
     ...userIds.map((userId) => {
@@ -214,7 +220,8 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
   const recent = stats.slice(-4).map((s) => s.sprint.id);
   const recentList = recent.length ? recent.join(",") : "NULL";
 
-  const recurring: Metrics["recurring"] = listRules(db)
+  const ruleGids = groupId ? visibleGroupIdsFor(db, groupId, "sync_recurring") : undefined;
+  const recurring: Metrics["recurring"] = listRules(db, ruleGids)
     .filter((r) => r.active && (!userId || r.assigneeIds.includes(userId)))
     .map((rule) => {
       const occ = db
@@ -270,7 +277,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
     .prepare(
       `SELECT category_id, sum(coalesce(points, 0)) AS all_sp,
          sum(CASE WHEN sprint_id IN (${recentList}) THEN coalesce(points, 0) ELSE 0 END) AS recent_sp
-       FROM tasks WHERE status = 'done' AND sprint_id IS NOT NULL${mine("tasks.id")} GROUP BY category_id`,
+       FROM tasks WHERE status = 'done' AND sprint_id IS NOT NULL${taskGroupFilter}${mine("tasks.id")} GROUP BY category_id`,
     )
     .all() as Row[];
   const categories = catRows.map((r) => ({ categoryId: r.category_id ?? null, recentSp: r.recent_sp, allSp: r.all_sp }));
@@ -278,7 +285,7 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
   const timed = db
     .prepare(
       `SELECT points AS sp, started_at, done_at FROM tasks
-       WHERE status = 'done' AND points IS NOT NULL AND started_at IS NOT NULL AND done_at IS NOT NULL${mine("tasks.id")}`,
+       WHERE status = 'done' AND points IS NOT NULL AND started_at IS NOT NULL AND done_at IS NOT NULL${taskGroupFilter}${mine("tasks.id")}`,
     )
     .all() as { sp: number; started_at: string; done_at: string }[];
   const estimateAccuracy = [0, 0.5, 1, 2, 3, 4, 5]
@@ -291,17 +298,27 @@ export function computeMetrics(db: DB, todayDate = today(), userId: number | nul
     })
     .filter((x) => x.count > 0);
 
-  const habits = activeHabitStats(db, todayDate, userId);
+  const habits = activeHabitStats(db, todayDate, userId, groupId);
 
-  return { sprints: stats, burndown: burndown(db, todayDate, userId), hitRate, carryOver, recurring, categories, estimateAccuracy, habits };
+  return {
+    sprints: stats,
+    burndown: burndown(db, todayDate, userId, getSprintByStatus(db, "active", groupId)),
+    hitRate,
+    carryOver,
+    recurring,
+    categories,
+    estimateAccuracy,
+    habits,
+  };
 }
 
 /** Stats of active habits: for one person (only habits they track, using their goal) or all people combined (with the goal of the only member, when there is one). */
-export function activeHabitStats(db: DB, todayDate: string, userId: number | null): HabitStats[] {
+export function activeHabitStats(db: DB, todayDate: string, userId: number | null, groupId?: number): HabitStats[] {
   const logs = db.prepare(
     `SELECT date, end_date, start_time, end_time, quantity FROM v_habit_logs WHERE habit_id = ? AND date <= ? AND status = 'done'${userId ? ` AND user_id = ${Number(userId)}` : ""}`,
   );
-  return listHabits(db)
+  const habitGids = groupId ? visibleGroupIdsFor(db, groupId, "sync_habits") : undefined;
+  return listHabits(db, habitGids)
     .filter((h) => !h.archived && (userId == null || h.members.some((m) => m.userId === userId)))
     .map((h) => {
       const member = userId != null ? h.members.find((m) => m.userId === userId) : h.members.length === 1 ? h.members[0] : undefined;

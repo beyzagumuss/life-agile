@@ -19,15 +19,22 @@ import {
   mapAvailability,
 } from "../db/repo.ts";
 import { listOrdinaryPresets } from "../domain/events.ts";
-import { listUserGroups } from "../domain/groups.ts";
+import { listUserGroups, visibleGroupIdsFor } from "../domain/groups.ts";
 import { searchMasters, type MasterKind } from "../domain/masters.ts";
 import { generateOccurrences, syncFutureOccurrences } from "../domain/recurrence.ts";
 import { timeZone, today } from "../domain/time.ts";
 import { listPresence, touchPresence } from "../realtime/hub.ts";
 import { body, emit, HttpError, idParam, logActivity, v, type C } from "./common.ts";
 
-export function listBirthdays(db: DB): Birthday[] {
-  return (db.prepare("SELECT id, name, month, day, year, note FROM birthdays ORDER BY month, day, name").all() as Record<string, any>[]).map((r) => ({
+export function listBirthdays(db: DB, groupIds?: number[]): Birthday[] {
+  const rows = (
+    groupIds && groupIds.length > 0
+      ? db
+          .prepare(`SELECT id, name, month, day, year, note FROM birthdays WHERE group_id IN (${groupIds.map(() => "?").join(",")}) ORDER BY month, day, name`)
+          .all(...groupIds)
+      : db.prepare("SELECT id, name, month, day, year, note FROM birthdays ORDER BY month, day, name").all()
+  ) as Record<string, any>[];
+  return rows.map((r) => ({
     id: r.id,
     name: r.name,
     month: r.month,
@@ -60,30 +67,32 @@ export function getUserUiPrefs(db: DB, userId: number): { uiFeatures: UiFeatures
 }
 
 export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
-  const activeSprint = getSprintByStatus(db, "active");
-  const plannedSprint = getSprintByStatus(db, "planned");
-  const sprintIds = [activeSprint?.id, plannedSprint?.id].filter(Boolean) as number[];
-  // Open sprints plus the backlog. Closed sprints load on demand.
-  const tasks = listTasks(
-    db,
-    `t.sprint_id IS NULL OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"}) ORDER BY t.id`,
-    ...sprintIds,
-  );
   const me = c.get("user");
   const groupId = c.get("groupId");
+  const activeSprint = getSprintByStatus(db, "active", groupId);
+  const plannedSprint = getSprintByStatus(db, "planned", groupId);
+  const sprintIds = [activeSprint?.id, plannedSprint?.id].filter(Boolean) as number[];
+  const taskGroups = visibleGroupIdsFor(db, groupId, "sync_tasks");
+  // Open sprints of active group plus undated backlog (including synced personal backlogs).
+  const tasks = listTasks(
+    db,
+    `(t.sprint_id IS NULL AND (t.group_id IN (${taskGroups.map(() => "?").join(",")}) OR t.group_id IS NULL)) OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"}) ORDER BY t.id`,
+    ...taskGroups,
+    ...sprintIds,
+  );
   const uiPrefs = getUserUiPrefs(db, me.id);
   return {
     me,
-    users: listUsers(db),
-    categories: listCategories(db),
-    epics: listEpics(db),
-    habits: listHabits(db),
-    ordinaryPresets: listOrdinaryPresets(db),
-    birthdays: listBirthdays(db),
+    users: listUsers(db, groupId),
+    categories: listCategories(db, groupId),
+    epics: listEpics(db, groupId),
+    habits: listHabits(db, visibleGroupIdsFor(db, groupId, "sync_habits")),
+    ordinaryPresets: listOrdinaryPresets(db, visibleGroupIdsFor(db, groupId, "sync_ordinary")),
+    birthdays: listBirthdays(db, visibleGroupIdsFor(db, groupId, "sync_birthdays")),
     activeSprint,
     plannedSprint,
     tasks,
-    recurringRules: listRules(db),
+    recurringRules: listRules(db, visibleGroupIdsFor(db, groupId, "sync_recurring")),
     presence: listPresence(groupId),
     vapidPublicKey: cfg.vapidPublicKey || null,
     today: today(),
@@ -139,15 +148,16 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   });
 
   // Categories
-  app.get("/categories", (c) => c.json(listCategories(db)));
+  app.get("/categories", (c) => c.json(listCategories(db, c.get("groupId"))));
   app.post("/categories", async (c) => {
     const b = await body(c);
     const name = v.str(b.name, "name", 40);
     if (!name) throw new HttpError(400, "name required");
     const color = v.str(b.color ?? "#64748b", "color", 20);
-    db.prepare("INSERT INTO categories (name, color) VALUES (?, ?)").run(name, color);
-    emit(c, "category.changed", listCategories(db));
-    return c.json(listCategories(db), 201);
+    const gid = c.get("groupId");
+    db.prepare("INSERT INTO categories (name, color, group_id) VALUES (?, ?, ?)").run(name, color, gid);
+    emit(c, "category.changed", listCategories(db, gid));
+    return c.json(listCategories(db, gid), 201);
   });
   app.patch("/categories/:id", async (c) => {
     const id = idParam(c);
@@ -298,11 +308,12 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   });
   app.get("/activity", (c) => {
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 200);
-    return c.json((db.prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit) as any[]).map(mapActivity));
+    const gid = c.get("groupId");
+    return c.json((db.prepare("SELECT * FROM activity WHERE group_id = ? OR group_id IS NULL ORDER BY id DESC LIMIT ?").all(gid, limit) as any[]).map(mapActivity));
   });
 
   // Birthdays (managed in Settings, shown on Takvim & Bugün alongside holidays)
-  app.get("/birthdays", (c) => c.json(listBirthdays(db)));
+  app.get("/birthdays", (c) => c.json(listBirthdays(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_birthdays"))));
   app.post("/birthdays", async (c) => {
     const b = await body(c);
     const name = v.str(b.name, "name", 80);
@@ -311,8 +322,9 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     const day = v.int(b.day, "day", 1, 31, false)!;
     const year = b.year == null || b.year === "" ? null : v.int(b.year, "year", 1900, 2100, true);
     const note = v.str(b.note ?? "", "note", 200);
-    db.prepare("INSERT INTO birthdays (name, month, day, year, note) VALUES (?, ?, ?, ?, ?)").run(name, month, day, year, note);
-    const list = listBirthdays(db);
+    const gid = c.get("groupId");
+    db.prepare("INSERT INTO birthdays (name, month, day, year, note, group_id) VALUES (?, ?, ?, ?, ?, ?)").run(name, month, day, year, note, gid);
+    const list = listBirthdays(db, visibleGroupIdsFor(db, gid, "sync_birthdays"));
     emit(c, "birthdays.changed", list);
     return c.json(list, 201);
   });

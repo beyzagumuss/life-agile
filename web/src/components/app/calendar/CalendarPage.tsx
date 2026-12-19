@@ -63,7 +63,7 @@ export default function CalendarPage() {
 
   useEffect(() => {
     void api.get<Task[]>(`/api/calendar?from=${dates[0]}&to=${fetchTo}`).then(setFetchedTasks);
-  }, [week, v["task.delete"], v["sprint.changed"]]);
+  }, [week, state.activeGroupId, v["task.delete"], v["sprint.changed"]]);
 
   const tasksById = useMemo(() => {
     const m = new Map<number, Task>();

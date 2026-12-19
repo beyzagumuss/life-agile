@@ -10,7 +10,7 @@ import { body, emit, HttpError, idParam, logActivity, v } from "./common.ts";
 const DEFAULT_COLOR = "#6366f1";
 
 /** Epics with counts over all their tasks (all sprints and the backlog). Cancelled tasks are not counted. */
-export function listEpicSummaries(db: DB): EpicSummary[] {
+export function listEpicSummaries(db: DB, groupId?: number): EpicSummary[] {
   const rows = db
     .prepare(
       `SELECT epic_id,
@@ -22,7 +22,7 @@ export function listEpicSummaries(db: DB): EpicSummary[] {
     )
     .all() as { epic_id: number; task_count: number; done_count: number; total_sp: number; done_sp: number }[];
   const byId = new Map(rows.map((r) => [r.epic_id, r]));
-  return listEpics(db).map((e) => {
+  return listEpics(db, groupId).map((e) => {
     const r = byId.get(e.id);
     return { ...e, taskCount: r?.task_count ?? 0, doneCount: r?.done_count ?? 0, totalSp: r?.total_sp ?? 0, doneSp: r?.done_sp ?? 0 };
   });
@@ -35,7 +35,7 @@ function short(title: string): string {
 export function epicRoutes(db: DB): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
-  app.get("/epics", (c) => c.json(listEpicSummaries(db)));
+  app.get("/epics", (c) => c.json(listEpicSummaries(db, c.get("groupId"))));
 
   app.get("/epics/:id/tasks", (c) => {
     const id = idParam(c);
@@ -51,8 +51,8 @@ export function epicRoutes(db: DB): Hono<AppEnv> {
     const color = v.str(b.color ?? DEFAULT_COLOR, "color", 20) || DEFAULT_COLOR;
     const rank = (db.prepare("SELECT coalesce(max(rank), 0) + 1 AS r FROM epics").get() as { r: number }).r;
     const res = db
-      .prepare("INSERT INTO epics (title, description, color, rank, created_by) VALUES (?, ?, ?, ?, ?)")
-      .run(title, description, color, rank, c.get("user").id);
+      .prepare("INSERT INTO epics (title, description, color, rank, created_by, group_id) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(title, description, color, rank, c.get("user").id, c.get("groupId"));
     const epic = getEpic(db, Number(res.lastInsertRowid))!;
     emit(c, "epic.upsert", epic);
     logActivity(db, c, "create", "epic", epic.id, `"${short(epic.title)}" epikini oluşturdu`);

@@ -236,7 +236,7 @@ export default function DashboardPage() {
   const v = state.versions;
   useEffect(() => {
     void api.get<Metrics>(`/api/metrics${person ? `?userId=${person}` : ""}`).then(setM);
-  }, [person, v["task.upsert"], v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"], state.activeSprint?.id]);
+  }, [person, state.activeGroupId, v["task.upsert"], v["habitLog.upsert"], v["habitLog.delete"], v["habit.changed"], state.activeSprint?.id]);
 
   const picker = (
     <div className="flex flex-wrap items-center gap-2">
