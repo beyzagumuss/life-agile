@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 export const TAB_GROUPS = {
   work: [
     { page: "today", href: "/bugun", label: "Bugün" },
-    { page: "calendar", href: "/takvim", label: "Takvim" },
+    { page: "calendar", href: "/takvim", label: "Hafta" },
     { page: "board", href: "/board", label: "Board" },
   ],
   backlog: [

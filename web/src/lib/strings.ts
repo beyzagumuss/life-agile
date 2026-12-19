@@ -25,7 +25,7 @@ export const RETRO_LABEL: Record<RetroKind, string> = {
 export const PAGE_LABEL: Record<string, string> = {
   work: "Takvim",
   board: "Board",
-  calendar: "Takvim",
+  calendar: "Hafta",
   today: "Bugün",
   backlog: "Backlog",
   recurring: "Tekrarlayanlar",
