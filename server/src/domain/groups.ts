@@ -262,6 +262,22 @@ export function leaveSharedGroup(db: DB, groupId: number, userId: number): numbe
   return privId;
 }
 
+export function isPrivateGroup(db: DB, groupId: number): boolean {
+  const g = db.prepare("SELECT kind FROM groups WHERE id = ?").get(groupId) as { kind: string } | undefined;
+  return g?.kind === "private";
+}
+
+export function userSharedGroupIds(db: DB, userId: number): number[] {
+  return (
+    db
+      .prepare(
+        `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
+         WHERE m.user_id = ? AND g.kind = 'shared' ORDER BY g.id`,
+      )
+      .all(userId) as { id: number }[]
+  ).map((r) => r.id);
+}
+
 /** Returns group IDs whose items of `kind` should be visible in `activeGroupId` (active group + synced private groups). */
 export function visibleGroupIdsFor(db: DB, activeGroupId: number, syncColumn: "sync_tasks" | "sync_habits" | "sync_recurring" | "sync_ordinary" | "sync_birthdays"): number[] {
   const g = db.prepare("SELECT kind FROM groups WHERE id = ?").get(activeGroupId) as { kind: string } | undefined;

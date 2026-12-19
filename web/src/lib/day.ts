@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { api } from "@/lib/api";
 import { addDays } from "@/lib/dates";
 import { useCalendarItems } from "@/lib/items";
-import { isActiveWork, matchesView, useStore } from "@/lib/store";
+import { eventMatchesView, habitMatchesView, isActiveWork, matchesView, useStore } from "@/lib/store";
 import { projectTimedSpan } from "@/lib/visualDay";
 
 export type DayItem =
@@ -37,10 +37,14 @@ export function useDayData(date: string) {
 
   const tasks = useMemo(() => Object.values(state.tasks).filter((t) => !t.cancelledAt && matchesView(t, state.view)), [state.tasks, state.view]);
   const habitsById = useMemo(() => new Map(state.habits.map((h) => [h.id, h])), [state.habits]);
-  // Habit logs follow the person filter like the calendar: a person sees their own; "Ortak" hides them.
+  // Habit logs follow the active filter (person filter in shared group, source-group filter in personal workspace).
   const viewLogs = useMemo(
-    () => logs.filter((l) => (typeof state.view === "number" ? l.userId === state.view : state.view !== "shared")),
-    [logs, state.view],
+    () =>
+      logs.filter((l) => {
+        const h = habitsById.get(l.habitId);
+        return !!h && habitMatchesView(h, l, state.view);
+      }),
+    [logs, habitsById, state.view],
   );
 
   const items = useMemo<DayItem[]>(() => {
@@ -55,9 +59,7 @@ export function useDayData(date: string) {
           out.push({ key: `b${b.id}`, kind: "part", start, end, status: b.status, task: t, block: b });
         }
     for (const e of events) {
-      const view = state.view;
-      const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));
-      if (!mine || !onDay(e, date)) continue;
+      if (!eventMatchesView(e, state.view) || !onDay(e, date)) continue;
       const multi = !!e.endDate && !!e.startTime;
       const start = multi && date !== e.date ? "00:00" : e.startTime;
       const end = multi && date !== e.endDate ? "23:59" : e.endTime;
@@ -90,9 +92,7 @@ export function useDayData(date: string) {
         }
       }
     for (const e of events) {
-      const view = state.view;
-      const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));
-      if (!mine) continue;
+      if (!eventMatchesView(e, state.view)) continue;
       if (e.startTime) {
         for (const s of projectTimedSpan({ date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime }, windowDays, 60)) {
           out.push({ key: `e${e.id}`, kind: "event", start: e.startTime, end: e.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status: e.status, event: e });

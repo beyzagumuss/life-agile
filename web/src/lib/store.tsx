@@ -5,10 +5,12 @@ import {
   type BadHabit,
   type Birthday,
   type Bootstrap,
+  type CalendarEvent,
   type Category,
   type Epic,
   type FocusLive,
   type GroupSummary,
+  type HabitLog,
   type OrdinaryPreset,
   type Presence,
   type RecurringRule,
@@ -22,7 +24,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { api, getStoredGroupId, setStoredGroupId } from "./api";
 import { setAppTimeZone } from "./dates";
 
-export type ViewFilter = "all" | "shared" | number;
+export type ViewFilter = "all" | "shared" | number | `g:${number}`;
 
 export interface State {
   ready: boolean;
@@ -110,6 +112,17 @@ function reducer(s: State, a: Action): State {
   switch (a.type) {
     case "hydrate": {
       const d = a.data;
+      const groups = d.groups ?? [];
+      const activeGroupId = d.activeGroupId ?? null;
+      const activeGroup = groups.find((g) => g.id === activeGroupId);
+      let view = s.view;
+      if (activeGroup?.kind === "private") {
+        if (view !== "all" && !(typeof view === "string" && view.startsWith("g:") && groups.some((g) => `g:${g.id}` === view))) {
+          view = "all";
+        }
+      } else if (typeof view === "string" && view.startsWith("g:")) {
+        view = "all";
+      }
       return {
         ...s,
         ready: true,
@@ -130,12 +143,13 @@ function reducer(s: State, a: Action): State {
         today: d.today,
         sourceUrl: d.sourceUrl,
         holidays: d.holidays,
+        view,
         uiFeatures: d.uiFeatures ?? DEFAULT_UI_FEATURES,
         onboarded: d.onboarded ?? true,
         isPremium: !!d.isPremium,
         envAccess: d.envAccess,
-        groups: d.groups ?? [],
-        activeGroupId: d.activeGroupId ?? null,
+        groups,
+        activeGroupId,
       };
     }
     case "task":
@@ -225,7 +239,10 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
   useEffect(() => {
     try {
       const v = localStorage.getItem("la.view");
-      if (v) dispatch({ type: "view", view: v === "all" || v === "shared" ? v : Number(v) });
+      if (v) {
+        const parsed: ViewFilter = v === "all" || v === "shared" || v.startsWith("g:") ? (v as ViewFilter) : Number(v);
+        dispatch({ type: "view", view: parsed });
+      }
     } catch {}
     void reload();
   }, [reload]);
@@ -379,8 +396,29 @@ export function isActiveWork(task: Task, s: Pick<State, "activeSprint" | "planne
 
 export function matchesView(task: Task, view: ViewFilter): boolean {
   if (view === "all") return true;
-  if (view === "shared") return task.assigneeIds.length > 1;
+  if (typeof view === "string") {
+    if (view === "shared") return task.assigneeIds.length > 1;
+    return task.groupId === Number(view.slice(2));
+  }
   return task.assigneeIds.includes(view);
+}
+
+export function eventMatchesView(event: CalendarEvent, view: ViewFilter): boolean {
+  if (view === "all") return true;
+  if (typeof view === "string") {
+    if (view === "shared") return event.attendeeIds.length > 1;
+    return event.groupId === Number(view.slice(2));
+  }
+  return event.attendeeIds.includes(view);
+}
+
+export function habitMatchesView(habit: BadHabit, log: HabitLog, view: ViewFilter): boolean {
+  if (view === "all") return true;
+  if (typeof view === "string") {
+    if (view === "shared") return false;
+    return habit.groupId === Number(view.slice(2));
+  }
+  return log.userId === view;
 }
 
 export function useTasks(filter: (t: Task) => boolean, deps: unknown[] = []): Task[] {

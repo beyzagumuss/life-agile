@@ -22,7 +22,7 @@ import {
   syncFutureEvents,
   updateEvent,
 } from "../domain/events.ts";
-import { visibleGroupIdsFor } from "../domain/groups.ts";
+import { isPrivateGroup, userSharedGroupIds, visibleGroupIdsFor } from "../domain/groups.ts";
 import { linkOrCreateMaster } from "../domain/masters.ts";
 import { generateOccurrences, ruleHitsDate } from "../domain/recurrence.ts";
 import { addDays, today } from "../domain/time.ts";
@@ -51,38 +51,71 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
 
   app.get("/calendar-events", (c) => {
     const { from, to } = range(c);
+    const gid = c.get("groupId");
+    const uid = c.get("user").id;
+    const sharedForUser = isPrivateGroup(db, gid) ? { userId: uid, sharedGroupIds: userSharedGroupIds(db, uid) } : undefined;
     materializeEvents(db, from, to);
-    return c.json(listEvents(db, from, to, c.get("groupId")));
+    return c.json(listEvents(db, from, to, gid, sharedForUser));
   });
 
   // All calendar items of a range in one list: task parts, events and habit logs (overlap with [from, to]).
   app.get("/items", (c) => {
     const { from, to } = range(c);
     const gid = c.get("groupId");
+    const uid = c.get("user").id;
+    const priv = isPrivateGroup(db, gid);
+    const sharedIds = priv ? userSharedGroupIds(db, uid) : [];
     materializeEvents(db, from, to);
-    const taskGids = visibleGroupIdsFor(db, gid, "sync_tasks");
-    const taskPh = taskGids.map(() => "?").join(",");
-    const habitGids = visibleGroupIdsFor(db, gid, "sync_habits");
-    const habitPh = habitGids.map(() => "?").join(",");
-    const parts = (
-      db
+
+    let partRows: Record<string, any>[];
+    let logRows: Record<string, any>[];
+    if (priv && sharedIds.length > 0) {
+      const shPh = sharedIds.map(() => "?").join(",");
+      partRows = db
+        .prepare(
+          `SELECT b.* FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
+           WHERE (
+             t.group_id = ? OR t.group_id IS NULL
+             OR (t.group_id IN (${shPh}) AND EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ?))
+           ) AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?
+           ORDER BY b.date, coalesce(b.start_time, ''), b.id`,
+        )
+        .all(gid, ...sharedIds, uid, to, from) as Record<string, any>[];
+      logRows = db
+        .prepare(
+          `SELECT l.* FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
+           WHERE (
+             h.group_id = ? OR h.group_id IS NULL
+             OR (h.group_id IN (${shPh}) AND l.user_id = ?)
+           ) AND l.date <= ? AND coalesce(l.end_date, l.date) >= ?
+           ORDER BY l.date, coalesce(l.start_time, ''), l.id`,
+        )
+        .all(gid, ...sharedIds, uid, to, from) as Record<string, any>[];
+    } else {
+      const taskGids = visibleGroupIdsFor(db, gid, "sync_tasks");
+      const taskPh = taskGids.map(() => "?").join(",");
+      const habitGids = visibleGroupIdsFor(db, gid, "sync_habits");
+      const habitPh = habitGids.map(() => "?").join(",");
+      partRows = db
         .prepare(
           `SELECT b.* FROM v_task_blocks b JOIN tasks t ON t.id = b.task_id
            WHERE (t.group_id IN (${taskPh}) OR t.group_id IS NULL) AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?
            ORDER BY b.date, coalesce(b.start_time, ''), b.id`,
         )
-        .all(...taskGids, to, from) as Record<string, any>[]
-    ).map((r): CalendarItem => ({ type: "part", taskId: r.task_id, block: mapBlock(r) }));
-    const events = listEvents(db, from, to, gid).map((event): CalendarItem => ({ type: "event", event }));
-    const logs = (
-      db
+        .all(...taskGids, to, from) as Record<string, any>[];
+      logRows = db
         .prepare(
           `SELECT l.* FROM v_habit_logs l JOIN bad_habits h ON h.id = l.habit_id
            WHERE (h.group_id IN (${habitPh}) OR h.group_id IS NULL) AND l.date <= ? AND coalesce(l.end_date, l.date) >= ?
            ORDER BY l.date, coalesce(l.start_time, ''), l.id`,
         )
-        .all(...habitGids, to, from) as Record<string, any>[]
-    ).map((r): CalendarItem => ({ type: "habit", log: mapHabitLog(r) }));
+        .all(...habitGids, to, from) as Record<string, any>[];
+    }
+    const parts = partRows.map((r): CalendarItem => ({ type: "part", taskId: r.task_id, block: mapBlock(r) }));
+    const events = listEvents(db, from, to, gid, sharedIds.length ? { userId: uid, sharedGroupIds: sharedIds } : undefined).map(
+      (event): CalendarItem => ({ type: "event", event }),
+    );
+    const logs = logRows.map((r): CalendarItem => ({ type: "habit", log: mapHabitLog(r) }));
     return c.json([...parts, ...events, ...logs]);
   });
 
@@ -238,7 +271,28 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
   // Tasks that have parts in a date range (weeks outside the open sprints).
   app.get("/calendar", (c) => {
     const { from, to } = range(c);
-    const taskGids = visibleGroupIdsFor(db, c.get("groupId"), "sync_tasks");
+    const gid = c.get("groupId");
+    const uid = c.get("user").id;
+    const priv = isPrivateGroup(db, gid);
+    const sharedIds = priv ? userSharedGroupIds(db, uid) : [];
+    if (priv && sharedIds.length > 0) {
+      const shPh = sharedIds.map(() => "?").join(",");
+      return c.json(
+        listTasks(
+          db,
+          `(
+            t.group_id = ? OR t.group_id IS NULL
+            OR (t.group_id IN (${shPh}) AND EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ?))
+          ) AND EXISTS (SELECT 1 FROM v_task_blocks b WHERE b.task_id = t.id AND b.date <= ? AND coalesce(b.end_date, b.date) >= ?) ORDER BY t.id`,
+          gid,
+          ...sharedIds,
+          uid,
+          to,
+          from,
+        ),
+      );
+    }
+    const taskGids = visibleGroupIdsFor(db, gid, "sync_tasks");
     const ph = taskGids.map(() => "?").join(",");
     return c.json(
       listTasks(

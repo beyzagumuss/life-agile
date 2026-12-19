@@ -39,6 +39,7 @@ export interface CalendarEvent {
   sp: number | null;
   /** Ordinary daily activity ("Günlük iş"): always zero SP, excluded from busy hours and metrics. */
   ordinary: boolean;
+  groupId?: number | null;
   updatedAt: string;
 }
 
@@ -121,6 +122,7 @@ export interface BadHabit {
   members: HabitMember[];
   /** Log counts per userId (all statuses), used to rank most-used habits. */
   logCounts?: Record<number, number>;
+  groupId?: number | null;
 }
 
 /**
@@ -278,6 +280,7 @@ export interface Task {
   unplannedAt: string | null;
   /** Cancelled: not needed any more. Not done, not carried, not counted. */
   cancelledAt: string | null;
+  groupId?: number | null;
 }
 
 /** One change of a task. field: a Task field name, or created / part.add / part.remove / part.status / checklist.add / checklist.done / comment / comment.remove. */

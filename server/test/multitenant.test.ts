@@ -130,21 +130,35 @@ test("global master templates: Turkish-folded search and custom habit auto-regis
 });
 
 test("group data isolation across bootstrap, calendar items, and metrics", async () => {
-  const { call, s1 } = setup();
+  const { call, s1, s2 } = setup();
   const g0 = await call("GET", "/api/groups", undefined, s1);
   const privId = g0.data.groups[0].id;
   const created = await call("POST", "/api/groups", { name: "Ortak" }, s1);
   const sharedId = created.data.group.id;
+  const inv = await call("POST", `/api/groups/${sharedId}/invites`, {}, s1);
+  await call("POST", "/api/groups/join", { token: inv.data.token }, s2);
 
-  // Create a task and a calendar event inside the shared group.
-  const t = await call("POST", "/api/tasks", { title: "Ortak görev", date: "2026-05-04", startTime: "10:00", endTime: "11:00" }, s1, {
-    "x-group-id": String(sharedId),
-  });
-  assert.equal(t.status, 201);
+  // Create a task for Alice and a task ONLY for Bob inside the shared group, plus an event for Alice.
+  const tAlice = await call(
+    "POST",
+    "/api/tasks",
+    { title: "Ortak görev (Alice)", date: "2026-05-04", startTime: "10:00", endTime: "11:00", assigneeIds: [1] },
+    s1,
+    { "x-group-id": String(sharedId) },
+  );
+  assert.equal(tAlice.status, 201);
+  const tBob = await call(
+    "POST",
+    "/api/tasks",
+    { title: "Ortak görev (Bob)", date: "2026-05-04", startTime: "12:00", endTime: "13:00", assigneeIds: [2] },
+    s2,
+    { "x-group-id": String(sharedId) },
+  );
+  assert.equal(tBob.status, 201);
   const ev = await call(
     "POST",
     "/api/calendar-events",
-    { title: "Ortak etkinlik", date: "2026-05-04", startTime: "14:00", endTime: "15:00" },
+    { title: "Ortak etkinlik", date: "2026-05-04", startTime: "14:00", endTime: "15:00", attendeeIds: [1] },
     s1,
     { "x-group-id": String(sharedId) },
   );
@@ -153,21 +167,25 @@ test("group data isolation across bootstrap, calendar items, and metrics", async
   assert.equal(sp.status, 200);
   await call("POST", "/api/planning/finish", {}, s1, { "x-group-id": String(sharedId) });
 
-  // Shared group sees its task, event, and active sprint.
+  // Shared group sees both tasks, the event, and active sprint.
   const sharedBoot = await call("GET", "/api/bootstrap", undefined, s1, { "x-group-id": String(sharedId) });
-  assert.ok(sharedBoot.data.tasks.some((x: any) => x.title === "Ortak görev"));
+  assert.ok(sharedBoot.data.tasks.some((x: any) => x.title === "Ortak görev (Alice)"));
+  assert.ok(sharedBoot.data.tasks.some((x: any) => x.title === "Ortak görev (Bob)"));
   assert.ok(sharedBoot.data.activeSprint !== null);
   const sharedItems = await call("GET", "/api/items?from=2026-05-01&to=2026-05-10", undefined, s1, { "x-group-id": String(sharedId) });
-  assert.equal(sharedItems.data.length, 2);
+  assert.equal(sharedItems.data.length, 3);
   const sharedMetrics = await call("GET", "/api/metrics", undefined, s1, { "x-group-id": String(sharedId) });
   assert.equal(sharedMetrics.data.sprints.length, 1);
 
-  // Private group does NOT see shared group's task, event, or sprint.
+  // Alice's Kişisel workspace includes shared items assigned to Alice (tagged with sharedId)
+  // and excludes items assigned only to Bob, while keeping private sprints/metrics separate.
   const privBoot = await call("GET", "/api/bootstrap", undefined, s1, { "x-group-id": String(privId) });
-  assert.equal(privBoot.data.tasks.length, 0);
+  assert.equal(privBoot.data.tasks.length, 1);
+  assert.equal(privBoot.data.tasks[0].title, "Ortak görev (Alice)");
+  assert.equal(privBoot.data.tasks[0].groupId, sharedId);
   assert.equal(privBoot.data.activeSprint, null);
   const privItems = await call("GET", "/api/items?from=2026-05-01&to=2026-05-10", undefined, s1, { "x-group-id": String(privId) });
-  assert.equal(privItems.data.length, 0);
+  assert.equal(privItems.data.length, 2); // Alice's shared task part + Alice's shared event
   const privMetrics = await call("GET", "/api/metrics", undefined, s1, { "x-group-id": String(privId) });
   assert.equal(privMetrics.data.sprints.length, 0);
 });

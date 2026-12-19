@@ -36,6 +36,7 @@ export function mapEvent(r: Row): CalendarEvent {
     attendeeIds: ids(r.attendee_ids),
     sp: r.sp ?? null,
     ordinary: !!r.ordinary,
+    groupId: r.group_id ?? null,
     updatedAt: r.updated_at,
   };
 }
@@ -239,17 +240,37 @@ export function materializeEvents(db: DB, from: string, to: string, onlyRuleId?:
   return created;
 }
 
-export function listEvents(db: DB, from: string, to: string, groupId?: number): CalendarEvent[] {
+export function listEvents(
+  db: DB,
+  from: string,
+  to: string,
+  groupId?: number,
+  sharedForUser?: { userId: number; sharedGroupIds: number[] },
+): CalendarEvent[] {
   // Overlap: multi-day events that started before the range are included too.
-  const rows = (
-    groupId != null
-      ? db
-          .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND (e.group_id = ? OR e.group_id IS NULL) ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
-          .all(to, from, groupId)
-      : db
-          .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
-          .all(to, from)
-  ) as Row[];
+  let rows: Row[];
+  if (groupId != null && sharedForUser && sharedForUser.sharedGroupIds.length > 0) {
+    const ph = sharedForUser.sharedGroupIds.map(() => "?").join(",");
+    rows = db
+      .prepare(
+        `${EVENT_SELECT}
+         WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ?
+           AND (
+             e.group_id = ? OR e.group_id IS NULL
+             OR (e.group_id IN (${ph}) AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ?))
+           )
+         ORDER BY e.date, coalesce(e.start_time, ''), e.id`,
+      )
+      .all(to, from, groupId, ...sharedForUser.sharedGroupIds, sharedForUser.userId) as Row[];
+  } else if (groupId != null) {
+    rows = db
+      .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND (e.group_id = ? OR e.group_id IS NULL) ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
+      .all(to, from, groupId) as Row[];
+  } else {
+    rows = db
+      .prepare(`${EVENT_SELECT} WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? ORDER BY e.date, coalesce(e.start_time, ''), e.id`)
+      .all(to, from) as Row[];
+  }
   return rows.map(mapEvent);
 }
 

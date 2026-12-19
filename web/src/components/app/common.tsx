@@ -45,7 +45,31 @@ export function PageToolbar({ left, right }: { left: React.ReactNode; right: Rea
 
 export function ViewTabs({ className }: { className?: string }) {
   const { state, setView } = useStore();
+  const activeGroup = state.groups.find((g) => g.id === state.activeGroupId);
   const value = String(state.view);
+
+  if (activeGroup?.kind === "private") {
+    if (state.groups.length <= 1) return null;
+    const ordered = [
+      ...state.groups.filter((g) => g.kind === "private"),
+      ...state.groups.filter((g) => g.kind !== "private"),
+    ];
+    return (
+      <Tabs value={value} onValueChange={(v) => setView((v === "all" ? "all" : v) as ViewFilter)} className={className}>
+        <TabsList className="h-8">
+          {ordered.map((g) => (
+            <TabsTrigger key={g.id} value={`g:${g.id}`} className="px-2.5 text-xs">
+              {g.name}
+            </TabsTrigger>
+          ))}
+          <TabsTrigger value="all" className="px-2.5 text-xs">
+            Tümü
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    );
+  }
+
   return (
     <Tabs value={value} onValueChange={(v) => setView((v === "all" || v === "shared" ? v : Number(v)) as ViewFilter)} className={className}>
       <TabsList className="h-8">

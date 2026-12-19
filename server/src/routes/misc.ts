@@ -19,7 +19,7 @@ import {
   mapAvailability,
 } from "../db/repo.ts";
 import { listOrdinaryPresets } from "../domain/events.ts";
-import { listUserGroups, visibleGroupIdsFor } from "../domain/groups.ts";
+import { isPrivateGroup, listUserGroups, userSharedGroupIds, visibleGroupIdsFor } from "../domain/groups.ts";
 import { linkOrCreateMaster, searchMasters, type MasterKind } from "../domain/masters.ts";
 import { generateOccurrences, syncFutureOccurrences } from "../domain/recurrence.ts";
 import { timeZone, today } from "../domain/time.ts";
@@ -69,24 +69,59 @@ export function getUserUiPrefs(db: DB, userId: number): { uiFeatures: UiFeatures
 export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
   const me = c.get("user");
   const groupId = c.get("groupId");
+  const priv = isPrivateGroup(db, groupId);
+  const sharedIds = priv ? userSharedGroupIds(db, me.id) : [];
   const activeSprint = getSprintByStatus(db, "active", groupId);
   const plannedSprint = getSprintByStatus(db, "planned", groupId);
   const sprintIds = [activeSprint?.id, plannedSprint?.id].filter(Boolean) as number[];
   const taskGroups = visibleGroupIdsFor(db, groupId, "sync_tasks");
-  // Open sprints of active group plus undated backlog (including synced personal backlogs).
-  const tasks = listTasks(
-    db,
-    `(t.sprint_id IS NULL AND (t.group_id IN (${taskGroups.map(() => "?").join(",")}) OR t.group_id IS NULL)) OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"}) ORDER BY t.id`,
-    ...taskGroups,
-    ...sprintIds,
-  );
+  let tasks;
+  if (priv && sharedIds.length > 0) {
+    // Personal workspace includes own private tasks PLUS tasks assigned to `me` from shared groups.
+    const sharedSprints = sharedIds
+      .flatMap((sid) => [getSprintByStatus(db, "active", sid)?.id, getSprintByStatus(db, "planned", sid)?.id])
+      .filter(Boolean) as number[];
+    const allOpenSprints = [...sprintIds, ...sharedSprints];
+    const sharedPh = sharedIds.map(() => "?").join(",");
+    tasks = listTasks(
+      db,
+      `((t.group_id = ? OR t.group_id IS NULL) AND (t.sprint_id IS NULL OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"})))
+       OR (t.group_id IN (${sharedPh}) AND EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ?) AND (t.sprint_id IS NULL OR t.sprint_id IN (${allOpenSprints.map(() => "?").join(",") || "NULL"})))
+       ORDER BY t.id`,
+      groupId,
+      ...sprintIds,
+      ...sharedIds,
+      me.id,
+      ...allOpenSprints,
+    );
+  } else {
+    // Open sprints of active group plus undated backlog (including synced personal backlogs).
+    tasks = listTasks(
+      db,
+      `(t.sprint_id IS NULL AND (t.group_id IN (${taskGroups.map(() => "?").join(",")}) OR t.group_id IS NULL)) OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"}) ORDER BY t.id`,
+      ...taskGroups,
+      ...sprintIds,
+    );
+  }
+  const habits = priv && sharedIds.length > 0
+    ? [
+        ...listHabits(db, [groupId]),
+        ...listHabits(db, sharedIds).filter((h) => h.members.some((m) => m.userId === me.id)),
+      ]
+    : listHabits(db, visibleGroupIdsFor(db, groupId, "sync_habits"));
+  const epics = priv && sharedIds.length > 0
+    ? [
+        ...listEpics(db, groupId),
+        ...sharedIds.flatMap((sid) => listEpics(db, sid)),
+      ]
+    : listEpics(db, groupId);
   const uiPrefs = getUserUiPrefs(db, me.id);
   return {
     me,
     users: listUsers(db, groupId),
     categories: listCategories(db, groupId),
-    epics: listEpics(db, groupId),
-    habits: listHabits(db, visibleGroupIdsFor(db, groupId, "sync_habits")),
+    epics,
+    habits,
     ordinaryPresets: listOrdinaryPresets(db, visibleGroupIdsFor(db, groupId, "sync_ordinary")),
     birthdays: listBirthdays(db, visibleGroupIdsFor(db, groupId, "sync_birthdays")),
     activeSprint,

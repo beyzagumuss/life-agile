@@ -87,6 +87,7 @@ export function mapTask(r: Row): Task {
     commentCount: r.comment_count ?? 0,
     blocks,
     progressManual: r.progress_manual ?? null,
+    groupId: r.group_id ?? null,
     missedAt: r.missed_at ?? null,
     progress: computeProgress({
       status: r.status,
@@ -283,6 +284,7 @@ export function mapHabit(r: Row, members: HabitMember[] = [], logCounts: Record<
     counter: !!r.counter,
     members,
     logCounts,
+    groupId: r.group_id ?? null,
   };
 }
 

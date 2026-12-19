@@ -1,5 +1,5 @@
 // Week calendar, 24 hours. Uses shared CalendarGrid, SideTaskList, SlotDialog, and UnmarkedDialog. See openwiki/calendar.md.
-import type { CalendarEvent, MarkStatus, Task } from "@shared/types.ts";
+import type { MarkStatus, Task } from "@shared/types.ts";
 import { AlertCircle, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { addDays, fmt, weekDates, weekStart } from "@/lib/dates";
 import { useHolidays } from "@/lib/holidays";
 import { useCalendarItems } from "@/lib/items";
-import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
+import { eventMatchesView, habitMatchesView, isActiveWork, matchesView, useStore } from "@/lib/store";
 import { projectTimedSpan } from "@/lib/visualDay";
 import { PageToolbar, ViewTabs } from "../common";
 import { useMedia, usePanel } from "../DetailPanel";
@@ -17,12 +17,6 @@ import { SlotDialog, UnmarkedDialog, type Slot } from "./CalendarDialogs";
 import { CalendarGrid, type GridItem, type MovePatch } from "./CalendarGrid";
 import { SideTaskList } from "./SideTaskList";
 import { computeUnmarked, useNowMinute, useOpenGridItem } from "./useCalendarPage";
-
-function eventMatchesView(e: CalendarEvent, view: ViewFilter): boolean {
-  if (view === "all") return true;
-  if (view === "shared") return e.attendeeIds.length > 1;
-  return e.attendeeIds.includes(view);
-}
 
 export default function CalendarPage() {
   const { state, dispatch } = useStore();
@@ -127,7 +121,7 @@ export default function CalendarPage() {
     const habits = new Map(state.habits.map((h) => [h.id, h]));
     for (const l of habitLogs) {
       const habit = habits.get(l.habitId);
-      if (!habit || (typeof state.view === "number" ? l.userId !== state.view : state.view === "shared")) continue;
+      if (!habit || !habitMatchesView(habit, l, state.view)) continue;
       const status = habit.kind === "good" ? l.status : "planned";
       if (l.startTime) {
         for (const s of projectTimedSpan({ date: l.date, endDate: l.endDate, startTime: l.startTime, endTime: l.endTime }, dates, 60)) {

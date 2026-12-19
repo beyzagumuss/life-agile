@@ -6,7 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { fmt, weekLabel } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
-import { matchesView, useStore } from "@/lib/store";
+import { eventMatchesView, matchesView, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { SortToggle, useSortMode } from "../backlog/BacklogPage";
 import { BacklogList, TaskRow, type RowWrap } from "../backlog/BacklogList";
@@ -122,9 +122,7 @@ export function GroomingStep() {
   const carried = sprintTasks.filter((t) => t.carriedFromSprintId && !t.recurringRuleId);
   const fresh = sprintTasks.filter((t) => !t.carriedFromSprintId && !t.recurringRuleId);
   const recurring = sprintTasks.filter((t) => t.recurringRuleId);
-  const viewEvents = events.filter((e) =>
-    state.view === "all" ? true : state.view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(state.view),
-  );
+  const viewEvents = events.filter((e) => eventMatchesView(e, state.view));
 
   const drag = useDragBetween((id, target) => {
     const t = state.tasks[id];
