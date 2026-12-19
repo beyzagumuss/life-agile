@@ -37,6 +37,7 @@ export interface State {
   birthdays: Birthday[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
+  activeSprintIds: number[];
   tasks: Record<number, Task>;
   rules: RecurringRule[];
   presence: Record<number, Presence>;
@@ -89,6 +90,7 @@ const initial: State = {
   birthdays: [],
   activeSprint: null,
   plannedSprint: null,
+  activeSprintIds: [],
   tasks: {},
   rules: [],
   presence: {},
@@ -135,6 +137,7 @@ function reducer(s: State, a: Action): State {
         birthdays: d.birthdays ?? [],
         activeSprint: d.activeSprint,
         plannedSprint: d.plannedSprint,
+        activeSprintIds: d.activeSprintIds ?? (d.activeSprint ? [d.activeSprint.id] : []),
         tasks: Object.fromEntries(d.tasks.map((t) => [t.id, t])),
         rules: d.recurringRules,
         presence: Object.fromEntries(d.presence.map((p) => [p.userId, p])),
@@ -383,7 +386,8 @@ export function useStore(): StoreApi {
  * Work of the running week: tasks of the active sprint, plus tasks already carried into a scheduled
  * (planned early) sprint. They stay on the board and calendar until the new sprint starts.
  */
-export function isActiveWork(task: Task, s: Pick<State, "activeSprint" | "plannedSprint">): boolean {
+export function isActiveWork(task: Task, s: Pick<State, "activeSprint" | "plannedSprint" | "activeSprintIds">): boolean {
+  if (task.sprintId !== null && s.activeSprintIds.includes(task.sprintId)) return true;
   if (!s.activeSprint) return false;
   if (task.sprintId === s.activeSprint.id) return true;
   return (

@@ -74,6 +74,10 @@ export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
   const activeSprint = getSprintByStatus(db, "active", groupId);
   const plannedSprint = getSprintByStatus(db, "planned", groupId);
   const sprintIds = [activeSprint?.id, plannedSprint?.id].filter(Boolean) as number[];
+  const sharedActiveSprintIds = priv
+    ? sharedIds.map((sid) => getSprintByStatus(db, "active", sid)?.id).filter((id): id is number => id != null)
+    : [];
+  const activeSprintIds = [...new Set([...(activeSprint ? [activeSprint.id] : []), ...sharedActiveSprintIds])];
   const taskGroups = visibleGroupIdsFor(db, groupId, "sync_tasks");
   let tasks;
   if (priv && sharedIds.length > 0) {
@@ -126,6 +130,7 @@ export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
     birthdays: listBirthdays(db, visibleGroupIdsFor(db, groupId, "sync_birthdays")),
     activeSprint,
     plannedSprint,
+    activeSprintIds,
     tasks,
     recurringRules: listRules(db, visibleGroupIdsFor(db, groupId, "sync_recurring")),
     presence: listPresence(groupId),

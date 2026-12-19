@@ -459,6 +459,8 @@ export interface Bootstrap {
   birthdays: Birthday[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
+  /** Active sprint IDs whose tasks belong to the current week (includes shared groups' active sprints in Kişisel). */
+  activeSprintIds?: number[];
   tasks: Task[];
   recurringRules: RecurringRule[];
   presence: Presence[];

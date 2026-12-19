@@ -156,10 +156,11 @@ export default function CalendarPage() {
     return null;
   };
   const weekSprint = sprintFor(dates[0]);
+  const isCurrentWeek = week === baseWeek || (weekSprint !== null && weekSprint === state.activeSprint?.id);
   const sideTasks = Object.values(state.tasks)
     .filter(
       (t) =>
-        (weekSprint === state.activeSprint?.id ? isActiveWork(t, state) : t.sprintId !== null && t.sprintId === weekSprint) &&
+        (isCurrentWeek ? isActiveWork(t, state) : t.sprintId !== null && t.sprintId === weekSprint) &&
         t.status !== "done" &&
         !t.cancelledAt &&
         !(t.recurringRuleId && t.missedAt) &&

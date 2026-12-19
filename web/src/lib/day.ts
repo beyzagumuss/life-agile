@@ -130,7 +130,7 @@ export function useDayData(date: string) {
             !t.blocks.some((b) => onDay(b, date)),
         )
         .sort(byUrgency),
-    [tasks, state.activeSprint, state.plannedSprint, date],
+    [tasks, state.activeSprint, state.plannedSprint, state.activeSprintIds, date],
   );
 
   // Good habits I track without a log (planned or done) on this day.
