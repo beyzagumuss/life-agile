@@ -327,7 +327,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
             <TooltipContent side="right">{collapsed ? "Menüyü aç" : "Menüyü daralt"} (Ctrl/⌘+B)</TooltipContent>
           </Tooltip>
         </div>
-        {state.groups.length > 0 && !collapsed && (
+        {state.groups.length > 1 && !collapsed && (
           <div className="mb-3">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

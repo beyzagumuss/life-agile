@@ -196,3 +196,33 @@ test("silent master linking prevents duplicate categories, habits, and presets",
   const p2 = await call("POST", "/api/ordinary-presets", { name: "kahve molasi" }, s1);
   assert.equal(p1.data.id, p2.data.id);
 });
+
+test("personal workspace can be deleted when a shared group exists, and reopened or auto-restored on leave", async () => {
+  const { call, s1 } = setup();
+  // Cannot delete personal workspace when user has no shared group.
+  const fail = await call("DELETE", "/api/groups/private", undefined, s1);
+  assert.equal(fail.status, 400);
+
+  // Create a shared group, then delete the personal workspace.
+  const created = await call("POST", "/api/groups", { name: "Ortak" }, s1);
+  assert.equal(created.status, 201);
+  const sharedId = created.data.group.id;
+
+  const del = await call("DELETE", "/api/groups/private", undefined, s1);
+  assert.equal(del.status, 200);
+  assert.equal(del.data.activeGroupId, sharedId);
+  assert.equal(del.data.groups.length, 1);
+  assert.equal(del.data.groups[0].kind, "shared");
+
+  // Reopen personal workspace manually.
+  const reopened = await call("POST", "/api/groups/private", undefined, s1);
+  assert.equal(reopened.status, 201);
+  assert.equal(reopened.data.groups.length, 2);
+
+  // Delete again and leave shared group -> personal workspace is auto-restored.
+  await call("DELETE", "/api/groups/private", undefined, s1);
+  const left = await call("DELETE", `/api/groups/${sharedId}/leave`, undefined, s1);
+  assert.equal(left.status, 200);
+  assert.equal(left.data.groups.length, 1);
+  assert.equal(left.data.groups[0].kind, "private");
+});

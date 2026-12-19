@@ -34,49 +34,44 @@ function seedCategoriesForGroup(db: DB, groupId: number): void {
   }
 }
 
-/** Ensures a user has a private ("Kişisel") workspace and a valid active_group_id. */
-export function ensureUserGroups(db: DB, userId: number): number {
-  let priv = db
-    .prepare(
-      `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
-       WHERE m.user_id = ? AND g.kind = 'private' LIMIT 1`,
-    )
-    .get(userId) as { id: number } | undefined;
+function seedPrivateGroup(db: DB, userId: number): number {
+  return tx(db, () => {
+    const privId = Number(
+      db.prepare("INSERT INTO groups (name, kind, created_by) VALUES ('Kişisel', 'private', ?)").run(userId).lastInsertRowid,
+    );
+    db.prepare(
+      `INSERT INTO group_members (group_id, user_id, role, sync_tasks, sync_habits, sync_recurring, sync_ordinary, sync_birthdays)
+       VALUES (?, ?, 'owner', 1, 1, 1, 1, 1)`,
+    ).run(privId, userId);
+    seedCategoriesForGroup(db, privId);
+    for (const preset of ["Yemek yemek", "Yemek hazırlamak", "Duş / kişisel bakım", "Yol / ulaşım", "Dinlenme"]) {
+      const masterId = linkOrCreateMaster(db, "ordinary", preset);
+      db.prepare("INSERT INTO ordinary_presets (name, group_id, master_id) VALUES (?, ?, ?)").run(preset, privId, masterId);
+    }
+    return privId;
+  });
+}
 
-  if (!priv) {
-    tx(db, () => {
-      // If there is a legacy shared group with existing categories/data and user has no memberships yet,
-      // attach to Group 1 only when they are part of initial seed; otherwise just create their private group.
-      const privId = Number(
-        db.prepare("INSERT INTO groups (name, kind, created_by) VALUES ('Kişisel', 'private', ?)").run(userId).lastInsertRowid,
-      );
-      db.prepare(
-        `INSERT INTO group_members (group_id, user_id, role, sync_tasks, sync_habits, sync_recurring, sync_ordinary, sync_birthdays)
-         VALUES (?, ?, 'owner', 1, 1, 1, 1, 1)`,
-      ).run(privId, userId);
-      seedCategoriesForGroup(db, privId);
-      for (const preset of ["Yemek yemek", "Yemek hazırlamak", "Duş / kişisel bakım", "Yol / ulaşım", "Dinlenme"]) {
-        const masterId = linkOrCreateMaster(db, "ordinary", preset);
-        db.prepare("INSERT INTO ordinary_presets (name, group_id, master_id) VALUES (?, ?, ?)").run(preset, privId, masterId);
-      }
-      priv = { id: privId };
-    });
+/** Ensures a user has at least one workspace (creating "Kişisel" only if they have none) and a valid active_group_id. */
+export function ensureUserGroups(db: DB, userId: number): number {
+  let groups = db
+    .prepare(
+      `SELECT g.id, g.kind FROM groups g JOIN group_members m ON m.group_id = g.id
+       WHERE m.user_id = ? ORDER BY CASE g.kind WHEN 'shared' THEN 0 ELSE 1 END, g.id`,
+    )
+    .all(userId) as { id: number; kind: string }[];
+
+  if (groups.length === 0) {
+    const privId = seedPrivateGroup(db, userId);
+    groups = [{ id: privId, kind: "private" }];
   }
 
   const user = db.prepare("SELECT active_group_id FROM users WHERE id = ?").get(userId) as { active_group_id: number | null } | undefined;
-  if (user?.active_group_id) {
-    const member = db.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?").get(user.active_group_id, userId);
-    if (member) return user.active_group_id;
+  if (user?.active_group_id && groups.some((g) => g.id === user.active_group_id)) {
+    return user.active_group_id;
   }
 
-  // Prefer shared group if the user belongs to one, else private group.
-  const shared = db
-    .prepare(
-      `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
-       WHERE m.user_id = ? AND g.kind = 'shared' ORDER BY g.id LIMIT 1`,
-    )
-    .get(userId) as { id: number } | undefined;
-  const target = shared?.id ?? priv!.id;
+  const target = groups[0].id;
   db.prepare("UPDATE users SET active_group_id = ? WHERE id = ?").run(target, userId);
   return target;
 }
@@ -121,14 +116,39 @@ export function isGroupMember(db: DB, groupId: number, userId: number): boolean 
 }
 
 export function userPrivateGroupId(db: DB, userId: number): number {
-  ensureUserGroups(db, userId);
   const row = db
     .prepare(
       `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
        WHERE m.user_id = ? AND g.kind = 'private' LIMIT 1`,
     )
-    .get(userId) as { id: number };
-  return row.id;
+    .get(userId) as { id: number } | undefined;
+  return row ? row.id : seedPrivateGroup(db, userId);
+}
+
+export function createPrivateGroup(db: DB, userId: number): GroupSummary {
+  const id = userPrivateGroupId(db, userId);
+  return listUserGroups(db, userId).find((g) => g.id === id)!;
+}
+
+export function deletePrivateGroup(db: DB, userId: number): number {
+  const shared = db
+    .prepare(
+      `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
+       WHERE m.user_id = ? AND g.kind = 'shared' ORDER BY g.id LIMIT 1`,
+    )
+    .get(userId) as { id: number } | undefined;
+  if (!shared) throw new Error("NEED_AT_LEAST_ONE_GROUP");
+  const priv = db
+    .prepare(
+      `SELECT g.id FROM groups g JOIN group_members m ON m.group_id = g.id
+       WHERE m.user_id = ? AND g.kind = 'private' LIMIT 1`,
+    )
+    .get(userId) as { id: number } | undefined;
+  tx(db, () => {
+    db.prepare("UPDATE users SET active_group_id = ? WHERE id = ?").run(shared.id, userId);
+    if (priv) db.prepare("DELETE FROM groups WHERE id = ?").run(priv.id);
+  });
+  return shared.id;
 }
 
 export function countSharedGroups(db: DB, userId: number): number {

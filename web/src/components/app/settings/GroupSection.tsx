@@ -1,12 +1,12 @@
 // Settings slide-over for managing groups (workspaces), invite links, and type-level sync flags.
 import type { GroupSyncFlags } from "@shared/types.ts";
-import { Copy, LogOut, Plus, UserPlus } from "lucide-react";
+import { Copy, LogOut, Plus, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { api } from "@/lib/api";
+import { api, setStoredGroupId } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { useConfirm } from "../ConfirmDialog";
 
@@ -26,7 +26,34 @@ export function GroupSection() {
   const [busy, setBusy] = useState(false);
 
   const shared = state.groups.find((g) => g.kind === "shared") ?? null;
+  const priv = state.groups.find((g) => g.kind === "private") ?? null;
   const active = state.groups.find((g) => g.id === state.activeGroupId) ?? state.groups[0] ?? null;
+
+  const removePrivate = async () => {
+    if (!priv || !shared) return;
+    const ok = await ask({
+      title: "Kişisel alanı kapat ve sil?",
+      description: "Yalnızca Kişisel alandaki özel görev, etkinlik ve alışkanlıklar silinir. Ortak gruptaki veriler korunur; istersen sonra yeniden açabilirsin.",
+      confirmText: "Kapat ve sil",
+      destructive: true,
+    });
+    if (!ok) return;
+    const res = await api.del<{ activeGroupId: number }>("/api/groups/private");
+    setStoredGroupId(res.activeGroupId);
+    await reload();
+    toast.success("Kişisel alan kapatıldı.");
+  };
+
+  const reopenPrivate = async () => {
+    setBusy(true);
+    try {
+      await api.post("/api/groups/private");
+      await reload();
+      toast.success("Kişisel alan açıldı.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const createShared = async (e: { preventDefault(): void }) => {
     e.preventDefault();
@@ -69,7 +96,8 @@ export function GroupSection() {
       destructive: true,
     });
     if (!ok) return;
-    await api.del(`/api/groups/${shared.id}/leave`);
+    const res = await api.del<{ activeGroupId: number }>(`/api/groups/${shared.id}/leave`);
+    setStoredGroupId(res.activeGroupId);
     await reload();
     toast.success("Gruptan ayrıldın.");
   };
@@ -87,15 +115,33 @@ export function GroupSection() {
               <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
                 {g.kind === "private" ? "Kişisel" : `Ortak · ${g.memberCount} kişi`}
               </span>
-              {active?.id === g.id ? (
-                <span className="ml-auto text-xs font-medium text-emerald-600">Aktif</span>
-              ) : (
-                <Button size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={() => void switchGroup(g.id)}>
-                  Geç
-                </Button>
-              )}
+              <div className="ml-auto flex items-center gap-1.5">
+                {active?.id === g.id ? (
+                  <span className="text-xs font-medium text-emerald-600">Aktif</span>
+                ) : (
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void switchGroup(g.id)}>
+                    Geç
+                  </Button>
+                )}
+                {g.kind === "private" && shared && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                    onClick={() => void removePrivate()}
+                    title="Kişisel alanı kapat ve sil"
+                  >
+                    <Trash2 className="size-3.5" /> Kapat
+                  </Button>
+                )}
+              </div>
             </div>
           ))}
+          {!priv && (
+            <Button size="sm" variant="outline" className="w-full" disabled={busy} onClick={() => void reopenPrivate()}>
+              <Plus className="size-4" /> Kişisel alan aç
+            </Button>
+          )}
         </div>
       </div>
 

@@ -6,7 +6,9 @@ import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import {
   createGroupInvite,
+  createPrivateGroup,
   createSharedGroup,
+  deletePrivateGroup,
   isGroupMember,
   joinGroupByInvite,
   leaveSharedGroup,
@@ -92,6 +94,23 @@ export function groupRoutes(db: DB, cfg: Config): Hono<AppEnv> {
       return c.json({ group, groups: listUserGroups(db, c.get("user").id) });
     } catch (e: any) {
       if (e?.message === "FORBIDDEN") throw new HttpError(403, "forbidden group");
+      throw e;
+    }
+  });
+
+  app.post("/groups/private", (c) => {
+    const uid = c.get("user").id;
+    const group = createPrivateGroup(db, uid);
+    return c.json({ group, groups: listUserGroups(db, uid) }, 201);
+  });
+
+  app.delete("/groups/private", (c) => {
+    const uid = c.get("user").id;
+    try {
+      const activeGroupId = deletePrivateGroup(db, uid);
+      return c.json({ activeGroupId, groups: listUserGroups(db, uid) });
+    } catch (e: any) {
+      if (e?.message === "NEED_AT_LEAST_ONE_GROUP") throw new HttpError(400, "Başka bir grubun yokken Kişisel alan kapatılamaz.");
       throw e;
     }
   });
