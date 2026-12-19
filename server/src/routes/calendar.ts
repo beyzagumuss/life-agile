@@ -23,6 +23,7 @@ import {
   updateEvent,
 } from "../domain/events.ts";
 import { visibleGroupIdsFor } from "../domain/groups.ts";
+import { linkOrCreateMaster } from "../domain/masters.ts";
 import { generateOccurrences, ruleHitsDate } from "../domain/recurrence.ts";
 import { addDays, today } from "../domain/time.ts";
 import { body, emit, HttpError, idParam, logActivity, shortTitle, spanEnd, v, type C } from "./common.ts";
@@ -289,13 +290,14 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     const ruleLike = { freq, weekdaysMask: mask, dayOfMonth };
 
     const gid = c.get("groupId");
+    const masterId = linkOrCreateMaster(db, "recurring", title);
     const { ruleId, linked } = tx(db, () => {
       const res = db
         .prepare(
-          `INSERT INTO recurring_rules (title, description, category_id, freq, weekdays_mask, times_per_week, day_of_month, start_time, end_time, default_sp, active, created_by, group_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO recurring_rules (title, description, category_id, freq, weekdays_mask, times_per_week, day_of_month, start_time, end_time, default_sp, active, created_by, group_id, master_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(title, description, categoryId, freq, mask, timesPerWeek, dayOfMonth, startTime, endTime, defaultSp, active, c.get("user").id, gid);
+        .run(title, description, categoryId, freq, mask, timesPerWeek, dayOfMonth, startTime, endTime, defaultSp, active, c.get("user").id, gid, masterId);
       const ruleId = Number(res.lastInsertRowid);
       for (const u of assignees) db.prepare("INSERT INTO recurring_rule_assignees (rule_id, user_id) VALUES (?, ?)").run(ruleId, u);
       // A dated task on a day the rule hits becomes that day's occurrence (one part only).

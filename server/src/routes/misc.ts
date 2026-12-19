@@ -20,7 +20,7 @@ import {
 } from "../db/repo.ts";
 import { listOrdinaryPresets } from "../domain/events.ts";
 import { listUserGroups, visibleGroupIdsFor } from "../domain/groups.ts";
-import { searchMasters, type MasterKind } from "../domain/masters.ts";
+import { linkOrCreateMaster, searchMasters, type MasterKind } from "../domain/masters.ts";
 import { generateOccurrences, syncFutureOccurrences } from "../domain/recurrence.ts";
 import { timeZone, today } from "../domain/time.ts";
 import { listPresence, touchPresence } from "../realtime/hub.ts";
@@ -139,10 +139,10 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   });
   app.get("/bootstrap", (c) => c.json(bootstrap(db, cfg, c)));
 
-  // Global master template suggestions (habits & recurring rules)
+  // Global master template suggestions (habits, recurring rules, categories, ordinary presets)
   app.get("/masters", (c) => {
     const kind = c.req.query("kind") as MasterKind;
-    if (kind !== "habit_good" && kind !== "habit_bad" && kind !== "recurring") throw new HttpError(400, "invalid kind");
+    if (!["habit_good", "habit_bad", "recurring", "category", "ordinary"].includes(kind)) throw new HttpError(400, "invalid kind");
     const q = c.req.query("q") ?? "";
     return c.json(searchMasters(db, kind, q, 8));
   });
@@ -155,18 +155,33 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     if (!name) throw new HttpError(400, "name required");
     const color = v.str(b.color ?? "#64748b", "color", 20);
     const gid = c.get("groupId");
-    db.prepare("INSERT INTO categories (name, color, group_id) VALUES (?, ?, ?)").run(name, color, gid);
+    const masterId = linkOrCreateMaster(db, "category", name);
+    const existing = db
+      .prepare("SELECT id, archived FROM categories WHERE group_id = ? AND master_id = ? LIMIT 1")
+      .get(gid, masterId) as { id: number; archived: number } | undefined;
+    if (existing) {
+      if (existing.archived) db.prepare("UPDATE categories SET archived = 0, color = ? WHERE id = ?").run(color, existing.id);
+    } else {
+      db.prepare("INSERT INTO categories (name, color, group_id, master_id) VALUES (?, ?, ?, ?)").run(name, color, gid, masterId);
+    }
     emit(c, "category.changed", listCategories(db, gid));
     return c.json(listCategories(db, gid), 201);
   });
   app.patch("/categories/:id", async (c) => {
     const id = idParam(c);
     const b = await body(c);
-    if ("name" in b) db.prepare("UPDATE categories SET name = ? WHERE id = ?").run(v.str(b.name, "name", 40), id);
+    if ("name" in b) {
+      const name = v.str(b.name, "name", 40);
+      if (name) {
+        const masterId = linkOrCreateMaster(db, "category", name);
+        db.prepare("UPDATE categories SET name = ?, master_id = ? WHERE id = ?").run(name, masterId, id);
+      }
+    }
     if ("color" in b) db.prepare("UPDATE categories SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20), id);
     if ("archived" in b) db.prepare("UPDATE categories SET archived = ? WHERE id = ?").run(b.archived ? 1 : 0, id);
-    emit(c, "category.changed", listCategories(db));
-    return c.json(listCategories(db));
+    const gid = c.get("groupId");
+    emit(c, "category.changed", listCategories(db, gid));
+    return c.json(listCategories(db, gid));
   });
 
   // Recurring rules
@@ -201,25 +216,28 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
 
   /** Applies a rule change to open sprints: regenerates missing and updates future occurrences. */
   const applyRule = (c: C, ruleId: number) => {
+    const gid = c.get("groupId");
     const from = today();
     const { changed, removed } = syncFutureOccurrences(db, ruleId, from);
     const created: number[] = [];
-    const active = getSprintByStatus(db, "active");
-    const planned = getSprintByStatus(db, "planned");
+    const active = getSprintByStatus(db, "active", gid);
+    const planned = getSprintByStatus(db, "planned", gid);
     if (active) created.push(...generateOccurrences(db, active.id, from, ruleId));
     if (planned?.groomedAt) created.push(...generateOccurrences(db, planned.id, from, ruleId));
     for (const id of removed) emit(c, "task.delete", { id });
     const ids = [...changed, ...created];
     if (ids.length) for (const t of listTasks(db, `t.id IN (${ids.map(() => "?").join(",")})`, ...ids)) emit(c, "task.upsert", t);
-    emit(c, "recurring.changed", listRules(db));
+    emit(c, "recurring.changed", listRules(db, visibleGroupIdsFor(db, gid, "sync_recurring")));
   };
 
-  app.get("/recurring", (c) => c.json(listRules(db)));
+  app.get("/recurring", (c) => c.json(listRules(db, visibleGroupIdsFor(db, c.get("groupId"), "sync_recurring"))));
   app.post("/recurring", async (c) => {
     const b = await body(c);
     if (!("title" in b) || !("freq" in b)) throw new HttpError(400, "title and freq required");
     const cols = ruleCols(b);
     cols.created_by = c.get("user").id;
+    cols.group_id = c.get("groupId");
+    cols.master_id = linkOrCreateMaster(db, "recurring", String(cols.title));
     const assignees = v.ids(b.assigneeIds ?? [c.get("user").id], "assigneeIds");
     if (!assignees.length) throw new HttpError(400, "assigneeIds required");
     const id = tx(db, () => {
@@ -240,6 +258,7 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     if (!getRule(db, id)) throw new HttpError(404, "not found");
     const b = await body(c);
     const cols = ruleCols(b);
+    if (cols.title) cols.master_id = linkOrCreateMaster(db, "recurring", String(cols.title));
     tx(db, () => {
       const keys = Object.keys(cols);
       if (keys.length)

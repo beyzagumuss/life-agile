@@ -3,6 +3,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { migration17 } from "./migration17.ts";
 import { migration30 } from "./migration30.ts";
+import { migration32 } from "./migration32.ts";
 
 export type Migration = string | ((db: DatabaseSync) => void);
 
@@ -619,4 +620,6 @@ export const MIGRATIONS: Migration[] = [
     ('recurring', 'Ev temizliği', 'ev temizligi', 5),
     ('recurring', 'Fatura ödeme', 'fatura odeme', 4);
   `,
+  // 32: extend global master_templates to categories & ordinary presets and merge same-group duplicates.
+  migration32,
 ];

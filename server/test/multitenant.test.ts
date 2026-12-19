@@ -171,3 +171,28 @@ test("group data isolation across bootstrap, calendar items, and metrics", async
   const privMetrics = await call("GET", "/api/metrics", undefined, s1, { "x-group-id": String(privId) });
   assert.equal(privMetrics.data.sprints.length, 0);
 });
+
+test("silent master linking prevents duplicate categories, habits, and presets", async () => {
+  const { call, s1 } = setup();
+  const c1 = await call("POST", "/api/categories", { name: "Finans", color: "#8b5cf6" }, s1);
+  assert.equal(c1.status, 201);
+  const c2 = await call("POST", "/api/categories", { name: "  finans  ", color: "#f59e0b" }, s1);
+  assert.equal(c2.status, 201);
+  const finansRows = c2.data.filter((c: any) => c.name.toLowerCase() === "finans");
+  assert.equal(finansRows.length, 1);
+
+  // PATCH /categories/:id stays scoped to active group (no cross-group leak).
+  const patched = await call("PATCH", `/api/categories/${finansRows[0].id}`, { color: "#10b981" }, s1);
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data.filter((c: any) => c.name.toLowerCase() === "finans").length, 1);
+
+  // Duplicate habit names in the same group link to the same habit via master_id.
+  const h1 = await call("POST", "/api/habits", { name: "Kitap okuma", kind: "good" }, s1);
+  const h2 = await call("POST", "/api/habits", { name: "kitap okuma", kind: "good" }, s1);
+  assert.equal(h1.data.id, h2.data.id);
+
+  // Duplicate ordinary presets link to the same preset via master_id.
+  const p1 = await call("POST", "/api/ordinary-presets", { name: "Kahve molası" }, s1);
+  const p2 = await call("POST", "/api/ordinary-presets", { name: "kahve molasi" }, s1);
+  assert.equal(p1.data.id, p2.data.id);
+});

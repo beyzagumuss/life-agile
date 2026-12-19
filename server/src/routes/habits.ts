@@ -99,12 +99,19 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const me = c.get("user").id;
     const memberIds: number[] = Array.isArray(b.memberIds) && b.memberIds.length > 0 ? b.memberIds.map((x: unknown) => logUser(db, c, x)) : [me];
     const joined = today();
+    const gid = c.get("groupId");
     const id = tx(db, () => {
       const masterId = linkOrCreateMaster(db, kind === "good" ? "habit_good" : "habit_bad", name);
-      const res = db
-        .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp, counter, group_id, master_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(name, color, me, kind, null, b.counter ? 1 : 0, c.get("groupId"), masterId);
-      const habitId = Number(res.lastInsertRowid);
+      const existing = db
+        .prepare("SELECT id FROM bad_habits WHERE group_id = ? AND kind = ? AND master_id = ? AND archived_at IS NULL LIMIT 1")
+        .get(gid, kind, masterId) as { id: number } | undefined;
+      const habitId = existing
+        ? existing.id
+        : Number(
+            db
+              .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp, counter, group_id, master_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .run(name, color, me, kind, null, b.counter ? 1 : 0, gid, masterId).lastInsertRowid,
+          );
       const ins = db.prepare(
         "INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, target_unit, joined_date) VALUES (?, ?, ?, ?, ?, ?)",
       );
@@ -124,7 +131,9 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     if ("name" in b) {
       const name = v.str(b.name, "name", 60);
       if (!name) throw new HttpError(400, "name required");
-      db.prepare("UPDATE bad_habits SET name = ? WHERE id = ?").run(name, id);
+      const effectiveKind = "kind" in b ? habitKind(b.kind) : habitKind(row.kind);
+      const masterId = linkOrCreateMaster(db, effectiveKind === "good" ? "habit_good" : "habit_bad", name);
+      db.prepare("UPDATE bad_habits SET name = ?, master_id = ? WHERE id = ?").run(name, masterId, id);
     }
     if ("color" in b) db.prepare("UPDATE bad_habits SET color = ? WHERE id = ?").run(v.str(b.color, "color", 20) || DEFAULT_COLOR[habitKind(row.kind)], id);
     if ("archived" in b) db.prepare("UPDATE bad_habits SET archived_at = ? WHERE id = ?").run(b.archived ? nowIso() : null, id);

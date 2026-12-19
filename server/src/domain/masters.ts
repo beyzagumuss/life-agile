@@ -2,7 +2,7 @@
 // Encourages users to link to shared standard names while allowing custom creations (which also join the catalog).
 import type { DB } from "../db/db.ts";
 
-export type MasterKind = "habit_good" | "habit_bad" | "recurring";
+export type MasterKind = "habit_good" | "habit_bad" | "recurring" | "category" | "ordinary";
 
 export interface MasterTemplate {
   id: number;

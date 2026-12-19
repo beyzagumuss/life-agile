@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { GroupInviteInfo, GroupRole, GroupSummary, GroupSyncFlags } from "../../../shared/types.ts";
 import { tx, type DB } from "../db/db.ts";
+import { linkOrCreateMaster } from "./masters.ts";
 
 type Row = Record<string, any>;
 
@@ -28,7 +29,8 @@ function hashToken(raw: string): string {
 
 function seedCategoriesForGroup(db: DB, groupId: number): void {
   for (const [name, color] of SEED_CATEGORIES) {
-    db.prepare("INSERT INTO categories (name, color, group_id) VALUES (?, ?, ?)").run(name, color, groupId);
+    const masterId = linkOrCreateMaster(db, "category", name);
+    db.prepare("INSERT INTO categories (name, color, group_id, master_id) VALUES (?, ?, ?, ?)").run(name, color, groupId, masterId);
   }
 }
 
@@ -54,7 +56,8 @@ export function ensureUserGroups(db: DB, userId: number): number {
       ).run(privId, userId);
       seedCategoriesForGroup(db, privId);
       for (const preset of ["Yemek yemek", "Yemek hazırlamak", "Duş / kişisel bakım", "Yol / ulaşım", "Dinlenme"]) {
-        db.prepare("INSERT INTO ordinary_presets (name, group_id) VALUES (?, ?)").run(preset, privId);
+        const masterId = linkOrCreateMaster(db, "ordinary", preset);
+        db.prepare("INSERT INTO ordinary_presets (name, group_id, master_id) VALUES (?, ?, ?)").run(preset, privId, masterId);
       }
       priv = { id: privId };
     });

@@ -4,6 +4,7 @@ import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
 import { cleanSpan, cleanTimes } from "./blocks.ts";
+import { linkOrCreateMaster } from "./masters.ts";
 import { ruleHitsDay } from "./recurrence.ts";
 import { addDays, daysBetween, weekdayIndex } from "./time.ts";
 
@@ -61,15 +62,38 @@ export function listOrdinaryPresets(db: DB, groupIds?: number[]): OrdinaryPreset
   const rows = (
     groupIds && groupIds.length > 0
       ? db
-          .prepare(`SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 AND (group_id IN (${groupIds.map(() => "?").join(",")}) OR group_id IS NULL) ORDER BY id`)
-          .all(...groupIds)
-      : db.prepare("SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 ORDER BY id").all()
+          .prepare(
+            `SELECT id, name, archived, group_id, master_id FROM ordinary_presets
+             WHERE archived = 0 AND (group_id IN (${groupIds.map(() => "?").join(",")}) OR group_id IS NULL)
+             ORDER BY CASE WHEN group_id = ? THEN 0 ELSE 1 END, id`,
+          )
+          .all(...groupIds, groupIds[0])
+      : db.prepare("SELECT id, name, archived, group_id, master_id FROM ordinary_presets WHERE archived = 0 ORDER BY id").all()
   ) as Row[];
-  return rows.map((r) => ({ id: r.id, name: r.name, archived: !!r.archived }));
+  const seenMaster = new Set<number>();
+  const out: OrdinaryPreset[] = [];
+  for (const r of rows) {
+    if (r.master_id != null) {
+      if (seenMaster.has(r.master_id)) continue;
+      seenMaster.add(r.master_id);
+    }
+    out.push({ id: r.id, name: r.name, archived: !!r.archived });
+  }
+  return out;
 }
 
 export function createOrdinaryPreset(db: DB, name: string, groupId?: number): OrdinaryPreset {
-  const res = db.prepare("INSERT INTO ordinary_presets (name, group_id) VALUES (?, ?)").run(name, groupId ?? null);
+  const masterId = linkOrCreateMaster(db, "ordinary", name);
+  if (groupId != null) {
+    const existing = db
+      .prepare("SELECT id, name, archived FROM ordinary_presets WHERE group_id = ? AND master_id = ? LIMIT 1")
+      .get(groupId, masterId) as Row | undefined;
+    if (existing) {
+      if (existing.archived) db.prepare("UPDATE ordinary_presets SET archived = 0 WHERE id = ?").run(existing.id);
+      return { id: existing.id, name: existing.name, archived: false };
+    }
+  }
+  const res = db.prepare("INSERT INTO ordinary_presets (name, group_id, master_id) VALUES (?, ?, ?)").run(name, groupId ?? null, masterId);
   return { id: Number(res.lastInsertRowid), name, archived: false };
 }
 

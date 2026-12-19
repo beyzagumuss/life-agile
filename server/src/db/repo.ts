@@ -302,10 +302,25 @@ export function listHabits(db: DB, groupIds?: number[]): BadHabit[] {
   const g = inClause("group_id", groupIds);
   const rows = (
     g.sql
-      ? db.prepare(`SELECT * FROM bad_habits WHERE ${g.sql} ORDER BY archived_at IS NOT NULL, id`).all(...g.params)
+      ? db
+          .prepare(
+            `SELECT * FROM bad_habits WHERE ${g.sql}
+             ORDER BY archived_at IS NOT NULL, CASE WHEN group_id = ? THEN 0 ELSE 1 END, id`,
+          )
+          .all(...g.params, groupIds![0])
       : db.prepare("SELECT * FROM bad_habits ORDER BY archived_at IS NOT NULL, id").all()
   ) as Row[];
-  return rows.map((r) => mapHabit(r, byHabit.get(r.id) ?? [], countsByHabit.get(r.id) ?? {}));
+  const seenMaster = new Set<string>();
+  const out: BadHabit[] = [];
+  for (const r of rows) {
+    if (groupIds && groupIds.length > 1 && r.master_id != null && !r.archived_at) {
+      const key = `${r.kind}:${r.master_id}`;
+      if (seenMaster.has(key)) continue;
+      seenMaster.add(key);
+    }
+    out.push(mapHabit(r, byHabit.get(r.id) ?? [], countsByHabit.get(r.id) ?? {}));
+  }
+  return out;
 }
 
 export function getHabit(db: DB, id: number): BadHabit | null {
