@@ -9,6 +9,7 @@ import type { AppEnv } from "./auth/auth.ts";
 import { authRoutes, requireUser, SESSION_COOKIE, userFromSession } from "./auth/auth.ts";
 import type { Config } from "./config.ts";
 import type { DB } from "./db/db.ts";
+import { ensureUserGroups } from "./domain/groups.ts";
 import { setTimeZone } from "./domain/time.ts";
 import { setQuotaDb } from "./domain/quota.ts";
 import { oauthDiscoveryRoutes, oauthRoutes } from "./mcp/oauth.ts";
@@ -19,6 +20,7 @@ import { accountRoutes } from "./routes/admin.ts";
 import { calendarRoutes } from "./routes/calendar.ts";
 import { epicRoutes } from "./routes/epics.ts";
 import { focusRoutes } from "./routes/focus.ts";
+import { groupRoutes } from "./routes/groups.ts";
 import { habitRoutes } from "./routes/habits.ts";
 import { suggestRoutes } from "./routes/suggest.ts";
 import { HttpError } from "./routes/common.ts";
@@ -75,11 +77,13 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
   api.use("*", requireUser(db, cfg));
   api.get("/events", (c) => {
     const userId = c.get("user").id;
+    const groupId = c.get("groupId");
     c.header("Cache-Control", "no-cache, no-transform");
     c.header("X-Accel-Buffering", "no");
     return streamSSE(c, async (stream) => {
       const remove = addClient({
         userId,
+        groupId,
         send: (event, data) => {
           void stream.writeSSE({ event, data });
         },
@@ -97,6 +101,7 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
     });
   });
   mountDomainRoutes(api, db, cfg);
+  api.route("/", groupRoutes(db, cfg));
   api.route("/", pushRoutes(db));
   api.route("/", focusRoutes(db));
   api.route("/", profileRoutes(db));
@@ -118,6 +123,7 @@ export function createApp(db: DB, cfg: Config, extra?: (api: Hono<AppEnv>) => vo
     if (!user) return c.json({ error: "unauthorized" }, 401);
     c.set("user", user);
     c.set("clientId", null);
+    c.set("groupId", ensureUserGroups(db, user.id));
     await next();
   });
   mountDomainRoutes(internalApi, db, cfg);

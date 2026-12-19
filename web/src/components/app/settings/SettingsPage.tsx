@@ -1,6 +1,6 @@
 // Settings ("Ayarlar"): compact hub with slide-over sub-screens (full-screen on mobile, content-area on desktop).
-import type { NotificationPrefs } from "@shared/types.ts";
-import { Archive, ArchiveRestore, Bell, BellOff, Cake, KeyRound, LogOut, Plus, Sparkles, Tag, UserCog, Users, X } from "lucide-react";
+import type { NotificationPrefs, UiFeatures } from "@shared/types.ts";
+import { Archive, ArchiveRestore, Bell, BellOff, Cake, Download, KeyRound, LogOut, Plus, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserCog, Users, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,14 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { usePwaInstall } from "@/lib/pwa";
 import { useStore } from "@/lib/store";
 import { UserAvatar } from "../common";
-import { PasswordForm, PeopleSection, SourceLink } from "./AccountSections";
+import { FeatureTogglesList } from "../OnboardingModal";
+import { PeopleSection, SourceLink } from "./AccountSections";
 import { AvatarEditor } from "./AvatarEditor";
 import { BirthdaysContent, birthdayDaysLabel, daysUntilBirthday } from "./BirthdaysSection";
+import { GroupSection } from "./GroupSection";
 import { McpTokensSection } from "./McpTokensSection";
 import { SettingsMenuRow, SettingsSlideOver } from "./SettingsSlideOver";
 
@@ -164,6 +167,7 @@ interface CategoryIdea {
 const IDEA_COLORS = ["#0ea5e9", "#f97316", "#a855f7", "#14b8a6", "#eab308", "#ec4899"];
 
 function CategoryIdeas() {
+  const { state } = useStore();
   const [ideas, setIdeas] = useState<CategoryIdea[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +177,13 @@ function CategoryIdeas() {
     try {
       setIdeas(await api.quietPost<CategoryIdea[]>("/api/categories/suggest", {}));
     } catch (e) {
-      setError(e instanceof ApiError && e.message.includes("API_KEY") ? "Bu özellik için sunucuda OpenRouter veya Gemini anahtarı gerekli." : "Öneri alınamadı. Biraz sonra tekrar deneyin.");
+      setError(
+        e instanceof ApiError && e.status === 403
+          ? "Yapay zeka kategori önerisi yalnızca Premium hesaplarda açıktır."
+          : e instanceof ApiError && e.message.includes("API_KEY")
+            ? "Bu özellik için sunucuda OpenRouter veya Gemini anahtarı gerekli."
+            : "Öneri alınamadı. Biraz sonra tekrar deneyin.",
+      );
     } finally {
       setBusy(false);
     }
@@ -194,8 +204,9 @@ function CategoryIdeas() {
   return (
     <div className="space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
+        <Button type="button" size="sm" variant="outline" disabled={busy || !state.isPremium} onClick={() => void load()}>
           <Sparkles className="size-4 text-amber-500" /> {busy ? "Görevlere bakılıyor…" : "Kategori öner"}
+          {!state.isPremium && <span className="ml-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">Premium</span>}
         </Button>
         <span className="text-xs text-muted-foreground">Görevlerinize bakar, eksik olabilecek kategorileri önerir.</span>
       </div>
@@ -287,11 +298,19 @@ function CategoriesContent() {
   );
 }
 
-type SubScreen = null | "account" | "categories" | "birthdays" | "notifications" | "people" | "mcp";
+type SubScreen = null | "account" | "features" | "categories" | "birthdays" | "notifications" | "groups" | "people" | "mcp" | "envAccess";
 
 export default function SettingsPage() {
-  const { state } = useStore();
+  const { state, dispatch } = useStore();
+  const pwa = usePwaInstall();
   const [sub, setSub] = useState<SubScreen>(null);
+
+  const updateFeatures = async (patch: Partial<UiFeatures>) => {
+    const next = { ...state.uiFeatures, ...patch };
+    dispatch({ type: "uiPrefs", uiFeatures: next, onboarded: state.onboarded });
+    const res = await api.put<{ uiFeatures: UiFeatures; onboarded: boolean }>("/api/me/ui-prefs", { features: next });
+    dispatch({ type: "uiPrefs", uiFeatures: res.uiFeatures, onboarded: res.onboarded });
+  };
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("la.theme") ?? "system";
@@ -360,9 +379,15 @@ export default function SettingsPage() {
         <div className="divide-y overflow-hidden rounded-xl border bg-card">
           <SettingsMenuRow
             icon={<UserCog className="size-4" />}
-            title="Hesap ve güvenlik"
-            subtitle="Profil fotoğrafı ve şifre ayarları"
+            title="Profil"
+            subtitle="Profil fotoğrafı"
             onClick={() => setSub("account")}
+          />
+          <SettingsMenuRow
+            icon={<SlidersHorizontal className="size-4" />}
+            title="Özellikler"
+            subtitle="Hangi modüllerin arayüzde görüneceğini seç"
+            onClick={() => setSub("features")}
           />
           <SettingsMenuRow
             icon={<Tag className="size-4" />}
@@ -370,23 +395,25 @@ export default function SettingsPage() {
             subtitle={`${activeCatCount} aktif kategori`}
             onClick={() => setSub("categories")}
           />
-          <SettingsMenuRow
-            icon={<Cake className="size-4 text-pink-500" />}
-            title="Doğum günleri"
-            subtitle={state.birthdays.length === 0 ? "Henüz eklenmedi" : `${state.birthdays.length} kişi`}
-            extra={
-              upcomingBirthdays.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {upcomingBirthdays.map(({ b, until }) => (
-                    <span key={b.id} className="inline-flex items-center gap-1 rounded-full bg-pink-500/10 px-2 py-0.5 text-[11px] text-pink-700 dark:text-pink-300">
-                      🎂 {b.name} · {birthdayDaysLabel(until)}
-                    </span>
-                  ))}
-                </div>
-              )
-            }
-            onClick={() => setSub("birthdays")}
-          />
+          {state.uiFeatures.birthdays && (
+            <SettingsMenuRow
+              icon={<Cake className="size-4 text-pink-500" />}
+              title="Doğum günleri"
+              subtitle={state.birthdays.length === 0 ? "Henüz eklenmedi" : `${state.birthdays.length} kişi`}
+              extra={
+                upcomingBirthdays.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {upcomingBirthdays.map(({ b, until }) => (
+                      <span key={b.id} className="inline-flex items-center gap-1 rounded-full bg-pink-500/10 px-2 py-0.5 text-[11px] text-pink-700 dark:text-pink-300">
+                        🎂 {b.name} · {birthdayDaysLabel(until)}
+                      </span>
+                    ))}
+                  </div>
+                )
+              }
+              onClick={() => setSub("birthdays")}
+            />
+          )}
           <SettingsMenuRow
             icon={<Bell className="size-4" />}
             title="Bildirimler"
@@ -402,15 +429,53 @@ export default function SettingsPage() {
         <div className="divide-y overflow-hidden rounded-xl border bg-card">
           <SettingsMenuRow
             icon={<Users className="size-4" />}
+            title="Gruplar ve senkronizasyon"
+            subtitle={state.groups.map((g) => g.name).join(" · ") || "Kişisel ve ortak çalışma alanları"}
+            onClick={() => setSub("groups")}
+          />
+          <SettingsMenuRow
+            icon={<Users className="size-4" />}
             title="Kişiler ve davetler"
             subtitle={state.users.map((u) => u.name).join(", ")}
             onClick={() => setSub("people")}
           />
+          {state.me?.isAdmin && state.envAccess && (
+            <SettingsMenuRow
+              icon={<ShieldCheck className="size-4" />}
+              title="Erişim listesi (.env)"
+              subtitle={`${state.envAccess.allowedEmails.length} izinli · ${state.envAccess.premiumEmails.length} Premium`}
+              onClick={() => setSub("envAccess")}
+            />
+          )}
           <SettingsMenuRow
             icon={<KeyRound className="size-4" />}
             title="MCP erişimi"
             subtitle="Claude, Cursor ve Antigravity bağlantıları"
             onClick={() => setSub("mcp")}
+          />
+          <SettingsMenuRow
+            icon={<Download className="size-4" />}
+            title="Uygulamayı yükle (PWA)"
+            subtitle={
+              pwa.installed
+                ? "Bu cihaza yüklü ✓"
+                : pwa.canPrompt
+                  ? "Ana ekrana veya masaüstüne uygulama olarak kur"
+                  : pwa.isIos
+                    ? "Safari'de Paylaş → Ana Ekrana Ekle"
+                    : "Tarayıcı adres çubuğundan uygulama olarak kurabilirsin"
+            }
+            onClick={() => {
+              if (pwa.installed) {
+                toast.success("Lagile bu cihazda zaten yüklü.");
+              } else if (pwa.canPrompt) {
+                void pwa.promptInstall();
+              } else if (pwa.isIos) {
+                toast.info("iPhone/iPad'de Safari alt menüsündeki Paylaş simgesine dokunup 'Ana Ekrana Ekle'yi seç.");
+              } else {
+                toast.info("Tarayıcının adres çubuğundaki 'Yükle' simgesinden Lagile'i kurabilirsin.");
+              }
+            }}
           />
         </div>
       </div>
@@ -419,13 +484,18 @@ export default function SettingsPage() {
 
       {/* Slide-over sub-screens */}
       {sub === "account" && (
-        <SettingsSlideOver title="Hesap ve güvenlik" icon={<UserCog className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
-          <div className="space-y-5 rounded-lg border bg-card p-4">
+        <SettingsSlideOver title="Profil" icon={<UserCog className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <div className="rounded-lg border bg-card p-4">
             <AvatarEditor />
-            <div className="border-t pt-4">
-              <PasswordForm />
-            </div>
           </div>
+        </SettingsSlideOver>
+      )}
+      {sub === "features" && (
+        <SettingsSlideOver title="Özellikler" icon={<SlidersHorizontal className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <p className="text-xs text-muted-foreground">
+            Kapattığın özellikler yalnızca senin arayüzünden gizlenir; diğer kişilerin takvime eklediği kayıtları etkilemez.
+          </p>
+          <FeatureTogglesList value={state.uiFeatures} onChange={(p) => void updateFeatures(p)} />
         </SettingsSlideOver>
       )}
       {sub === "categories" && (
@@ -448,6 +518,11 @@ export default function SettingsPage() {
           <NotificationsContent />
         </SettingsSlideOver>
       )}
+      {sub === "groups" && (
+        <SettingsSlideOver title="Gruplar ve senkronizasyon" icon={<Users className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <GroupSection />
+        </SettingsSlideOver>
+      )}
       {sub === "people" && (
         <SettingsSlideOver title="Kişiler ve davetler" icon={<Users className="size-4 text-muted-foreground" />} badge={`(${state.users.length})`} onClose={() => setSub(null)}>
           <PeopleSection embedded />
@@ -456,6 +531,41 @@ export default function SettingsPage() {
       {sub === "mcp" && (
         <SettingsSlideOver title="MCP erişimi" icon={<KeyRound className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
           <McpTokensSection embedded />
+        </SettingsSlideOver>
+      )}
+      {sub === "envAccess" && state.envAccess && (
+        <SettingsSlideOver title="Erişim listesi (.env)" icon={<ShieldCheck className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <p className="text-xs text-muted-foreground">
+            Kaynak dosya sunucudaki <code>.env</code> dosyasıdır (<code>ALLOWED_EMAILS</code> ve <code>PREMIUM_EMAILS</code>). Vektör arama herkese açıktır; yapay zeka metin önerileri yalnızca Premium e-postalarda çalışır.
+          </p>
+          <div className="space-y-2 rounded-lg border bg-card p-4">
+            <h3 className="text-sm font-medium">İzinli e-postalar (ALLOWED_EMAILS)</h3>
+            {state.envAccess.allowedEmails.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Tanımlı e-posta yok.</p>
+            ) : (
+              <ul className="space-y-1 text-xs text-muted-foreground">
+                {state.envAccess.allowedEmails.map((email) => (
+                  <li key={email} className="font-mono">
+                    {email}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="space-y-2 rounded-lg border bg-card p-4">
+            <h3 className="text-sm font-medium">Premium AI e-postaları (PREMIUM_EMAILS)</h3>
+            {state.envAccess.premiumEmails.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Henüz Premium e-posta tanımlanmadı.</p>
+            ) : (
+              <ul className="space-y-1 text-xs text-muted-foreground">
+                {state.envAccess.premiumEmails.map((email) => (
+                  <li key={email} className="font-mono">
+                    {email}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </SettingsSlideOver>
       )}
     </div>

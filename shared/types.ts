@@ -398,6 +398,51 @@ export interface NotificationPrefs {
   bedtime: string | null; // HH:MM, evening review 30 min before; null = off
 }
 
+/** Per-user UI-only feature visibility toggles (never hides teammates' items on shared calendars). */
+export interface UiFeatures {
+  focus: boolean;
+  habits: boolean;
+  recurring: boolean;
+  ordinary: boolean;
+  birthdays: boolean;
+}
+
+export const DEFAULT_UI_FEATURES: UiFeatures = {
+  focus: true,
+  habits: true,
+  recurring: true,
+  ordinary: true,
+  birthdays: true,
+};
+
+export type GroupKind = "private" | "shared";
+export type GroupRole = "owner" | "member";
+
+/** Per-member type-level sync flags when participating in a shared group. */
+export interface GroupSyncFlags {
+  tasks: boolean;
+  habits: boolean;
+  recurring: boolean;
+  ordinary: boolean;
+  birthdays: boolean;
+}
+
+export interface GroupSummary {
+  id: number;
+  name: string;
+  kind: GroupKind;
+  role: GroupRole;
+  sync: GroupSyncFlags;
+  memberCount: number;
+}
+
+export interface GroupInviteInfo {
+  groupId: number;
+  groupName: string;
+  members: string[];
+  expiresAt: string;
+}
+
 export interface Bootstrap {
   me: User;
   users: User[];
@@ -423,6 +468,18 @@ export interface Bootstrap {
   /** Public holidays country ("TR") or null. */
   holidays: string | null;
   focus: FocusLive[];
+  /** Per-user UI feature visibility toggles. */
+  uiFeatures: UiFeatures;
+  /** True once the user has completed or dismissed the first-run onboarding tutorial. */
+  onboarded: boolean;
+  /** True when the user's email is in PREMIUM_EMAILS (enables LLM AI features; vector search is free for all). */
+  isPremium: boolean;
+  /** Admin-only read-only view of .env whitelists (source of truth). */
+  envAccess?: { allowedEmails: string[]; premiumEmails: string[] };
+  /** Groups (workspaces) this user belongs to (max 2: 1 private + 1 shared). */
+  groups: GroupSummary[];
+  /** Currently active workspace group id. */
+  activeGroupId: number;
 }
 
 export type SpSource = "task" | "event" | "habit";

@@ -4,7 +4,7 @@ import { filterHabits, rankHabits } from "@shared/habits.ts";
 import { spFromDuration } from "@shared/sp.ts";
 import type { BadHabit, HabitKind, HabitLog, MarkStatus } from "@shared/types.ts";
 import { Check, CircleCheck, Minus, MoreHorizontal, Plus, Search, Trash2, TriangleAlert, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
 import { Input } from "@/components/ui/input";
@@ -72,6 +72,20 @@ function NewHabit({
 }) {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(HABIT_COLORS[kind][0]);
+  const [masters, setMasters] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      void api
+        .get<{ id: number; name: string }[]>(`/api/masters?kind=habit_${kind}&q=${encodeURIComponent(name)}`)
+        .then((list) => alive && setMasters(list))
+        .catch(() => {});
+    }, 120);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [kind, name]);
   const create = async () => {
     if (!name.trim()) return;
     onCreated(await api.post<BadHabit>("/api/habits", { name, color, kind }));
@@ -90,6 +104,24 @@ function NewHabit({
           }
         }}
       />
+      {masters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[11px] text-muted-foreground">Öneriler:</span>
+          {masters.slice(0, 5).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setName(m.name)}
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-xs hover:bg-accent",
+                name.trim().toLowerCase() === m.name.toLowerCase() && "border-primary bg-primary/10 font-medium",
+              )}
+            >
+              {m.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         {HABIT_COLORS[kind].map((c) => (
           <button

@@ -29,6 +29,19 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 ### v28: birthdays
 - `birthdays`: `id`, `name`, `month` (1–12), `day` (1–31), `year` (nullable), `note`, `created_at`. Managed in Settings (`Ayarlar`) and shown on Takvim and Bugün alongside holidays.
 
+### v29: per-user UI feature toggles and onboarding
+- `user_ui_prefs`: `user_id` (PK), `features_json` (`focus`, `habits`, `recurring`, `ordinary`, `birthdays` — all true by default), `onboarded_at`. Controls client-side UI visibility only.
+
+### v30: multi-tenant groups (workspaces)
+- `groups`: `id`, `name`, `kind` (`private` | `shared`), `created_by`, `created_at`. Max 2 groups per user (1 private + 1 shared).
+- `group_members`: `group_id`, `user_id`, `role` (`owner` | `member`), `sync_tasks`, `sync_habits`, `sync_recurring`, `sync_ordinary`, `sync_birthdays`, `joined_at`.
+- `group_invites`: `id`, `group_id`, `token_hash` (unique), `created_by`, `expires_at`, `used_at`, `created_at`.
+- `group_id` added to all 13 tenant tables (`sprints`, `tasks`, `epics`, `categories`, `recurring_rules`, `calendar_events`, `event_rules`, `bad_habits`, `ordinary_presets`, `birthdays`, `retro_items`, `availability`, `activity`) and `users.active_group_id`. Existing prod data backfills into Group #1 (`Ortak`) and each user gets a `Kişisel` workspace.
+
+### v31: global master templates
+- `master_templates`: `id`, `kind` (`habit_good` | `habit_bad` | `recurring`), `name`, `normalized_name`, `usage_count`, `created_at`. Unique (`kind`, `normalized_name`).
+- `bad_habits.master_id`, `recurring_rules.master_id`: optional link to the global catalog.
+
 ### categories
 `id`, `name`, `color`, `archived`. Seed: Ev, İş, Sağlık, Finans, Sosyal, Kişisel.
 

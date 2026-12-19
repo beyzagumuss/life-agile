@@ -7,6 +7,7 @@ import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
 import { getHabit, getHabitLog, listHabits, mapHabitLog } from "../db/repo.ts";
 import { cleanSpan } from "../domain/blocks.ts";
+import { linkOrCreateMaster } from "../domain/masters.ts";
 import { motivationMessages } from "../domain/habits.ts";
 import { activeHabitStats } from "../domain/metrics.ts";
 import { addDays, today } from "../domain/time.ts";
@@ -98,9 +99,10 @@ export function habitRoutes(db: DB): Hono<AppEnv> {
     const memberIds: number[] = Array.isArray(b.memberIds) && b.memberIds.length > 0 ? b.memberIds.map((x: unknown) => logUser(db, c, x)) : [me];
     const joined = today();
     const id = tx(db, () => {
+      const masterId = linkOrCreateMaster(db, kind === "good" ? "habit_good" : "habit_bad", name);
       const res = db
-        .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp, counter) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(name, color, me, kind, null, b.counter ? 1 : 0);
+        .prepare("INSERT INTO bad_habits (name, color, user_id, kind, sp, counter, group_id, master_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(name, color, me, kind, null, b.counter ? 1 : 0, c.get("groupId"), masterId);
       const habitId = Number(res.lastInsertRowid);
       const ins = db.prepare(
         "INSERT OR IGNORE INTO habit_members (habit_id, user_id, target_period, target_count, target_unit, joined_date) VALUES (?, ?, ?, ?, ?, ?)",

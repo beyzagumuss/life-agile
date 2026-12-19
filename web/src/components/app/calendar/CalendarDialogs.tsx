@@ -149,7 +149,7 @@ export function SlotPanel({
               <span className="block text-xs text-muted-foreground">Buluşma, misafir, dışarıda, meşgul…</span>
             </span>
           </Button>
-          {onNewOrdinary && (
+          {onNewOrdinary && state.uiFeatures.ordinary && (
             <Button variant="outline" className="h-auto justify-start py-3" onClick={onNewOrdinary}>
               <Coffee className="size-4 text-slate-500" />
               <span className="text-left">
@@ -158,20 +158,24 @@ export function SlotPanel({
               </span>
             </Button>
           )}
-          <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("good")}>
-            <CircleCheck className="size-4 text-emerald-600" />
-            <span className="text-left">
-              <span className="block font-medium">İyi alışkanlık</span>
-              <span className="block text-xs text-muted-foreground">Yaptığın bir şeyi kaydet: kitap, yürüyüş, meditasyon…</span>
-            </span>
-          </Button>
-          <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("bad")}>
-            <TriangleAlert className="size-4 text-red-500" />
-            <span className="text-left">
-              <span className="block font-medium">Kötü alışkanlık</span>
-              <span className="block text-xs text-muted-foreground">Olan bir şeyi kaydet: sigara, gece atıştırma…</span>
-            </span>
-          </Button>
+          {state.uiFeatures.habits && (
+            <>
+              <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("good")}>
+                <CircleCheck className="size-4 text-emerald-600" />
+                <span className="text-left">
+                  <span className="block font-medium">İyi alışkanlık</span>
+                  <span className="block text-xs text-muted-foreground">Yaptığın bir şeyi kaydet: kitap, yürüyüş, meditasyon…</span>
+                </span>
+              </Button>
+              <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("bad")}>
+                <TriangleAlert className="size-4 text-red-500" />
+                <span className="text-left">
+                  <span className="block font-medium">Kötü alışkanlık</span>
+                  <span className="block text-xs text-muted-foreground">Olan bir şeyi kaydet: sigara, gece atıştırma…</span>
+                </span>
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-2 p-4">

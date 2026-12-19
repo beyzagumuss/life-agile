@@ -22,6 +22,8 @@ export interface Config {
   googleClientId: string;
   googleClientSecret: string;
   allowed: AllowedUser[];
+  /** Emails allowed to use paid LLM AI features (PREMIUM_EMAILS). Vector search stays free for all users. */
+  premiumEmails: string[];
   devLogin: boolean;
   vapidPublicKey: string;
   vapidPrivateKey: string;
@@ -47,6 +49,17 @@ function parseAllowed(raw: string): AllowedUser[] {
       const e = email.trim().toLowerCase();
       return { email: e, name: (name ?? e.split("@")[0]).trim() };
     });
+}
+
+function parseEmails(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isPremiumEmail(cfg: Pick<Config, "premiumEmails">, email: string): boolean {
+  return cfg.premiumEmails.includes(email.trim().toLowerCase());
 }
 
 export const DEFAULT_TIME_ZONE = "Europe/Istanbul";
@@ -84,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     googleClientId: env.GOOGLE_CLIENT_ID ?? "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     allowed,
+    premiumEmails: parseEmails(env.PREMIUM_EMAILS ?? ""),
     devLogin,
     vapidPublicKey: env.VAPID_PUBLIC_KEY ?? "",
     vapidPrivateKey: env.VAPID_PRIVATE_KEY ?? "",

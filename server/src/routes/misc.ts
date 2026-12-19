@@ -1,8 +1,8 @@
 // Bootstrap, categories, recurring rules, availability, presence and activity routes.
 import { Hono } from "hono";
-import type { Birthday, Bootstrap } from "../../../shared/types.ts";
+import { DEFAULT_UI_FEATURES, type Birthday, type Bootstrap, type UiFeatures } from "../../../shared/types.ts";
 import type { AppEnv } from "../auth/auth.ts";
-import type { Config } from "../config.ts";
+import { isPremiumEmail, type Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import { tx } from "../db/db.ts";
 import { listLive } from "../db/focus.ts";
@@ -19,6 +19,8 @@ import {
   mapAvailability,
 } from "../db/repo.ts";
 import { listOrdinaryPresets } from "../domain/events.ts";
+import { listUserGroups } from "../domain/groups.ts";
+import { searchMasters, type MasterKind } from "../domain/masters.ts";
 import { generateOccurrences, syncFutureOccurrences } from "../domain/recurrence.ts";
 import { timeZone, today } from "../domain/time.ts";
 import { listPresence, touchPresence } from "../realtime/hub.ts";
@@ -35,6 +37,28 @@ export function listBirthdays(db: DB): Birthday[] {
   }));
 }
 
+export function getUserUiPrefs(db: DB, userId: number): { uiFeatures: UiFeatures; onboarded: boolean } {
+  const row = db.prepare("SELECT features_json, onboarded_at FROM user_ui_prefs WHERE user_id = ?").get(userId) as
+    | { features_json?: string; onboarded_at?: string | null }
+    | undefined;
+  let parsed: Partial<UiFeatures> = {};
+  if (row?.features_json) {
+    try {
+      parsed = JSON.parse(row.features_json) as Partial<UiFeatures>;
+    } catch {}
+  }
+  return {
+    uiFeatures: {
+      focus: parsed.focus ?? DEFAULT_UI_FEATURES.focus,
+      habits: parsed.habits ?? DEFAULT_UI_FEATURES.habits,
+      recurring: parsed.recurring ?? DEFAULT_UI_FEATURES.recurring,
+      ordinary: parsed.ordinary ?? DEFAULT_UI_FEATURES.ordinary,
+      birthdays: parsed.birthdays ?? DEFAULT_UI_FEATURES.birthdays,
+    },
+    onboarded: !!row?.onboarded_at,
+  };
+}
+
 export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
   const activeSprint = getSprintByStatus(db, "active");
   const plannedSprint = getSprintByStatus(db, "planned");
@@ -45,8 +69,11 @@ export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
     `t.sprint_id IS NULL OR t.sprint_id IN (${sprintIds.map(() => "?").join(",") || "NULL"}) ORDER BY t.id`,
     ...sprintIds,
   );
+  const me = c.get("user");
+  const groupId = c.get("groupId");
+  const uiPrefs = getUserUiPrefs(db, me.id);
   return {
-    me: c.get("user"),
+    me,
     users: listUsers(db),
     categories: listCategories(db),
     epics: listEpics(db),
@@ -57,13 +84,26 @@ export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
     plannedSprint,
     tasks,
     recurringRules: listRules(db),
-    presence: listPresence(),
+    presence: listPresence(groupId),
     vapidPublicKey: cfg.vapidPublicKey || null,
     today: today(),
     timeZone: timeZone(),
     sourceUrl: cfg.sourceUrl,
     holidays: cfg.holidays,
     focus: listLive(db),
+    uiFeatures: uiPrefs.uiFeatures,
+    onboarded: uiPrefs.onboarded,
+    isPremium: isPremiumEmail(cfg, me.email),
+    ...(me.isAdmin
+      ? {
+          envAccess: {
+            allowedEmails: cfg.allowed.map((a) => a.email),
+            premiumEmails: cfg.premiumEmails,
+          },
+        }
+      : {}),
+    groups: listUserGroups(db, me.id),
+    activeGroupId: groupId,
   };
 }
 
@@ -71,7 +111,32 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.get("/me", (c) => c.json(c.get("user")));
+  app.put("/me/ui-prefs", async (c) => {
+    const userId = c.get("user").id;
+    const b = await body(c);
+    const cur = getUserUiPrefs(db, userId);
+    const nextFeatures: UiFeatures = { ...cur.uiFeatures };
+    if (b.features && typeof b.features === "object") {
+      for (const k of ["focus", "habits", "recurring", "ordinary", "birthdays"] as const) {
+        if (k in b.features) nextFeatures[k] = !!b.features[k];
+      }
+    }
+    const onboardedAt = b.onboarded === true ? new Date().toISOString() : cur.onboarded ? undefined : null;
+    db.prepare(
+      `INSERT INTO user_ui_prefs (user_id, features_json, onboarded_at) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET features_json = excluded.features_json, onboarded_at = coalesce(excluded.onboarded_at, user_ui_prefs.onboarded_at)`,
+    ).run(userId, JSON.stringify(nextFeatures), onboardedAt ?? null);
+    return c.json(getUserUiPrefs(db, userId));
+  });
   app.get("/bootstrap", (c) => c.json(bootstrap(db, cfg, c)));
+
+  // Global master template suggestions (habits & recurring rules)
+  app.get("/masters", (c) => {
+    const kind = c.req.query("kind") as MasterKind;
+    if (kind !== "habit_good" && kind !== "habit_bad" && kind !== "recurring") throw new HttpError(400, "invalid kind");
+    const q = c.req.query("q") ?? "";
+    return c.json(searchMasters(db, kind, q, 8));
+  });
 
   // Categories
   app.get("/categories", (c) => c.json(listCategories(db)));

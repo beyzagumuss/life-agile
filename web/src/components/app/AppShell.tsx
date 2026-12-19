@@ -4,6 +4,8 @@ import {
   CalendarDays,
   History,
   ListTodo,
+  Check,
+  ChevronsUpDown,
   LogOut,
   Menu,
   Moon,
@@ -34,6 +36,7 @@ import { UserAvatar } from "./common";
 import { DetailPanel } from "./DetailPanel";
 import { FocusHost } from "./focus/FocusDialogs";
 import { FocusMobileBar, FocusSidebar, PartnerFocus } from "./focus/FocusWidget";
+import { OnboardingModal } from "./OnboardingModal";
 import { renderPanelContent } from "./TaskDialog";
 import { DayChoice, DayWizard } from "./today/DayWizard";
 import { groupHref, groupOf, GroupTabs, openWizard, rememberGroupPage, useWizardParam } from "./WorkTabs";
@@ -211,7 +214,7 @@ function PlanningBanner({ page }: { page: string }) {
 }
 
 export function AppShell({ page, children }: { page: string; children: ReactNode }) {
-  const { state } = useStore();
+  const { state, switchGroup } = useStore();
   const [dark, toggleTheme] = useTheme();
   const sprint = state.activeSprint;
   const title = PAGE_LABEL[page] ?? "";
@@ -289,6 +292,12 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
     );
   };
 
+  const visibleNav = NAV.filter((n) => {
+    if (n.page === "time" && !state.uiFeatures.focus) return false;
+    if (n.page === "recurring" && !state.uiFeatures.recurring && !state.uiFeatures.habits) return false;
+    return true;
+  });
+
   return (
     <div className="flex min-h-dvh" style={{ ["--sidebar-w" as string]: collapsed ? "3.5rem" : "14rem" }}>
       {/* Desktop sidebar: full (224 px) or icons only (56 px). */}
@@ -299,9 +308,9 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
         )}
       >
         <div className={cn("mb-4 flex items-center", collapsed ? "flex-col gap-2" : "gap-2")}>
-          <a href="/" className={cn("flex items-center gap-2 py-1 font-semibold", !collapsed && "px-2")} title="Life Agile">
+          <a href="/" className={cn("flex items-center gap-2 py-1 font-semibold", !collapsed && "px-2")} title="Lagile">
             <img src="/favicon.svg" alt="" className="size-6" />
-            {!collapsed && "Life Agile"}
+            {!collapsed && "Lagile"}
           </a>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -318,8 +327,34 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
             <TooltipContent side="right">{collapsed ? "Menüyü aç" : "Menüyü daralt"} (Ctrl/⌘+B)</TooltipContent>
           </Tooltip>
         </div>
-        <nav className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>{NAV.map((n) => navLink(n))}</nav>
-        <FocusSidebar collapsed={collapsed} />
+        {state.groups.length > 0 && !collapsed && (
+          <div className="mb-3">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {state.groups.find((g) => g.id === state.activeGroupId)?.name ?? state.groups[0].name}
+                  </span>
+                  <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-52">
+                {state.groups.map((g) => (
+                  <DropdownMenuItem key={g.id} onSelect={() => g.id !== state.activeGroupId && void switchGroup(g.id)}>
+                    <span className="flex-1 truncate">{g.name}</span>
+                    <span className="text-[10px] text-muted-foreground">{g.kind === "private" ? "Kişisel" : "Ortak"}</span>
+                    {g.id === state.activeGroupId && <Check className="ml-1 size-3.5" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+        <nav className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>{visibleNav.map((n) => navLink(n))}</nav>
+        {state.uiFeatures.focus && <FocusSidebar collapsed={collapsed} />}
         {sprint && !collapsed && (
           <div className="mt-4 rounded-md border p-2.5 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">{weekLabel(sprint)}</p>
@@ -384,11 +419,11 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
 
         <main className="flex-1 px-4 pt-4 pb-32 md:pb-8">{children}</main>
 
-        <FocusMobileBar />
+        {state.uiFeatures.focus && <FocusMobileBar />}
 
         {/* Mobile bottom nav */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-          {NAV.filter((n) => MOBILE_MAIN.includes(n.page)).map((n) => navLink(n, true))}
+          {visibleNav.filter((n) => MOBILE_MAIN.includes(n.page)).map((n) => navLink(n, true))}
           <Sheet>
             <SheetTrigger asChild>
               <button
@@ -406,7 +441,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
                 <SheetTitle>Menü</SheetTitle>
               </SheetHeader>
               <nav className="flex flex-col gap-0.5 px-4">
-                {NAV.filter((n) => !MOBILE_MAIN.includes(n.page)).map((n) => navLink(n))}
+                {visibleNav.filter((n) => !MOBILE_MAIN.includes(n.page)).map((n) => navLink(n))}
                 <button onClick={toggleTheme} className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-muted-foreground">
                   {dark ? <Sun className="size-4" /> : <Moon className="size-4" />} {dark ? "Açık tema" : "Koyu tema"}
                 </button>
@@ -422,7 +457,8 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
       {/* Task, form or epic details: a column on wide screens, over the page on smaller ones. */}
       <DetailPanel render={renderPanelContent} />
       <WizardHost />
-      <FocusHost />
+      {state.uiFeatures.focus && <FocusHost />}
+      <OnboardingModal />
     </div>
   );
 }

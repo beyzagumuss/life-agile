@@ -3,6 +3,25 @@ import { toast } from "sonner";
 
 export const CLIENT_ID = Math.random().toString(36).slice(2, 10);
 
+const GROUP_KEY = "la.groupId";
+
+export function getStoredGroupId(): number | null {
+  try {
+    const raw = localStorage.getItem(GROUP_KEY);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredGroupId(id: number | null): void {
+  try {
+    if (id == null) localStorage.removeItem(GROUP_KEY);
+    else localStorage.setItem(GROUP_KEY, String(id));
+  } catch {}
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -12,10 +31,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, quiet = false): Promise<T> {
+  const gid = getStoredGroupId();
   const res = await fetch(path, {
     method,
     headers: {
       "x-client-id": CLIENT_ID,
+      ...(gid != null ? { "x-group-id": String(gid) } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,

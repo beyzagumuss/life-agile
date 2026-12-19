@@ -7,6 +7,7 @@ import type { User } from "../../../shared/types.ts";
 import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import { mapUser, touchSeen, USER_COLS } from "../db/repo.ts";
+import { isGroupMember, resolveActiveGroupId } from "../domain/groups.ts";
 import { hashPassword, hashToken, PASSWORD_MAX, PASSWORD_MIN, RateLimiter, verifyPassword } from "./password.ts";
 
 export const SESSION_COOKIE = "la_session";
@@ -15,7 +16,7 @@ const OAUTH_NEXT_COOKIE = "la_oauth_next";
 const SESSION_DAYS = 30;
 const COLORS = ["#3b82f6", "#ec4899", "#10b981", "#f59e0b"];
 
-export type AppEnv = { Variables: { user: User; clientId: string | null } };
+export type AppEnv = { Variables: { user: User; clientId: string | null; groupId: number } };
 
 /** Creates or updates the users from the allowlist, so they exist before the first login. */
 export function seedUsers(db: DB, cfg: Config): void {
@@ -274,6 +275,16 @@ export function requireUser(db: DB, cfg: Config): MiddlewareHandler<AppEnv> {
     c.set("user", user);
     touchSeen(db, user.id);
     c.set("clientId", c.req.header("x-client-id") ?? null);
+    const rawGroup = c.req.header("x-group-id") ?? c.req.query("groupId");
+    if (rawGroup != null && rawGroup !== "") {
+      const gid = Number(rawGroup);
+      if (!Number.isInteger(gid) || gid <= 0 || !isGroupMember(db, gid, user.id)) {
+        return c.json({ error: "forbidden group" }, 403);
+      }
+      c.set("groupId", gid);
+    } else {
+      c.set("groupId", resolveActiveGroupId(db, user.id, null));
+    }
     await next();
   };
 }

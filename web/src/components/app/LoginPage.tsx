@@ -107,7 +107,6 @@ export default function LoginPage({ mode = "login" }: { mode?: "login" | "setup"
 function LoginForm() {
   const opts = useOptions();
   const urlError = new URLSearchParams(window.location.search).get("hata");
-  const { error, busy, onSubmit } = useSubmit((f) => post("/auth/login", { email: f.get("email"), password: f.get("password") }));
 
   useEffect(() => {
     fetch("/api/me").then((r) => {
@@ -119,23 +118,12 @@ function LoginForm() {
   }, [opts]);
 
   return (
-    <Shell title="Life Agile" description="Haftanı planla, hayatını düzenle.">
-      <ErrorBox text={error ?? (urlError ? (ERRORS[urlError] ?? "Giriş başarısız.") : null)} />
-      {opts?.google && (
-        <>
-          <GoogleButton />
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" /> veya e-posta ile <span className="h-px flex-1 bg-border" />
-          </div>
-        </>
+    <Shell title="Lagile" description="Haftanı planla, hayatını düzenle.">
+      <ErrorBox text={urlError ? (ERRORS[urlError] ?? "Giriş başarısız.") : null} />
+      {opts?.google && <GoogleButton />}
+      {opts && !opts.google && !opts.dev && (
+        <p className="text-center text-sm text-muted-foreground">Google ile giriş yapılandırılmamış.</p>
       )}
-      <form onSubmit={onSubmit} className="space-y-3">
-        <Field id="email" label="E-posta" type="email" autoComplete="email" required />
-        <Field id="password" label="Şifre" type="password" autoComplete="current-password" required />
-        <Button type="submit" className="w-full" size="lg" variant={opts?.google ? "secondary" : "default"} disabled={busy}>
-          Giriş yap
-        </Button>
-      </form>
       {opts?.dev && (
         <div className="space-y-2 border-t pt-3">
           <p className="text-center text-xs text-muted-foreground">Geliştirme girişi</p>

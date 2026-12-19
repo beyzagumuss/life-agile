@@ -1,7 +1,7 @@
 // Suggestions: category and SP for the new-task form, and new categories for Settings. See openwiki/suggest.md.
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/auth.ts";
-import type { Config } from "../config.ts";
+import { isPremiumEmail, type Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
 import { listCategories } from "../db/repo.ts";
 import { createHash } from "node:crypto";
@@ -94,7 +94,8 @@ export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
       if (cat || same.sp != null)
         return c.json(remember(key, { categoryId: cat?.id ?? null, newCategory: null, sp: same.sp, source: "history", basedOn: [same.title] }));
     }
-    // 3. The AI model picks from the existing lists, with the similar tasks as examples.
+    // 3. The AI model picks from the existing lists (Premium only; non-premium users get free vector + local suggestions).
+    if (!isPremiumEmail(cfg, c.get("user").email)) return c.json(local);
     const examples: Example[] = query
       ? near
       : local.basedOn.length
@@ -108,9 +109,10 @@ export function suggestRoutes(db: DB, cfg: Config): Hono<AppEnv> {
     return c.json(remote ? remember(key, remote) : local);
   });
 
-  /** New categories that would group several existing tasks. Needs OpenRouter or Gemini. */
+  /** New categories that would group several existing tasks. Needs Premium + OpenRouter or Gemini. */
   app.post("/categories/suggest", async (c) => {
     if (!provider) throw new HttpError(409, "category suggestions need OPENROUTER_API_KEY or GEMINI_API_KEY");
+    if (!isPremiumEmail(cfg, c.get("user").email)) throw new HttpError(403, "premium required for AI category suggestions");
     const categories = listCategories(db);
     const names = new Map(categories.map((x) => [x.id, x.name]));
     const tasks = db

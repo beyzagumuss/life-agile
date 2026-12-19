@@ -16,7 +16,7 @@ export class HttpError extends Error {
 }
 
 export function emit<T>(c: C, type: ServerEventType, data: T): void {
-  broadcast(type, data, c.get("user").id, c.get("clientId"));
+  broadcast(type, data, c.get("user").id, c.get("clientId"), c.get("groupId"));
 }
 
 export function logActivity(
@@ -27,12 +27,13 @@ export function logActivity(
   entityId: number | null,
   summary: string,
 ): void {
+  const groupId = c.get("groupId");
   const res = db
-    .prepare("INSERT INTO activity (user_id, action, entity, entity_id, summary) VALUES (?, ?, ?, ?, ?)")
-    .run(c.get("user").id, action, entity, entityId, summary);
-  db.prepare("DELETE FROM activity WHERE id <= ?").run(Number(res.lastInsertRowid) - 1000);
+    .prepare("INSERT INTO activity (user_id, action, entity, entity_id, summary, group_id) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(c.get("user").id, action, entity, entityId, summary, groupId);
+  db.prepare("DELETE FROM activity WHERE group_id = ? AND id <= ?").run(groupId, Number(res.lastInsertRowid) - 1000);
   const row = db.prepare("SELECT * FROM activity WHERE id = ?").get(res.lastInsertRowid);
-  broadcast("activity", mapActivity(row as any), c.get("user").id, null);
+  broadcast("activity", mapActivity(row as any), c.get("user").id, null, groupId);
 }
 
 export async function body(c: C): Promise<Record<string, any>> {

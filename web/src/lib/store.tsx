@@ -1,22 +1,25 @@
 // Client store: bootstrap data patched by SSE events. See openwiki/realtime.md.
-import type {
-  Activity,
-  BadHabit,
-  Birthday,
-  Bootstrap,
-  Category,
-  Epic,
-  FocusLive,
-  OrdinaryPreset,
-  Presence,
-  RecurringRule,
-  ServerEvent,
-  Sprint,
-  Task,
-  User,
+import {
+  DEFAULT_UI_FEATURES,
+  type Activity,
+  type BadHabit,
+  type Birthday,
+  type Bootstrap,
+  type Category,
+  type Epic,
+  type FocusLive,
+  type GroupSummary,
+  type OrdinaryPreset,
+  type Presence,
+  type RecurringRule,
+  type ServerEvent,
+  type Sprint,
+  type Task,
+  type UiFeatures,
+  type User,
 } from "@shared/types.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
-import { api } from "./api";
+import { api, getStoredGroupId, setStoredGroupId } from "./api";
 import { setAppTimeZone } from "./dates";
 
 export type ViewFilter = "all" | "shared" | number;
@@ -43,6 +46,12 @@ export interface State {
   holidays: string | null;
   view: ViewFilter;
   connected: boolean;
+  uiFeatures: UiFeatures;
+  onboarded: boolean;
+  isPremium: boolean;
+  envAccess?: { allowedEmails: string[]; premiumEmails: string[] };
+  groups: GroupSummary[];
+  activeGroupId: number | null;
   /** Event counters per type. Page-level data (retro, availability) refetches when its counter changes. */
   versions: Partial<Record<ServerEvent["type"], number>>;
 }
@@ -64,6 +73,7 @@ type Action =
   | { type: "activity"; list: Activity[]; prepend?: boolean }
   | { type: "view"; view: ViewFilter }
   | { type: "connected"; value: boolean }
+  | { type: "uiPrefs"; uiFeatures: UiFeatures; onboarded: boolean }
   | { type: "event"; event: ServerEvent };
 
 const initial: State = {
@@ -88,6 +98,11 @@ const initial: State = {
   holidays: "TR",
   view: "all",
   connected: false,
+  uiFeatures: DEFAULT_UI_FEATURES,
+  onboarded: true,
+  isPremium: false,
+  groups: [],
+  activeGroupId: null,
   versions: {},
 };
 
@@ -115,6 +130,12 @@ function reducer(s: State, a: Action): State {
         today: d.today,
         sourceUrl: d.sourceUrl,
         holidays: d.holidays,
+        uiFeatures: d.uiFeatures ?? DEFAULT_UI_FEATURES,
+        onboarded: d.onboarded ?? true,
+        isPremium: !!d.isPremium,
+        envAccess: d.envAccess,
+        groups: d.groups ?? [],
+        activeGroupId: d.activeGroupId ?? null,
       };
     }
     case "task":
@@ -157,6 +178,8 @@ function reducer(s: State, a: Action): State {
       return { ...s, view: a.view };
     case "connected":
       return { ...s, connected: a.value };
+    case "uiPrefs":
+      return { ...s, uiFeatures: a.uiFeatures, onboarded: a.onboarded };
     case "event":
       return { ...s, versions: { ...s.versions, [a.event.type]: (s.versions[a.event.type] ?? 0) + 1 } };
   }
@@ -171,6 +194,7 @@ interface StoreApi {
   createTask: (body: Partial<Task> & { title: string; assigneeIds: number[] }) => Promise<Task>;
   deleteTask: (id: number) => Promise<void>;
   setView: (v: ViewFilter) => void;
+  switchGroup: (groupId: number) => Promise<void>;
 }
 
 const Ctx = createContext<StoreApi | null>(null);
@@ -183,8 +207,18 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
   const reload = useCallback(async () => {
     const data = await api.get<Bootstrap>("/api/bootstrap");
     setAppTimeZone(data.timeZone);
+    if (data.activeGroupId) setStoredGroupId(data.activeGroupId);
     dispatch({ type: "hydrate", data });
   }, []);
+
+  const switchGroup = useCallback(
+    async (groupId: number) => {
+      await api.post(`/api/groups/${groupId}/switch`);
+      setStoredGroupId(groupId);
+      await reload();
+    },
+    [reload],
+  );
 
   // Initial load, saved view filter, activity.
   useEffect(() => {
@@ -203,7 +237,8 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const open = () => {
-      es = new EventSource("/api/events");
+      const gid = getStoredGroupId();
+      es = new EventSource(gid ? `/api/events?groupId=${gid}` : "/api/events");
       es.addEventListener("hello", () => {
         dispatch({ type: "connected", value: true });
         if (!first) void reload();
@@ -314,8 +349,8 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
   }, []);
 
   const value = useMemo(
-    () => ({ state, dispatch, reload, patchTask, createTask, deleteTask, setView }),
-    [state, reload, patchTask, createTask, deleteTask, setView],
+    () => ({ state, dispatch, reload, patchTask, createTask, deleteTask, setView, switchGroup }),
+    [state, reload, patchTask, createTask, deleteTask, setView, switchGroup],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

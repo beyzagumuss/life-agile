@@ -289,7 +289,7 @@ export default function TodayPage() {
               )}
             />
           )}
-          {habitsToAdd.length > 0 && (
+          {state.uiFeatures.habits && habitsToAdd.length > 0 && (
             <div className="space-y-1.5 pt-2">
               <h3 className="text-sm font-medium">Alışkanlıklar</h3>
               {habitsToAdd.map(habitRow)}

@@ -2,6 +2,7 @@
 // An entry is SQL, or a function for a data move that checks itself (migration 17 only, see AGENTS.md).
 import type { DatabaseSync } from "node:sqlite";
 import { migration17 } from "./migration17.ts";
+import { migration30 } from "./migration30.ts";
 
 export type Migration = string | ((db: DatabaseSync) => void);
 
@@ -576,5 +577,46 @@ export const MIGRATIONS: Migration[] = [
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
   CREATE INDEX birthdays_md ON birthdays(month, day);
+  `,
+  // 29: per-user UI feature toggles (client-only visibility) and first-run onboarding state.
+  `
+  CREATE TABLE user_ui_prefs (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    features_json TEXT NOT NULL DEFAULT '{"focus":true,"habits":true,"recurring":true,"ordinary":true,"birthdays":true}',
+    onboarded_at TEXT
+  );
+  INSERT OR IGNORE INTO user_ui_prefs (user_id, onboarded_at)
+    SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM users;
+  `,
+  // 30: multi-tenant groups (private + shared workspaces) with zero-loss prod backfill.
+  migration30,
+  // 31: global master templates for habits and recurring rules (shared suggestions across users).
+  `
+  CREATE TABLE master_templates (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('habit_good', 'habit_bad', 'recurring')),
+    name TEXT NOT NULL,
+    normalized_name TEXT NOT NULL,
+    usage_count INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE (kind, normalized_name)
+  );
+  CREATE INDEX master_templates_kind_usage ON master_templates(kind, usage_count DESC);
+  ALTER TABLE bad_habits ADD COLUMN master_id INTEGER REFERENCES master_templates(id) ON DELETE SET NULL;
+  ALTER TABLE recurring_rules ADD COLUMN master_id INTEGER REFERENCES master_templates(id) ON DELETE SET NULL;
+  INSERT OR IGNORE INTO master_templates (kind, name, normalized_name, usage_count) VALUES
+    ('habit_good', 'Kitap okuma', 'kitap okuma', 5),
+    ('habit_good', 'Yürüyüş', 'yuruyus', 5),
+    ('habit_good', 'Koşu', 'kosu', 5),
+    ('habit_good', 'Su içme', 'su icme', 5),
+    ('habit_good', 'Meditasyon', 'meditasyon', 4),
+    ('habit_good', 'Spor', 'spor', 5),
+    ('habit_bad', 'Sigara', 'sigara', 5),
+    ('habit_bad', 'Gece atıştırma', 'gece atistirma', 4),
+    ('habit_bad', 'Fazla ekran', 'fazla ekran', 4),
+    ('habit_bad', 'Geç uyuma', 'gec uyuma', 4),
+    ('recurring', 'Haftalık market', 'haftalik market', 5),
+    ('recurring', 'Ev temizliği', 'ev temizligi', 5),
+    ('recurring', 'Fatura ödeme', 'fatura odeme', 4);
   `,
 ];
