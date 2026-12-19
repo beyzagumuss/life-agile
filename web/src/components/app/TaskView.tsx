@@ -1,6 +1,6 @@
 // Read-first task view: values are shown as text; a click on a value opens a small editor (popover or inline).
 // Each value appears once. See openwiki/requirements.md (Task dialog).
-import type { Comment, MarkStatus, Task, TaskDetail, TaskStatus } from "@shared/types.ts";
+import type { Comment, Epic, MarkStatus, Task, TaskDetail, TaskStatus } from "@shared/types.ts";
 import { ArrowRightLeft, ArrowUpRight, Ban, CalendarDays, Check, CheckCheck, Flag, MoreHorizontal, Plus, Repeat, Send, Trash2, Undo2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -28,6 +28,7 @@ import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { MarkBanner } from "./calendar/CalendarDialogs";
 import { CategoryDot, EpicMark, UserAvatar } from "./common";
+import { COLORS as EPIC_COLORS } from "./epics/EpicDetail";
 import { TaskFocusButton } from "./focus/FocusWidget";
 import { DueProp, PeopleProp, SpProp } from "./ItemFields";
 import { useConfirm } from "./ConfirmDialog";
@@ -152,6 +153,136 @@ export function PopoverValue({
   );
 }
 
+function EpicProp({ value, look, onSelect }: { value: number | null; look: Look; onSelect: (epicId: number | null) => void }) {
+  const { state, dispatch } = useStore();
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const [color, setColor] = useState(EPIC_COLORS[0]);
+  const [busy, setBusy] = useState(false);
+
+  const epics = state.epics.filter((e) => e.status === "open" || e.id === value);
+  const current = state.epics.find((e) => e.id === value);
+
+  const reset = () => {
+    setCreating(false);
+    setTitle("");
+    setColor(EPIC_COLORS[0]);
+  };
+
+  const create = async () => {
+    const trimmed = title.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    try {
+      const created = await api.post<Epic>("/api/epics", { title: trimmed, description: "", color });
+      dispatch({ type: "epic", epic: created });
+      onSelect(created.id);
+      reset();
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) reset();
+      }}
+    >
+      <PopoverTrigger asChild>
+        <ValueButton look={look}>
+          {current ? (
+            <>
+              <EpicMark epic={current} /> {current.title}
+            </>
+          ) : (
+            <Muted>Epik yok</Muted>
+          )}
+        </ValueButton>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-60 p-1">
+        <button
+          type="button"
+          onClick={() => {
+            if (value !== null) onSelect(null);
+            setOpen(false);
+          }}
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <Muted>Yok</Muted>
+          </span>
+          {value === null && <Check className="size-4 text-muted-foreground" />}
+        </button>
+        {epics.map((e) => (
+          <button
+            key={e.id}
+            type="button"
+            onClick={() => {
+              if (value !== e.id) onSelect(e.id);
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+          >
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <EpicMark epic={e} />
+              <span className="truncate">{e.title}</span>
+            </span>
+            {value === e.id && <Check className="size-4 text-muted-foreground" />}
+          </button>
+        ))}
+        <div className="my-1 border-t" />
+        {creating || epics.length === 0 ? (
+          <div className="space-y-2 p-1.5">
+            <Input
+              autoFocus={creating}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void create();
+                }
+              }}
+              placeholder="Yeni epik adı"
+              className="h-8 text-sm"
+            />
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1">
+                {EPIC_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    className={cn("size-4 rounded-sm transition-transform", color === c && "scale-110 ring-2 ring-foreground ring-offset-1")}
+                    style={{ backgroundColor: c }}
+                    aria-label={c}
+                  />
+                ))}
+              </div>
+              <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={!title.trim() || busy} onClick={() => void create()}>
+                Ekle
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-primary hover:bg-accent"
+          >
+            <Plus className="size-3.5" /> Yeni epik oluştur
+          </button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function OpenEpicButton({ epicId }: { epicId: number }) {
   const detail = usePanel();
   return (
@@ -231,7 +362,6 @@ export type StoreState = ReturnType<typeof useStore>["state"];
  */
 export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: StoreState) {
   const category = state.categories.find((c) => c.id === t.categoryId);
-  const epic = state.epics.find((e) => e.id === t.epicId);
   const overdue = t.dueDate && t.status !== "done" && t.dueDate < state.today;
 
   return {
@@ -265,20 +395,7 @@ export function taskFields(t: FieldTask, update: (patch: Patch) => void, state: 
         display={category ? <><CategoryDot category={category} /> {category.name}</> : <Muted>Kategori yok</Muted>}
       />
     ),
-    epic: (look: Look) => (
-      <Choice
-        look={look}
-        value={t.epicId ?? null}
-        options={[
-          { key: "none", value: null as number | null, label: <Muted>Yok</Muted> },
-          ...state.epics
-            .filter((e) => e.status === "open" || e.id === t.epicId)
-            .map((e) => ({ key: String(e.id), value: e.id as number | null, label: (<><EpicMark epic={e} /> {e.title}</>) })),
-        ]}
-        onSelect={(epicId) => update({ epicId })}
-        display={epic ? <><EpicMark epic={epic} /> {epic.title}</> : <Muted>Epik yok</Muted>}
-      />
-    ),
+    epic: (look: Look) => <EpicProp look={look} value={t.epicId ?? null} onSelect={(epicId) => update({ epicId })} />,
     priority: (look: Look) => (
       <Choice
         look={look}

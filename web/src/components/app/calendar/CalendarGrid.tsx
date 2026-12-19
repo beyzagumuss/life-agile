@@ -20,7 +20,7 @@ import {
   visualSlotToReal,
   visualSpanToReal,
 } from "@/lib/visualDay";
-import { CategoryDot } from "../common";
+import { CategoryDot, EpicTag } from "../common";
 import { FocusTrack } from "../focus/FocusTrack";
 import type { Slot } from "./CalendarDialogs";
 import {
@@ -279,7 +279,12 @@ function ItemBox({
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <LookTitle l={l} />
-          {height >= 30 && <p className="truncate text-muted-foreground">{itemTime(item)}</p>}
+          {(height >= 30 || l.epic) && (
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1">
+              {height >= 30 && <span className="truncate text-muted-foreground">{itemTime(item)}</span>}
+              {l.epic && <EpicTag epic={l.epic} compact />}
+            </div>
+          )}
         </div>
         {unmarked && !ghost && onMark && <QuickMarkButtons onMark={onMark} className="relative z-10 mt-0.5" />}
       </div>
@@ -349,12 +354,14 @@ function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; s
   const strip = showOwnerStrip(state);
   const Icon = l.icon;
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
+      onKeyDown={(e) => e.key === "Enter" && onClick()}
       title={`${l.title} · ${fmt(item.date, "d MMM")} – ${fmt(item.endDate!, "d MMM")}`}
       className={cn(
-        "relative flex h-5 min-w-0 items-center gap-1 overflow-hidden px-1.5 text-left text-[11px] font-medium",
+        "relative flex h-5 min-w-0 cursor-pointer items-center gap-1 overflow-hidden px-1.5 text-left text-[11px] font-medium",
         cutStart ? "rounded-l-none" : "rounded-l-md",
         cutEnd ? "rounded-r-none" : "rounded-r-md",
         l.routine && "border border-dashed bg-muted/40 text-muted-foreground",
@@ -368,6 +375,7 @@ function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; s
       {Icon && <Icon className="size-3 shrink-0" style={{ color: l.iconColor }} />}
       {l.category && <CategoryDot category={l.category} className="size-1.5" />}
       <span className="truncate">{l.title}</span>
+      {l.epic && <EpicTag epic={l.epic} compact />}
       <span className="shrink-0 font-normal text-muted-foreground">
         {fmt(item.date, "d")}–{fmt(item.endDate!, "d MMM")}
       </span>
@@ -377,7 +385,7 @@ function SpanBar({ item, style, cutStart, cutEnd, onClick }: { item: LongItem; s
         ))}
       </span>
       <PersonMarks people={l.people} strip={strip} photos={false} />
-    </button>
+    </div>
   );
 }
 

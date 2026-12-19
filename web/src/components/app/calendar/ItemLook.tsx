@@ -1,11 +1,11 @@
 // One look for calendar items on Bugün and Takvim: timed boxes, routine bands and all-day cards.
 // Both pages keep their own placing, dragging and clicks; only the look lives here. See openwiki/calendar.md (Look).
-import type { BadHabit, CalendarEvent, Category, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
+import type { BadHabit, CalendarEvent, Category, Epic, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
 import { Check, CircleCheck, Coffee, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { daysBetween, timeToMinutes } from "@/lib/dates";
 import type { State as AppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { CategoryDot, UserAvatar } from "../common";
+import { CategoryDot, EpicTag, UserAvatar } from "../common";
 import { kindMeta } from "./eventMeta";
 
 /** Timed items of 8 hours or more (total span across days) render as a background band. */
@@ -34,6 +34,7 @@ export interface Look {
   icon: LucideIcon | null;
   iconColor: string | undefined;
   category: Category | null;
+  epic: Epic | null;
   people: User[];
   status: MarkStatus;
   /** From a repeating rule (a duty such as a work day): drawn quiet, dashed and without a color fill. */
@@ -71,6 +72,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
         icon: Coffee,
         iconColor: ITEM_COLORS.ordinary,
         category: null,
+        epic: null,
         people: users(it.event.attendeeIds),
         status: it.status,
         routine: false,
@@ -86,6 +88,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
       icon: meta.icon,
       iconColor: meta.color,
       category: null,
+      epic: null,
       people: users(it.event.attendeeIds),
       status: it.status,
       routine: it.event.ruleId != null,
@@ -102,6 +105,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
       icon: good ? CircleCheck : TriangleAlert,
       iconColor: color,
       category: null,
+      epic: null,
       people: users([it.log.userId]),
       status: it.status,
       routine: false,
@@ -110,6 +114,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
     };
   }
   const category = state.categories.find((c) => c.id === it.task.categoryId) ?? null;
+  const epic = it.task.epicId ? (state.epics.find((e) => e.id === it.task.epicId) ?? null) : null;
   const n = it.task.blocks.length;
   return {
     title: it.task.title,
@@ -117,6 +122,7 @@ export function lookOf(state: AppState, it: LookSource): Look {
     icon: null,
     iconColor: undefined,
     category,
+    epic,
     people: users(it.task.assigneeIds),
     status: it.status,
     routine: it.task.recurringRuleId != null,
@@ -260,6 +266,7 @@ export function AllDayCard({
       style={{ ...timedStyle(l), ...style }}
     >
       <LookTitle l={l} className="flex-1" />
+      {l.epic && <EpicTag epic={l.epic} compact />}
       {unmarked && onMark && <QuickMarkButtons onMark={onMark} />}
       <span className="flex shrink-0 -space-x-1">
         {l.people.map((u) => (

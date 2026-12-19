@@ -130,16 +130,20 @@ export function EpicMark({ epic, className }: { epic: Pick<Epic, "color">; class
 }
 
 /** Epic chip on task cards: a link to the epic on the Epikler page. */
-export function EpicTag({ epic }: { epic: Epic }) {
+export function EpicTag({ epic, compact }: { epic: Epic; compact?: boolean }) {
   return (
     <a
       href={`/epikler?epic=${epic.id}`}
+      onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className="flex max-w-36 items-center gap-1 rounded px-1 hover:bg-accent"
+      className={cn(
+        "inline-flex max-w-36 items-center gap-1 rounded px-1 font-medium text-foreground/90 transition-colors hover:brightness-95 dark:hover:brightness-110",
+        compact ? "max-w-28 py-0 text-[10px] leading-tight" : "py-0.5 text-[11px]",
+      )}
       title={`Epik: ${epic.title}`}
-      style={{ backgroundColor: `${epic.color}1f` }}
+      style={{ backgroundColor: `${epic.color}26` }}
     >
-      <EpicMark epic={epic} />
+      <EpicMark epic={epic} className={compact ? "size-1.5" : undefined} />
       <span className="truncate">{epic.title}</span>
     </a>
   );

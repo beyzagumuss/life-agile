@@ -6,7 +6,7 @@ import { fmt, shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, SpBadge } from "../common";
+import { Assignees, CategoryDot, EpicTag, SpBadge } from "../common";
 import { usePanel } from "../DetailPanel";
 import { useTaskDialog } from "../TaskDialog";
 
@@ -37,6 +37,7 @@ export function SideTaskList({
       .filter((b) => b.status === "planned" && (futureOnlyAfterToday ? b.date > today : b.date >= today))
       .sort((a, b) => a.date.localeCompare(b.date))[0];
     const late = !!t.dueDate && t.dueDate < today;
+    const epic = t.epicId ? state.epics.find((e) => e.id === t.epicId) : undefined;
     return (
       <div
         key={t.id}
@@ -56,7 +57,8 @@ export function SideTaskList({
         <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{t.title}</p>
-          <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+            {epic && <EpicTag epic={epic} compact />}
             {t.priority >= 2 && (
               <span className={cn("flex items-center gap-0.5", t.priority === 3 ? "text-red-500" : "text-amber-500")}>
                 <Flag className="size-3" /> {PRIORITY_LABEL[t.priority]}
@@ -73,7 +75,7 @@ export function SideTaskList({
               <span>takvimde yok</span>
             ) : null}
             {showProgress && t.progress > 0 && <span className="tabular-nums">%{t.progress}</span>}
-          </p>
+          </div>
         </div>
         <SpBadge sp={t.sp} />
         <Assignees ids={t.assigneeIds} className={renderAction ? "hidden sm:flex" : undefined} />

@@ -51,7 +51,13 @@ export function TaskRow({
       <OwnerStrip ids={task.assigneeIds} />
       <PartnerTag mark={mark} />
       {handle}
-      <button className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left" onClick={() => openTask(task.id)}>
+      <div
+        role="button"
+        tabIndex={0}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-1 text-left"
+        onClick={() => openTask(task.id)}
+        onKeyDown={(e) => e.key === "Enter" && openTask(task.id)}
+      >
         <span className="flex w-full items-center gap-2">
           <CategoryDot category={category} />
           <span className="truncate text-sm">{task.title}</span>
@@ -63,7 +69,7 @@ export function TaskRow({
             <ProgressLine value={task.progress} />
           </span>
         )}
-      </button>
+      </div>
       <Assignees ids={task.assigneeIds} />
       <SpBadge sp={task.sp} />
       {action}
