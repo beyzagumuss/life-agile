@@ -100,9 +100,9 @@ function QuickAdd({ date, done, placeholder }: { date: string; done: boolean; pl
             type="button"
             variant="outline"
             className={cn("w-14 shrink-0 tabular-nums", sp == null && "text-muted-foreground")}
-            aria-label="SP"
+            aria-label="Efor"
           >
-            {sp == null ? "SP" : spLabel(sp)}
+            {sp == null ? "Efor" : spLabel(sp)}
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-auto p-2">
@@ -175,7 +175,7 @@ function PlanTasks({ date, day }: { date: string; day: DayData }) {
           </div>
         ))}
       </Section>
-      <Section title="Sprintten ekle" hint="Açık görevler. Önce öncelik ve son tarih. Eklenen görev o güne saatsiz konur.">
+      <Section title="Haftadan ekle" hint="Açık görevler. Önce öncelik ve son tarih. Eklenen görev o güne saatsiz konur.">
         {day.candidates.length === 0 && <p className="text-sm text-muted-foreground">Eklenecek açık görev yok.</p>}
         <div className="max-h-64 space-y-1.5 overflow-y-auto">
           {day.candidates.map((t) => (
@@ -189,7 +189,7 @@ function PlanTasks({ date, day }: { date: string; day: DayData }) {
           ))}
         </div>
       </Section>
-      <Section title="Yeni görev" hint="Sprintte yeni bir iş açar ve o güne koyar.">
+      <Section title="Yeni görev" hint="Bu haftada yeni bir iş açar ve o güne koyar.">
         <QuickAdd date={date} done={false} placeholder="Yapmak istediğin yeni bir iş" />
       </Section>
     </div>
@@ -397,7 +397,7 @@ function Summary({ day, mode }: { day: DayData; mode: WizardMode }) {
       <div className="space-y-2 text-sm">
         <p className="text-base font-medium">Gün hazır. 👍</p>
         <p>
-          {tasks.length} görev · {fmtSp(sp)} SP · {habits.length} alışkanlık · {eventsCount} etkinlik
+          {tasks.length} görev · {fmtSp(sp)} Efor · {habits.length} alışkanlık · {eventsCount} etkinlik
         </p>
         <p className="text-muted-foreground">
           {timed} işin saati var, {day.items.length - timed} saatsiz.
@@ -419,7 +419,7 @@ function Summary({ day, mode }: { day: DayData; mode: WizardMode }) {
         ✓ {done} yapıldı · ✕ {missed} yapılmadı{open > 0 && ` · ${open} işaretsiz`}
       </p>
       <p>
-        {fmtSp(doneTaskSp)}/{fmtSp(sp)} SP · {goodDone}/{habits.length} iyi alışkanlık
+        {fmtSp(doneTaskSp)}/{fmtSp(sp)} Efor · {goodDone}/{habits.length} iyi alışkanlık
       </p>
       <p className={bad.length ? "text-red-500" : "text-emerald-600"}>
         {bad.length

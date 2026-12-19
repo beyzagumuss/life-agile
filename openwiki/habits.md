@@ -83,5 +83,5 @@ A good habit works like a task part with a mark: plan it ("18:00 spor"), then ma
 - `habit_logs.status` (v16): `planned`, `done` (default, all old logs) or `missed`. POST and PATCH `/api/habit-logs` take `status`; a bad habit accepts only `done` (400 "only good habits can be planned").
 - Stats and motivation lines count only `done` logs. A planned or missed log does not make a streak.
 - Bugün and the day wizards show my good-habit logs of the day as items with ✓ / ✕, and list the habits I can still plan ([today.md](today.md)).
-- Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. Opening a good-habit log shows the top Yapıldı / Yapılmadı bar (`MarkButtons`, saved immediately) and the "Durum" pill (Planlı / Yapıldı / Yapılmadı).
+- Calendar: a planned or missed good-habit log has a dashed outline until it is done. A planned log that has ended (or a past day) joins "İşaretlenmemiş", like task parts. Opening a planned good-habit log shows the top Yapıldı / Yapılmadı bar (`MarkButtons`, saved immediately); once marked done or missed, the top bar hides and the "Durum" pill (Planlı / Yapıldı / Yapılmadı) remains.
 - Notifications: a timed planned log gets the task reminder before its start ([notifications.md](notifications.md)).

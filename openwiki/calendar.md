@@ -13,12 +13,14 @@ Code: `server/src/domain/blocks.ts`, `server/src/domain/events.ts`, `server/src/
 
 ## Adding items
 
-- Touch screens: a tap on an empty slot opens the chooser and a tap on an item opens it. Press an item for 300 ms, then drag to move it (a quick swipe still scrolls; page scrolling stops while the item moves). Resize and the side-list drag are mouse only.
-- Week view only (Bugün is the day view, [today.md](today.md)). On phones the 7 columns keep a minimum width and the week scrolls sideways.
+- Both Takvim (7 days) and Bugün's Zaman view (1 day) share one grid component (`web/src/components/app/calendar/CalendarGrid.tsx`).
+- Touch screens: a quick tap on an empty slot opens the chooser; long-press (300 ms) on an empty slot and drag selects an exact time range in 15-minute steps; long-press on an item drags it. Swiping horizontally or vertically scrolls the week grid on phones.
+- All-day cards can be dragged onto the hour grid to assign a time, and timed items can be dragged onto the all-day row to clear their time. Mouse bottom-edge drag resizes timed items on both Takvim and Bugün.
+- Unmarked past items show an amber dashed outline with inline ✓ / ✕ quick-mark buttons on both screens; marking hides both the outline and the buttons.
 - **Visual day window (UI only, `web/src/lib/visualDay.ts`):** Each day column runs from 03:00 to 03:00 the next morning (`03:00–23:00`, then a shaded `00:00–03:00` spillover zone). Real backend dates and times do not change. Overnight items ending by 03:00 (e.g., 23:00–01:30) and early-morning items (00:00–03:00) render as single continuous blocks at the bottom of the previous day's column. Dragging, resizing, creating slots, focus bars, and the "now" line map cleanly between visual coordinates and real dates.
-- A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, an event, or a good or bad habit log ([habits.md](habits.md)).
-- Task, event and habit-log details open in the detail panel; the chooser itself is a small dialog.
-- The "Ekle" button in the header opens the same chooser for the selected day (week view: today if shown, else Monday), without a time.
+- A click or drag on an empty slot opens the chooser (`SlotPanel`): new task, a part of an existing task, an event, an ordinary daily activity ("Günlük iş"), or a good or bad habit log ([habits.md](habits.md)).
+- Task, event, ordinary activity, and habit-log details open in the detail panel; the chooser itself is a small dialog.
+- The "Ekle" button in the header opens the same chooser (`SlotPanel`) on both Takvim and Bugün.
 
 ## Who
 

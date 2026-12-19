@@ -10,7 +10,7 @@ export function setAppTimeZone(tz: string): void {
 export function getAppTimeZone(): string {
   return appTimeZone;
 }
-import { format, parseISO } from "date-fns";
+import { format, getISOWeek, getISOWeekYear, parseISO } from "date-fns";
 import { tr } from "date-fns/locale";
 
 export function addDays(date: string, days: number): string {
@@ -37,6 +37,22 @@ export function daysBetween(a: string, b: string): number {
 
 export function fmt(date: string, pattern: string): string {
   return format(parseISO(date), pattern, { locale: tr });
+}
+
+/** ISO week number and ISO week-year for a YYYY-MM-DD date string. */
+export function isoWeekYear(date: string): { week: number; year: number } {
+  const d = parseISO(date);
+  return { week: getISOWeek(d), year: getISOWeekYear(d) };
+}
+
+/**
+ * Human-friendly week label for a sprint:
+ * - "full": "51. Hafta · 2026"
+ * - "short": "51-2026"
+ */
+export function weekLabel(sprint: { startDate: string }, style: "full" | "short" = "full"): string {
+  const { week, year } = isoWeekYear(sprint.startDate);
+  return style === "short" ? `${week}-${year}` : `${week}. Hafta · ${year}`;
 }
 
 /** "16 Kas" */

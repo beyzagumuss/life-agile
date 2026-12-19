@@ -53,7 +53,7 @@ function SourceBar({ source, planned, done, max, hoverKey }: { source: SpSource;
         <span className="size-2 rounded-full" style={{ background: SOURCE_FILL[source] }} />
         <span>{SOURCE_LABEL[source]}</span>
         <span className="ml-auto tabular-nums text-muted-foreground">
-          <b className="text-foreground">{fmtSp(done)}</b> / {fmtSp(planned)} SP
+          <b className="text-foreground">{fmtSp(done)}</b> / {fmtSp(planned)} Efor
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -100,7 +100,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
               value={
                 <>
                   {fmtSp(p.doneSp)}
-                  <span className="text-sm font-normal text-muted-foreground"> / {p.targetSp} SP</span>
+                  <span className="text-sm font-normal text-muted-foreground"> / {p.targetSp} Efor</span>
                 </>
               }
               sub={p.targetSp > 0 ? (hit ? "Hedef tuttu" : `Hedef: %${Math.round((p.doneSp / p.targetSp) * 100)}`) : "Hedef yok"}
@@ -110,7 +110,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
         })}
         <Box
           hoverKey={`report:${sid}:totalSp`}
-          label="Toplam SP"
+          label="Toplam Efor"
           value={
             <>
               {fmtSp(s.totalDoneSp)}
@@ -119,13 +119,13 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
           }
           sub={`${s.doneCount} / ${s.taskCount} görev tamam`}
         />
-        <Box hoverKey={`report:${sid}:unplanned`} label="Plan dışı iş" value={`${s.unplannedCount} iş`} sub={`${fmtSp(s.unplannedSp)} SP · ${fmtSp(s.unplannedDoneSp)} SP bitti`} />
+        <Box hoverKey={`report:${sid}:unplanned`} label="Plan dışı iş" value={`${s.unplannedCount} iş`} sub={`${fmtSp(s.unplannedSp)} Efor · ${fmtSp(s.unplannedDoneSp)} Efor bitti`} />
         {!hideOpen && (
           <Box
             hoverKey={`report:${sid}:open`}
             label="Açık kalan"
             value={`${r.open.count} iş`}
-            sub={r.open.count ? `${fmtSp(r.open.sp)} SP backlog'a döner` : "Hepsi bitti"}
+            sub={r.open.count ? `${fmtSp(r.open.sp)} Efor backlog'a döner` : "Hepsi bitti"}
             tone={r.open.count ? "warn" : "good"}
           />
         )}
@@ -145,9 +145,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
                     return (
                       <span key={f.userId} className="block">
                         {u?.name}:{" "}
-                        {f.workMs === null
-                          ? "paylaşmıyor"
-                          : `${durationLabel(f.workMs)}${f.spPerHour !== null ? ` · ${String(f.spPerHour).replace(".", ",")} SP/sa` : ""}`}
+                        {`${durationLabel(f.workMs ?? 0)}${f.spPerHour !== null ? ` · ${String(f.spPerHour).replace(".", ",")} Efor/sa` : ""}`}
                       </span>
                     );
                   })}
@@ -160,7 +158,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
       <div className="grid gap-4 lg:grid-cols-2">
         <div {...hoverProps(`report:${sid}:burndown`)} className={cn("relative rounded-lg", burnMark && "ring-2")} style={markStyle(burnMark)}>
           <PartnerTag mark={burnMark} />
-          <Panel title="Burndown" hint="Sprintte kalan görev SP'si ve ideal çizgi.">
+          <Panel title="Burndown" hint="Haftada kalan görev eforu ve ideal çizgi.">
             <div className="h-48">
               <ResponsiveContainer>
                 <LineChart data={burn} margin={{ left: -20, right: 8, top: 4 }}>
@@ -176,7 +174,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
             </div>
           </Panel>
         </div>
-        <Panel title="SP dağılımı" hint="Planlanan ve tamamlanan SP: görevler, etkinlikler, iyi alışkanlıklar.">
+        <Panel title="Efor dağılımı" hint="Planlanan ve tamamlanan Efor: görevler, etkinlikler, iyi alışkanlıklar.">
           <div className="space-y-3">
             {(["task", "event", "habit"] as SpSource[]).map((k) => (
               <SourceBar key={k} hoverKey={`report:${sid}:source:${k}`} source={k} planned={s.bySource[k].planned} done={s.bySource[k].done} max={max} />
@@ -187,14 +185,14 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
                   <span className="size-2 rounded-full bg-red-500" />
                   <span className="text-red-600 dark:text-red-400">Kötü alışkanlık (kayıp)</span>
                   <span className="ml-auto tabular-nums text-red-600 dark:text-red-400">
-                    <b>−{fmtSp(s.badHabitSp)} SP</b>
+                    <b>−{fmtSp(s.badHabitSp)} Efor</b>
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-muted">
                   <div className="h-full rounded-full border border-dashed border-red-500 bg-red-500/30" style={{ width: `${(s.badHabitSp / max) * 100}%` }} />
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Tamamlanan SP'ye dahil değil · potansiyel toplam: {fmtSp(s.totalDoneSp + s.badHabitSp)} SP
+                  Tamamlanan efora dahil değil · potansiyel toplam: {fmtSp(s.totalDoneSp + s.badHabitSp)} Efor
                 </p>
               </div>
             )}
@@ -206,7 +204,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
                 return (
                   <p key={p.userId} className="flex items-center gap-1.5">
                     <UserAvatar user={u} className="size-4" />
-                    {u?.name}: görev {fmtSp(p.bySource.task.done)} · etkinlik {fmtSp(p.bySource.event.done)} · alışkanlık {fmtSp(p.bySource.habit.done)} SP
+                    {u?.name}: görev {fmtSp(p.bySource.task.done)} · etkinlik {fmtSp(p.bySource.event.done)} · alışkanlık {fmtSp(p.bySource.habit.done)} Efor
                   </p>
                 );
               })}
@@ -225,14 +223,14 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
                   <button className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-accent" onClick={() => openTask(t.id)}>
                     <Assignees ids={t.assigneeIds} className="[&>*]:size-4 [&>*]:text-[8px]" />
                     <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.sp == null ? "puansız" : `${fmtSp(t.sp)} SP`}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.sp == null ? "puansız" : `${fmtSp(t.sp)} Efor`}</span>
                   </button>
                 </HoverRow>
               ))}
             </ul>
           </Panel>
         )}
-        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen işlerin tür, kategori ve SP özeti.">
+        <Panel title="Kaçanlar" hint="Yapılmadı işaretlenen işlerin tür, kategori ve Efor özeti.">
           {r.missedSummary.totalCount === 0 && <p className="text-sm text-muted-foreground">Kaçan yok.</p>}
           {r.missedSummary.totalCount > 0 && <MissedSummaryView summary={r.missedSummary} />}
           {r.unmarked > 0 && (
@@ -241,7 +239,7 @@ export function SprintReport({ report: r, className, hideOpen = false }: { repor
             </p>
           )}
         </Panel>
-        <Panel title="Alışkanlıklar" hint="Bu sprintin günlerinde.">
+        <Panel title="Alışkanlıklar" hint="Bu haftanın günlerinde.">
           {r.habits.length === 0 && <p className="text-sm text-muted-foreground">Kayıt yok.</p>}
           <ul className="space-y-1 text-sm">
             {r.habits.map((h) => (
@@ -285,7 +283,7 @@ function MissedSummaryView({ summary }: { summary: MissedSummary }) {
           <p className="text-[11px] text-muted-foreground">Kaçan kayıt</p>
         </div>
         <div>
-          <p className="text-base font-semibold">{fmtSp(summary.totalSp)} SP</p>
+          <p className="text-base font-semibold">{fmtSp(summary.totalSp)} Efor</p>
           <p className="text-[11px] text-muted-foreground">Kaçan puan</p>
         </div>
         <div>
@@ -312,7 +310,7 @@ function MissedSummaryView({ summary }: { summary: MissedSummary }) {
                 <span className="ml-auto text-muted-foreground tabular-nums">
                   <b className="text-foreground">{row.items}</b> {meta.unit}
                   {row.count > row.items ? ` (${row.count} parça)` : ""}
-                  {row.sp > 0 ? ` · ${fmtSp(row.sp)} SP` : ""}
+                  {row.sp > 0 ? ` · ${fmtSp(row.sp)} Efor` : ""}
                 </span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -334,7 +332,7 @@ function MissedSummaryView({ summary }: { summary: MissedSummary }) {
                   <CategoryDot category={cat} />
                   <span className="truncate">{cat?.name ?? "Kategorisiz"}</span>
                   <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                    <b className="text-foreground">{row.items}</b> görev{row.sp > 0 ? ` · ${fmtSp(row.sp)} SP` : ""}
+                    <b className="text-foreground">{row.items}</b> görev{row.sp > 0 ? ` · ${fmtSp(row.sp)} Efor` : ""}
                   </span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">

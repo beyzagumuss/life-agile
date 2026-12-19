@@ -108,11 +108,11 @@ export function GroupTabs({ group, page }: { group: TabGroup; page: string }) {
       <a
         href="/planlama"
         aria-current={page === "planning" ? "page" : undefined}
-        title="Sprint planlama"
+        title="Haftanı planla"
         className={cn(btnCls, "shrink-0", page === "planning" && "bg-accent font-medium text-foreground")}
       >
         <Users className="size-4" />
-        <span className="hidden lg:inline">Sprint planlama</span>
+        <span className="hidden lg:inline">Haftanı planla</span>
         {planning && <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-emerald-500" />}
       </a>
     </div>

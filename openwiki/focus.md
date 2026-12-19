@@ -112,9 +112,8 @@ The Zaman page has two tabs: "Kayıtlar" (the records above) and "Analiz" (`Focu
 
 ## Sharing
 
-- `focus_prefs.share_stats`, default off. Switch "<partner> analizimi görsün" in Ayarlar (section Odak) and at the bottom of the own Analiz tab. A change writes an activity row.
-- On: the partner sees the person's Analiz tab (a person switch appears) and the person's focus hours in the sprint report. Off: `GET /api/focus/stats?userId=` answers 403 for others, and the sprint report shows "paylaşmıyor". The records themselves (`/focus/range`) are always own only.
+- Focus analysis (`Analiz` tab) and sprint report focus hours are always visible to all members (no privacy toggle). Individual session records (`/focus/range`) remain own only.
 
 ## Sprint report
 
-`GET /api/sprints/:id/report` has `focus.users`: per user the focus time in the sprint dates up to today (`workMs`, null when hidden), done SP and SP per focus hour (only from half an hour of focus). The report shows a tile "Odak süresi".
+`GET /api/sprints/:id/report` has `focus.users`: per user the focus time in the sprint dates up to today (`workMs`), done SP and SP per focus hour (only from half an hour of focus). The report shows a tile "Odak süresi".

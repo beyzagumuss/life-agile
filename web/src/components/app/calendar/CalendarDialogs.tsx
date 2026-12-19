@@ -1,7 +1,7 @@
 // Calendar dialogs: an empty slot (new task / existing task / event), the list of unmarked past items,
 // and the shared done/missed buttons (also used by the task view).
 import type { BadHabit, CalendarEvent, HabitKind, HabitLog, MarkStatus, Task, TaskBlock } from "@shared/types.ts";
-import { CalendarHeart, Check, CircleCheck, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
+import { CalendarHeart, Check, CircleCheck, Coffee, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -61,12 +61,14 @@ export function SlotPanel({
   slot,
   onNewTask,
   onNewEvent,
+  onNewOrdinary,
   onNewHabit,
   onClose,
 }: {
   slot: Slot;
   onNewTask: () => void;
   onNewEvent: () => void;
+  onNewOrdinary?: () => void;
   onNewHabit: (kind: HabitKind) => void;
   onClose: () => void;
 }) {
@@ -117,6 +119,15 @@ export function SlotPanel({
               <span className="block text-xs text-muted-foreground">Buluşma, misafir, dışarıda, meşgul…</span>
             </span>
           </Button>
+          {onNewOrdinary && (
+            <Button variant="outline" className="h-auto justify-start py-3" onClick={onNewOrdinary}>
+              <Coffee className="size-4 text-slate-500" />
+              <span className="text-left">
+                <span className="block font-medium">Günlük iş</span>
+                <span className="block text-xs text-muted-foreground">Yemek, hazırlık, yol… Efor ve metriklere katılmaz.</span>
+              </span>
+            </Button>
+          )}
           <Button variant="outline" className="h-auto justify-start py-3" onClick={() => onNewHabit("good")}>
             <CircleCheck className="size-4 text-emerald-600" />
             <span className="text-left">

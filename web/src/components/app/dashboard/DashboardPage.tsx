@@ -15,7 +15,7 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "@/lib/api";
-import { shortDate } from "@/lib/dates";
+import { shortDate, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { RETRO_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -26,12 +26,12 @@ import { AXIS, Panel, SOURCE_COLOR, Tile, TOOLTIP } from "./parts";
 import { SprintReport, useSprintReport } from "./SprintReport";
 
 /** The active sprint's report (the same view as the retro step), full width. */
-function CurrentSprint({ sprintId, number, person }: { sprintId: number; number: number; person: number | null }) {
-  const report = useSprintReport(sprintId, person);
+function CurrentSprint({ sprint, person }: { sprint: SprintStats["sprint"]; person: number | null }) {
+  const report = useSprintReport(sprint.id, person);
   if (!report) return null;
   return (
     <section className="space-y-3 rounded-lg border p-4 lg:col-span-2">
-      <h3 className="text-sm font-medium">Bu sprint · Sprint {number}</h3>
+      <h3 className="text-sm font-medium">Bu hafta · {weekLabel(sprint)}</h3>
       <SprintReport report={report} hideOpen />
     </section>
   );
@@ -48,7 +48,7 @@ function SprintRow({ s }: { s: SprintStats }) {
   return (
     <div className="border-b last:border-b-0">
       <button onClick={toggle} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-left text-sm">
-        <span className="w-20 font-medium">Sprint {s.sprint.number}</span>
+        <span className="w-24 font-medium">{weekLabel(s.sprint, "short")}</span>
         <span className="w-28 text-xs text-muted-foreground">
           {shortDate(s.sprint.startDate)} – {shortDate(s.sprint.endDate)}
         </span>
@@ -113,25 +113,29 @@ function GoodHabitsPanel({ habits, person, className }: { habits: HabitStats[]; 
 }
 
 /** Carry-over rate per sprint: lower is better. Definitions: openwiki/metrics.md. */
-function CarryOverPanel({ rows, className }: { rows: Metrics["carryOver"]; className?: string }) {
-  const data = rows.map((r) => ({ name: `S${r.number}`, rate: Math.round(r.rate * 100), carried: r.carried, base: r.base }));
+function CarryOverPanel({ rows, sprints, className }: { rows: Metrics["carryOver"]; sprints: SprintStats[]; className?: string }) {
+  const sprintById = new Map(sprints.map((s) => [s.sprint.id, s.sprint]));
+  const data = rows.map((r) => {
+    const sp = sprintById.get(r.sprintId);
+    return { name: sp ? weekLabel(sp, "short") : `H${r.number}`, rate: Math.round(r.rate * 100), carried: r.carried, base: r.base };
+  });
   const avg = rows.length ? Math.round((rows.reduce((s, r) => s + r.rate, 0) / rows.length) * 100) : null;
   const last = rows.at(-1);
   const prev = rows.at(-2);
   const diff = last && prev ? Math.round((last.rate - prev.rate) * 100) : 0;
   return (
-    <Panel className={className} title="Devreden iş oranı" hint="Bir önceki sprintten devreden işlerin oranı. Az olan iyidir.">
+    <Panel className={className} title="Devreden iş oranı" hint="Bir önceki haftadan devreden işlerin oranı. Az olan iyidir.">
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">İkinci sprintten sonra burada görünür.</p>
+        <p className="text-sm text-muted-foreground">İkinci haftadan sonra burada görünür.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-6 text-xs text-muted-foreground tabular-nums">
             <div>
-              <p>Son sprint</p>
+              <p>Son hafta</p>
               <p className="flex items-center gap-1 text-base font-semibold text-foreground">
                 %{Math.round(last!.rate * 100)}
                 {diff !== 0 && (
-                  <span className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")} title="Bir önceki sprinte göre">
+                  <span className={cn("flex items-center text-xs font-medium", diff < 0 ? "text-emerald-600" : "text-red-500")} title="Bir önceki haftaya göre">
                     {diff < 0 ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
                     {Math.abs(diff)} puan
                   </span>
@@ -144,7 +148,7 @@ function CarryOverPanel({ rows, className }: { rows: Metrics["carryOver"]; class
             <div>
               <p>Ortalama</p>
               <p className="text-base font-semibold text-foreground">%{avg}</p>
-              <p>{rows.length} sprint</p>
+              <p>{rows.length} hafta</p>
             </div>
           </div>
           <div className="h-44">
@@ -248,7 +252,7 @@ export default function DashboardPage() {
     return (
       <div className="space-y-4">
         {picker}
-        <EmptyState title="Henüz sprint yok. İlk sprinti tamamlayınca metrikler burada görünür." />
+        <EmptyState title="Henüz hafta yok. İlk haftayı tamamlayınca metrikler burada görünür." />
         <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} person={person} />
         <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} person={person} />
       </div>
@@ -263,7 +267,7 @@ export default function DashboardPage() {
 
   const hasBadHabitSp = m.sprints.some((s) => s.badHabitSp > 0);
   const velocity = m.sprints.map((s) => ({
-    name: `S${s.sprint.number}`,
+    name: weekLabel(s.sprint, "short"),
     ...Object.fromEntries(s.perUser.map((p) => [`u${p.userId}`, p.doneSp])),
     target: s.perUser.reduce((a, p) => a + p.targetSp, 0),
     total: s.totalDoneSp,
@@ -271,7 +275,7 @@ export default function DashboardPage() {
   }));
   // Done SP per source plus bad-habit opportunity-cost SP (with a person filter: that person's items).
   const split = m.sprints.map((s) => ({
-    name: `S${s.sprint.number}`,
+    name: weekLabel(s.sprint, "short"),
     task: s.bySource.task.done,
     event: s.bySource.event.done,
     habit: s.bySource.habit.done,
@@ -284,11 +288,11 @@ export default function DashboardPage() {
       {picker}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Tile
-          label="Bu sprint"
-          value={current ? `${fmtSp(current.totalDoneSp)} SP` : "—"}
-          sub={current ? `${fmtSp(current.totalPlannedSp)} SP planlandı` : "aktif sprint yok"}
+          label="Bu hafta"
+          value={current ? `${fmtSp(current.totalDoneSp)} Efor` : "—"}
+          sub={current ? `${fmtSp(current.totalPlannedSp)} Efor planlandı` : "aktif hafta yok"}
         />
-        <Tile label="Ortalama velocity" value={avgVelocity != null ? `${avgVelocity} SP` : "—"} sub={person ? "son 3 sprint" : "son 3 sprint, toplam"} />
+        <Tile label="Ortalama hız" value={avgVelocity != null ? `${avgVelocity} Efor` : "—"} sub={person ? "son 3 hafta" : "son 3 hafta, toplam"} />
         <Tile
           label="Hedef tutma"
           value={(() => {
@@ -300,16 +304,16 @@ export default function DashboardPage() {
             .map((h) => `${users.find((u) => u.id === h.userId)?.name} ${h.hit}/${h.total}`)
             .join(" · ")}
         />
-        <Tile label="Devreden iş oranı" value={lastCarry ? `%${Math.round(lastCarry.rate * 100)}` : "—"} sub="son sprint" />
+        <Tile label="Devreden iş oranı" value={lastCarry ? `%${Math.round(lastCarry.rate * 100)}` : "—"} sub="son hafta" />
         <Tile
           label="Plan dışı iş"
           value={current ? `${current.unplannedCount} iş` : "—"}
-          sub={current ? `${fmtSp(current.unplannedSp)} SP · bu sprint` : undefined}
+          sub={current ? `${fmtSp(current.unplannedSp)} Efor · bu hafta` : undefined}
         />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Velocity" hint="Sprint başına tamamlanan SP.">
+        <Panel title="Haftalık Efor" hint="Hafta başına tamamlanan Efor.">
           <div className="h-56">
             <ResponsiveContainer>
               <BarChart data={velocity} barGap={2} margin={{ left: -20, right: 4, top: 4 }}>
@@ -330,7 +334,7 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <Panel title="Toplam SP ve hedef" hint="Tamamlanan toplam SP ile hedefin değişimi. Kırmızı çizgi: kötü alışkanlık vakti de eklenseydi.">
+        <Panel title="Toplam Efor ve hedef" hint="Tamamlanan toplam Efor ile hedefin değişimi. Kırmızı çizgi: kötü alışkanlık vakti de eklenseydi.">
           <div className="h-56">
             <ResponsiveContainer>
               <LineChart data={velocity} margin={{ left: -20, right: 8, top: 4 }}>
@@ -349,7 +353,7 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <Panel title="SP dağılımı" hint="Sprint başına tamamlanan SP: görevler, etkinlikler ve iyi alışkanlıklar. Kırmızı kısım: kötü alışkanlık kayıp kapasitesi (tamamlanana dahil değil).">
+        <Panel title="Efor dağılımı" hint="Hafta başına tamamlanan Efor: görevler, etkinlikler ve iyi alışkanlıklar. Kırmızı kısım: kötü alışkanlık kayıp kapasitesi (tamamlanana dahil değil).">
           <div className="h-56">
             <ResponsiveContainer>
               <BarChart data={split} margin={{ left: -20, right: 4, top: 4 }}>
@@ -379,9 +383,9 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        {current && <CurrentSprint sprintId={current.sprint.id} number={current.sprint.number} person={person} />}
+        {current && <CurrentSprint sprint={current.sprint} person={person} />}
 
-        <Panel title="Kategoriler" hint="Son 4 sprintte tamamlanan SP.">
+        <Panel title="Kategoriler" hint="Son 4 haftada tamamlanan Efor.">
           {m.categories.length === 0 && <p className="text-sm text-muted-foreground">Henüz tamamlanan görev yok.</p>}
           <div className="space-y-2.5">
             {[...m.categories]
@@ -394,7 +398,7 @@ export default function DashboardPage() {
                       <CategoryDot category={cat} />
                       <span>{cat?.name ?? "Kategorisiz"}</span>
                       <span className="ml-auto text-muted-foreground tabular-nums">
-                        {fmtSp(c.recentSp)} SP <span className="text-xs">(toplam {fmtSp(c.allSp)})</span>
+                        {fmtSp(c.recentSp)} Efor <span className="text-xs">(toplam {fmtSp(c.allSp)})</span>
                       </span>
                     </div>
                     <div className="h-1.5 rounded-full bg-muted">
@@ -409,26 +413,26 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <CarryOverPanel rows={m.carryOver} />
+        <CarryOverPanel rows={m.carryOver} sprints={m.sprints} />
 
         <GoodHabitsPanel habits={m.habits.filter((h) => h.kind === "good")} person={person} className="lg:col-span-2" />
 
         <HabitsPanel habits={m.habits.filter((h) => h.kind === "bad")} person={person} className="lg:col-span-2" />
 
-        <Panel title="Plan dışı işler" hint="Sprint başladıktan sonra eklenen işler (change request). Pay: tamamlanan SP içindeki oranı.">
+        <Panel title="Plan dışı işler" hint="Hafta başladıktan sonra eklenen işler. Pay: tamamlanan Efor içindeki oranı.">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-muted-foreground">
-                <th className="pb-1 font-normal">Sprint</th>
+                <th className="pb-1 font-normal">Hafta</th>
                 <th className="pb-1 font-normal">İş</th>
-                <th className="pb-1 font-normal">SP</th>
+                <th className="pb-1 font-normal">Efor</th>
                 <th className="pb-1 text-right font-normal">Pay</th>
               </tr>
             </thead>
             <tbody className="tabular-nums">
               {[...m.sprints].reverse().map((s) => (
                 <tr key={s.sprint.id} className="border-t">
-                  <td className="py-1.5">S{s.sprint.number}</td>
+                  <td className="py-1.5">{weekLabel(s.sprint, "short")}</td>
                   <td>{s.unplannedCount}</td>
                   <td>
                     {fmtSp(s.unplannedDoneSp)} / {fmtSp(s.unplannedSp)}
@@ -442,14 +446,14 @@ export default function DashboardPage() {
           </table>
         </Panel>
 
-        <Panel title="Tahmin doğruluğu" hint="SP değerine göre 'Devam ediyor'dan 'Tamamlandı'ya geçen medyan süre.">
+        <Panel title="Tahmin doğruluğu" hint="Efor değerine göre 'Devam ediyor'dan 'Tamamlandı'ya geçen medyan süre.">
           {m.estimateAccuracy.length === 0 ? (
             <p className="text-sm text-muted-foreground">Veri için görevleri önce "Devam ediyor"a taşıyın.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  <th className="pb-1 font-normal">SP</th>
+                  <th className="pb-1 font-normal">Efor</th>
                   <th className="pb-1 font-normal">Medyan süre</th>
                   <th className="pb-1 text-right font-normal">Görev</th>
                 </tr>
@@ -468,7 +472,7 @@ export default function DashboardPage() {
         </Panel>
       </div>
 
-      <Panel title="Geçmiş sprintler" hint="Satıra dokunarak hedef ve retro notlarını açın.">
+      <Panel title="Geçmiş haftalar" hint="Satıra dokunarak hedef ve değerlendirme notlarını açın.">
         <div>
           {[...m.sprints].reverse().map((s) => (
             <SprintRow key={s.sprint.id} s={s} />

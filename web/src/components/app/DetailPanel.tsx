@@ -10,6 +10,7 @@ export type PanelContent =
   | { kind: "task"; id: number; blockId?: number }
   | { kind: "newTask"; draft: Record<string, unknown> }
   | { kind: "event"; draft: Record<string, unknown> & { date: string } }
+  | { kind: "ordinary"; draft: Record<string, unknown> & { date: string } }
   | { kind: "habit"; draft: Record<string, unknown> & { date: string } }
   | { kind: "epic"; id: number };
 
@@ -17,6 +18,7 @@ const LABEL: Record<PanelContent["kind"], string> = {
   task: "Görev",
   newTask: "Yeni görev",
   event: "Etkinlik",
+  ordinary: "Günlük iş",
   habit: "Alışkanlık",
   epic: "Epik",
 };

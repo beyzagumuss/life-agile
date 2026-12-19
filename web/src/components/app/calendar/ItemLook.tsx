@@ -1,7 +1,7 @@
 // One look for calendar items on Bugün and Takvim: timed boxes, routine bands and all-day cards.
 // Both pages keep their own placing, dragging and clicks; only the look lives here. See openwiki/calendar.md (Look).
 import type { BadHabit, CalendarEvent, Category, HabitLog, MarkStatus, Task, TaskBlock, User } from "@shared/types.ts";
-import { Check, CircleCheck, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Check, CircleCheck, Coffee, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { daysBetween, timeToMinutes } from "@/lib/dates";
 import type { State as AppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,8 @@ export interface Look {
   routine: boolean;
   /** A planned or missed good habit: dashed outline until it is done. */
   dashed: boolean;
+  /** Ordinary daily activity ("Günlük iş"): calm neutral/gray tone. */
+  ordinary?: boolean;
   /** "2/3" for a task split into parts. */
   parts: string | null;
 }
@@ -50,6 +52,7 @@ export const ITEM_COLORS = {
   event: "#8b5cf6",
   goodHabit: "#10b981",
   badHabit: "#ef4444",
+  ordinary: "#64748b",
 } as const;
 
 /** Show the right-side owner strip only when more than one person can appear in the current view. */
@@ -61,6 +64,21 @@ export function lookOf(state: AppState, it: LookSource): Look {
   const user = (id: number) => state.users.find((u) => u.id === id);
   const users = (ids: number[]) => ids.map(user).filter((u): u is User => !!u);
   if (it.kind === "event") {
+    if (it.event.ordinary) {
+      return {
+        title: it.event.title,
+        color: ITEM_COLORS.ordinary,
+        icon: Coffee,
+        iconColor: ITEM_COLORS.ordinary,
+        category: null,
+        people: users(it.event.attendeeIds),
+        status: it.status,
+        routine: false,
+        ordinary: true,
+        dashed: false,
+        parts: null,
+      };
+    }
     const meta = kindMeta(it.event.kind);
     return {
       title: it.event.title,
@@ -112,13 +130,14 @@ export function timedClass(l: Look): string {
   return cn(
     "@container overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] leading-tight shadow-sm",
     l.routine && "border border-dashed bg-muted/40 text-muted-foreground shadow-none",
+    l.ordinary && "border border-border/70 bg-muted/50 text-muted-foreground shadow-none",
     l.people.length > 1 ? "@[64px]:pr-9" : l.people.length ? "@[64px]:pr-5" : "",
     l.status !== "planned" && "opacity-60",
   );
 }
 
 export function timedStyle(l: Look): React.CSSProperties {
-  if (l.routine) return {};
+  if (l.routine || l.ordinary) return {};
   return {
     backgroundColor: `color-mix(in oklab, ${l.color} 16%, var(--background))`,
     ...(l.dashed ? { outline: `1px dashed ${l.color}`, outlineOffset: "-1px" } : {}),
@@ -190,20 +209,49 @@ export function BandLabel({ l, time }: { l: Look; time: string }) {
   );
 }
 
-/** Compact all-day card (a week column): tinted by item category with a right-side owner strip. */
+/** Compact inline ✓ / ✕ quick-mark buttons shown on unmarked items (amber dashed outline). */
+export function QuickMarkButtons({ onMark, className }: { onMark: (s: MarkStatus) => void; className?: string }) {
+  const stop = (e: React.PointerEvent | React.MouseEvent) => e.stopPropagation();
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-0.5", className)} onPointerDown={stop} onClick={stop}>
+      <button
+        type="button"
+        onClick={() => onMark("done")}
+        title="Yapıldı"
+        aria-label="Yapıldı"
+        className="flex size-5 items-center justify-center rounded border border-emerald-600/40 bg-background/90 text-emerald-600 hover:bg-emerald-600 hover:text-white"
+      >
+        <Check className="size-3" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onMark("missed")}
+        title="Yapılmadı"
+        aria-label="Yapılmadı"
+        className="flex size-5 items-center justify-center rounded border border-red-500/40 bg-background/90 text-red-500 hover:bg-red-500 hover:text-white"
+      >
+        <X className="size-3" />
+      </button>
+    </span>
+  );
+}
+
+/** Compact all-day card (a week or day column): tinted by item category with a right-side owner strip. */
 export function AllDayCard({
   l,
   strip = true,
+  unmarked,
+  onMark,
   className,
   style,
   ...rest
-}: { l: Look; strip?: boolean } & React.HTMLAttributes<HTMLDivElement>) {
+}: { l: Look; strip?: boolean; unmarked?: boolean; onMark?: (s: MarkStatus) => void } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       {...rest}
       className={cn(
         "relative flex min-w-0 items-center gap-1 overflow-hidden rounded-md border px-1.5 py-1 text-[11px] leading-tight",
-        l.routine ? "border-dashed bg-muted/40 text-muted-foreground" : "border-transparent",
+        l.routine ? "border-dashed bg-muted/40 text-muted-foreground" : l.ordinary ? "border-border/70 bg-muted/50 text-muted-foreground" : "border-transparent",
         l.dashed && "border-dashed",
         strip && l.people.length > 0 && "pr-2",
         l.status !== "planned" && "opacity-60",
@@ -212,6 +260,7 @@ export function AllDayCard({
       style={{ ...timedStyle(l), ...style }}
     >
       <LookTitle l={l} className="flex-1" />
+      {unmarked && onMark && <QuickMarkButtons onMark={onMark} />}
       <span className="flex shrink-0 -space-x-1">
         {l.people.map((u) => (
           <UserAvatar key={u.id} user={u} className="size-3.5 text-[7px] ring-1 ring-background" />

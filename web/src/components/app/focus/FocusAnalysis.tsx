@@ -10,8 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { addDays, fmt, todayLocal } from "@/lib/dates";
 import { durationLabel, localDate } from "@/lib/focus";
 import { usePartner, useStore } from "@/lib/store";
@@ -48,31 +47,6 @@ export function useFocusPrefs(): [
       .patch<{ shareStats: boolean; checkMin: number }>("/api/focus/prefs", p)
       .then(setPrefs);
   return [prefs, update];
-}
-
-export function ShareSwitch() {
-  const [prefs, update] = useFocusPrefs();
-  const partner = usePartner();
-  return (
-    <label className="flex items-center gap-3">
-      <span className="flex-1">
-        <span className="block text-sm">
-          {partner
-            ? `${partner.name} analizimi görsün`
-            : "Partnerim analizimi görsün"}
-        </span>
-        <span className="block text-xs text-muted-foreground">
-          Açıkken partnerin odak analizini ve sprint raporundaki odak saatlerini
-          görür. Kayıtların tek tek açılmaz.
-        </span>
-      </span>
-      <Switch
-        checked={!!prefs?.shareStats}
-        disabled={!prefs}
-        onCheckedChange={(v) => update({ shareStats: v })}
-      />
-    </label>
-  );
 }
 
 function insights(s: FocusStats, self: boolean): string[] {
@@ -486,17 +460,12 @@ export function FocusAnalysis() {
   const partner = usePartner();
   const [days, setDays] = useState(28);
   const [who, setWho] = useState<number | null>(null);
-  const [sharing, setSharing] = useState<number[]>([]);
   const [stats, setStats] = useState<FocusStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const version = state.versions["focus.changed"] ?? 0;
   const to = todayLocal();
   const from = addDays(to, -(days - 1));
   const userId = who ?? state.me?.id ?? null;
-
-  useEffect(() => {
-    void api.get<number[]>("/api/focus/sharing").then(setSharing);
-  }, [version]);
 
   useEffect(() => {
     if (!userId) return;
@@ -506,23 +475,15 @@ export function FocusAnalysis() {
         `/api/focus/stats?userId=${userId}&from=${from}&to=${to}`,
       )
       .then(setStats)
-      .catch((e) => {
+      .catch(() => {
         setStats(null);
-        setError(
-          e instanceof ApiError && e.status === 403
-            ? "Bu kişi odak analizini paylaşmıyor."
-            : "Analiz yüklenemedi.",
-        );
+        setError("Analiz yüklenemedi.");
       });
   }, [userId, from, to, version]);
 
   const people = useMemo(
-    () =>
-      [
-        state.me,
-        partner && sharing.includes(partner.id) ? partner : null,
-      ].filter((x): x is NonNullable<typeof x> => !!x),
-    [state.me, partner, sharing],
+    () => [state.me, partner].filter((x): x is NonNullable<typeof x> => !!x),
+    [state.me, partner],
   );
 
   return (
@@ -554,11 +515,6 @@ export function FocusAnalysis() {
       </div>
       {error && <p className="text-sm text-muted-foreground">{error}</p>}
       {stats && <Stats s={stats} self={userId === state.me?.id} />}
-      {userId === state.me?.id && (
-        <div className="rounded-lg border p-3">
-          <ShareSwitch />
-        </div>
-      )}
     </div>
   );
 }

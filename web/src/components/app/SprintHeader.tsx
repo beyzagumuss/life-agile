@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
-import { daysBetween, shortDate } from "@/lib/dates";
+import { daysBetween, shortDate, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { UserAvatar, sumSp, fmtSp } from "./common";
@@ -35,7 +35,7 @@ export function TargetEditor({ sprint, userId, value }: { sprint: Sprint; userId
           }}
           className="space-y-2"
         >
-          <p className="text-xs text-muted-foreground">Hedef SP</p>
+          <p className="text-xs text-muted-foreground">Hedef Efor</p>
           <Input type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} autoFocus className="h-8" />
         </form>
       </PopoverContent>
@@ -69,7 +69,7 @@ export function SpProgress({
             <UserAvatar user={r.user} className="size-5" />
             <span className="font-medium">{r.user.name}</span>
             <span className="ml-auto text-muted-foreground tabular-nums">
-              {fmtSp(r.value)} / <TargetEditor sprint={sprint} userId={r.user.id} value={r.target} /> SP
+              {fmtSp(r.value)} / <TargetEditor sprint={sprint} userId={r.user.id} value={r.target} /> Efor
             </span>
           </div>
           <Progress
@@ -82,7 +82,7 @@ export function SpProgress({
         <div className="flex items-center text-sm">
           <span className="font-medium">Toplam</span>
           <span className="ml-auto text-muted-foreground tabular-nums">
-            {fmtSp(total)} / {totalTarget} SP
+            {fmtSp(total)} / {totalTarget} Efor
           </span>
         </div>
         <Progress value={totalTarget ? Math.min(100, (total / totalTarget) * 100) : 0} className="h-1.5" />
@@ -109,7 +109,7 @@ export function GoalEditor({ sprint }: { sprint: Sprint }) {
     );
   return (
     <button onClick={() => setEditing(true)} className="text-left text-sm text-muted-foreground hover:text-foreground">
-      {sprint.goal ? <>🎯 {sprint.goal}</> : "+ Sprint hedefi ekle"}
+      {sprint.goal ? <>🎯 {sprint.goal}</> : "+ Hafta hedefi ekle"}
     </button>
   );
 }
@@ -130,7 +130,7 @@ export function CompactSprintHeader({ sprint, tasks }: { sprint: Sprint; tasks: 
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-3 py-2">
       <div className="min-w-0 flex-1 basis-56">
         <p className="flex items-baseline gap-2 text-sm">
-          <span className="font-semibold">Sprint {sprint.number}</span>
+          <span className="font-semibold">{weekLabel(sprint)}</span>
           <span className="truncate text-xs text-muted-foreground">
             {shortDate(sprint.startDate)} – {shortDate(sprint.endDate)} ·{" "}
             {left > 0 ? `${left} gün kaldı` : left === 0 ? "son gün" : "süre doldu"}
@@ -162,8 +162,8 @@ export function CompactSprintHeader({ sprint, tasks }: { sprint: Sprint; tasks: 
         <Progress value={totalTarget ? Math.min(100, (sumSp(done) / totalTarget) * 100) : 0} className="h-1" />
       </div>
       {unplanned.length > 0 && (
-        <span className="flex items-center gap-1 text-xs text-orange-600 dark:text-orange-400" title="Sprint içinde sonradan eklenen işler">
-          <Zap className="size-3.5" /> {unplanned.length} plan dışı · {fmtSp(sumSp(unplanned))} SP
+        <span className="flex items-center gap-1 text-xs text-orange-600 dark:text-orange-400" title="Hafta içinde sonradan eklenen işler">
+          <Zap className="size-3.5" /> {unplanned.length} plan dışı · {fmtSp(sumSp(unplanned))} Efor
         </span>
       )}
     </div>
@@ -176,7 +176,7 @@ export function SprintHeader({ sprint, tasks }: { sprint: Sprint; tasks: Task[] 
   return (
     <div className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="font-semibold">Sprint {sprint.number}</h2>
+        <h2 className="font-semibold">{weekLabel(sprint)}</h2>
         <span className="text-sm text-muted-foreground">
           {shortDate(sprint.startDate)} – {shortDate(sprint.endDate)} ·{" "}
           {left > 0 ? `${left} gün kaldı` : left === 0 ? "son gün" : "süre doldu"}
@@ -196,9 +196,9 @@ export function UnplannedSummary({ tasks }: { tasks: Task[] }) {
   const done = list.filter((t) => t.status === "done");
   return (
     <p className="flex flex-wrap items-center gap-1 text-xs text-orange-600 dark:text-orange-400">
-      <Zap className="size-3.5" /> Plan dışı: {list.length} iş · {fmtSp(sumSp(list))} SP
+      <Zap className="size-3.5" /> Plan dışı: {list.length} iş · {fmtSp(sumSp(list))} Efor
       <span className="text-muted-foreground">
-        ({done.length} tamamlandı, {fmtSp(sumSp(done))} SP)
+        ({done.length} tamamlandı, {fmtSp(sumSp(done))} Efor)
       </span>
     </p>
   );

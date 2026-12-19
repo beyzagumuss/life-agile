@@ -332,3 +332,69 @@ test("sprint report: open tasks, missed and unmarked items, habits, person filte
   assert.deepEqual(a.data.habits.map((x: any) => [x.done, x.missed]), [[1, 0]]);
   assert.equal((await call("GET", "/api/sprints/999/report")).status, 404);
 });
+
+test("ordinary events (Günlük iş): always zero SP, excluded from busy hours and sprint report; presets CRUD", async () => {
+  const { db, call } = setup();
+  const s1 = startPlanning(db, "2026-11-11");
+  finishPlanning(db);
+  const day = s1.startDate;
+
+  // Starter presets are seeded by migration v27.
+  const presets = await call("GET", "/api/ordinary-presets");
+  assert.equal(presets.status, 200);
+  assert.ok(presets.data.some((p: any) => p.name === "Yemek yemek"));
+
+  const added = await call("POST", "/api/ordinary-presets", { name: "Kahve molası" });
+  assert.equal(added.status, 201);
+  assert.equal(added.data.name, "Kahve molası");
+  assert.equal((await call("DELETE", `/api/ordinary-presets/${added.data.id}`)).status, 200);
+
+  // Create an ordinary event with sp: 3 (must be forced to null) and status: missed.
+  const ord = await call("POST", "/api/calendar-events", {
+    title: "Yemek yemek",
+    ordinary: true,
+    date: day,
+    startTime: "12:00",
+    endTime: "14:00",
+    attendeeIds: [1],
+    sp: 3,
+    status: "done",
+  });
+  assert.equal(ord.status, 201);
+  assert.equal(ord.data[0].ordinary, true);
+  assert.equal(ord.data[0].sp, null);
+  assert.equal(ord.data[0].status, "done");
+
+  // Excluded from busy hours even though sp is null and duration is 2 hours.
+  const busy = await call("GET", `/api/busy?from=${day}&to=${day}`);
+  assert.equal(busy.data.find((x: any) => x.userId === 1).hours, 0);
+
+  // Mark it missed: still excluded from sprint report missed items.
+  await call("PATCH", `/api/calendar-events/${ord.data[0].id}`, { status: "missed", sp: 2 });
+  const updated = await call("GET", `/api/calendar-events?from=${day}&to=${day}`);
+  assert.equal(updated.data[0].sp, null);
+  const report = await call("GET", `/api/sprints/${s1.id}/report`);
+  assert.equal(report.data.missed.length, 0);
+});
+
+test("birthdays CRUD and bootstrap inclusion", async () => {
+  const { call } = setup();
+  const added = await call("POST", "/api/birthdays", { name: "Ali", month: 3, day: 14, year: 1996, note: "Pasta" });
+  assert.equal(added.status, 201);
+  assert.equal(added.data.length, 1);
+  assert.equal(added.data[0].name, "Ali");
+  assert.equal(added.data[0].year, 1996);
+
+  const boot = await call("GET", "/api/bootstrap");
+  assert.equal(boot.data.birthdays.length, 1);
+  assert.equal(boot.data.birthdays[0].name, "Ali");
+
+  const patched = await call("PATCH", `/api/birthdays/${added.data[0].id}`, { name: "Ali Veli", year: null });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data[0].name, "Ali Veli");
+  assert.equal(patched.data[0].year, null);
+
+  const del = await call("DELETE", `/api/birthdays/${added.data[0].id}`);
+  assert.equal(del.status, 200);
+  assert.equal(del.data.length, 0);
+});

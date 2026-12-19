@@ -76,7 +76,7 @@ export function sprintReport(db: DB, sprint: Sprint, userId: number | null = nul
          SELECT e.id AS id, e.id AS ref_id, 'event', e.title, e.date,
            coalesce(e.sp, 0) AS sp, NULL AS category_id, 0 AS is_recurring
          FROM v_calendar_events e
-         WHERE e.date >= ? AND e.date <= ? AND ${where.replaceAll("b.", "e.")}${
+         WHERE e.date >= ? AND e.date <= ? AND e.ordinary = 0 AND ${where.replaceAll("b.", "e.")}${
            u ? ` AND EXISTS (SELECT 1 FROM calendar_event_attendees a WHERE a.event_id = e.id AND a.user_id = ${u})` : ""
          }
          UNION ALL

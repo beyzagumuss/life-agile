@@ -13,7 +13,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import type { MarkStatus } from "@shared/types.ts";
-import { Check, CircleCheck, Clock, TriangleAlert, X } from "lucide-react";
+import { Check, CircleCheck, Clock, Coffee, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type HTMLAttributes, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
@@ -107,8 +107,9 @@ export function ItemRow({ it, open, mark, draggable }: { it: DayItem; open: (it:
   const { state } = useStore();
   const meta = it.kind === "event" ? kindMeta(it.event.kind) : null;
   const isBadHabit = it.kind === "habit" && it.habit.kind === "bad";
-  const Icon = it.kind === "habit" ? (isBadHabit ? TriangleAlert : CircleCheck) : meta?.icon;
-  const iconColor = it.kind === "habit" ? it.habit.color : meta?.color;
+  const isOrdinary = it.kind === "event" && it.event.ordinary;
+  const Icon = it.kind === "habit" ? (isBadHabit ? TriangleAlert : CircleCheck) : isOrdinary ? Coffee : meta?.icon;
+  const iconColor = it.kind === "habit" ? it.habit.color : isOrdinary ? "#64748b" : meta?.color;
   const parts = it.kind === "part" && it.task.blocks.length > 1 ? `${it.task.blocks.findIndex((b) => b.id === it.block.id) + 1}/${it.task.blocks.length}` : null;
   const id = dragIdOf(it);
   return (
@@ -529,6 +530,6 @@ export function useOpenItem() {
     it.kind === "part"
       ? openTask(it.task.id, { blockId: it.block.id })
       : it.kind === "event"
-        ? panel.open({ kind: "event", draft: { ...it.event } })
+        ? panel.open({ kind: it.event.ordinary ? "ordinary" : "event", draft: { ...it.event } })
         : panel.open({ kind: "habit", draft: { ...it.log } });
 }

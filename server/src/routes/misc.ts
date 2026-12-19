@@ -1,6 +1,6 @@
 // Bootstrap, categories, recurring rules, availability, presence and activity routes.
 import { Hono } from "hono";
-import type { Bootstrap } from "../../../shared/types.ts";
+import type { Birthday, Bootstrap } from "../../../shared/types.ts";
 import type { AppEnv } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { DB } from "../db/db.ts";
@@ -18,10 +18,22 @@ import {
   mapActivity,
   mapAvailability,
 } from "../db/repo.ts";
+import { listOrdinaryPresets } from "../domain/events.ts";
 import { generateOccurrences, syncFutureOccurrences } from "../domain/recurrence.ts";
 import { timeZone, today } from "../domain/time.ts";
 import { listPresence, touchPresence } from "../realtime/hub.ts";
 import { body, emit, HttpError, idParam, logActivity, v, type C } from "./common.ts";
+
+export function listBirthdays(db: DB): Birthday[] {
+  return (db.prepare("SELECT id, name, month, day, year, note FROM birthdays ORDER BY month, day, name").all() as Record<string, any>[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    month: r.month,
+    day: r.day,
+    year: r.year ?? null,
+    note: r.note ?? "",
+  }));
+}
 
 export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
   const activeSprint = getSprintByStatus(db, "active");
@@ -39,6 +51,8 @@ export function bootstrap(db: DB, cfg: Config, c: C): Bootstrap {
     categories: listCategories(db),
     epics: listEpics(db),
     habits: listHabits(db),
+    ordinaryPresets: listOrdinaryPresets(db),
+    birthdays: listBirthdays(db),
     activeSprint,
     plannedSprint,
     tasks,
@@ -220,6 +234,46 @@ export function miscRoutes(db: DB, cfg: Config): Hono<AppEnv> {
   app.get("/activity", (c) => {
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 200);
     return c.json((db.prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit) as any[]).map(mapActivity));
+  });
+
+  // Birthdays (managed in Settings, shown on Takvim & Bugün alongside holidays)
+  app.get("/birthdays", (c) => c.json(listBirthdays(db)));
+  app.post("/birthdays", async (c) => {
+    const b = await body(c);
+    const name = v.str(b.name, "name", 80);
+    if (!name) throw new HttpError(400, "name required");
+    const month = v.int(b.month, "month", 1, 12, false)!;
+    const day = v.int(b.day, "day", 1, 31, false)!;
+    const year = b.year == null || b.year === "" ? null : v.int(b.year, "year", 1900, 2100, true);
+    const note = v.str(b.note ?? "", "note", 200);
+    db.prepare("INSERT INTO birthdays (name, month, day, year, note) VALUES (?, ?, ?, ?, ?)").run(name, month, day, year, note);
+    const list = listBirthdays(db);
+    emit(c, "birthdays.changed", list);
+    return c.json(list, 201);
+  });
+  app.patch("/birthdays/:id", async (c) => {
+    const id = idParam(c);
+    const b = await body(c);
+    const cur = db.prepare("SELECT * FROM birthdays WHERE id = ?").get(id) as Record<string, any> | undefined;
+    if (!cur) throw new HttpError(404, "not found");
+    const name = "name" in b ? v.str(b.name, "name", 80) : cur.name;
+    if (!name) throw new HttpError(400, "name required");
+    const month = "month" in b ? v.int(b.month, "month", 1, 12, false)! : cur.month;
+    const day = "day" in b ? v.int(b.day, "day", 1, 31, false)! : cur.day;
+    const year = "year" in b ? (b.year == null || b.year === "" ? null : v.int(b.year, "year", 1900, 2100, true)) : cur.year;
+    const note = "note" in b ? v.str(b.note ?? "", "note", 200) : cur.note;
+    db.prepare("UPDATE birthdays SET name = ?, month = ?, day = ?, year = ?, note = ? WHERE id = ?").run(name, month, day, year, note, id);
+    const list = listBirthdays(db);
+    emit(c, "birthdays.changed", list);
+    return c.json(list);
+  });
+  app.delete("/birthdays/:id", (c) => {
+    const id = idParam(c);
+    const res = db.prepare("DELETE FROM birthdays WHERE id = ?").run(id);
+    if (!res.changes) throw new HttpError(404, "not found");
+    const list = listBirthdays(db);
+    emit(c, "birthdays.changed", list);
+    return c.json(list);
   });
 
   return app;

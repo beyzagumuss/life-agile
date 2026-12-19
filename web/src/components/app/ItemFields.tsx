@@ -102,7 +102,7 @@ export function DueProp({ value, onChange, overdue, look = "pill" }: { value: st
 /** SP: story points (tasks, events, habit logs). */
 export function SpProp({ value, onChange, look = "pill" }: { value: number | null; onChange: (sp: number | null) => void; look?: Look }) {
   return (
-    <PopoverValue look={look} width="w-auto" display={value == null ? <Muted>Puansız</Muted> : `${fmtSp(value)} SP`}>
+    <PopoverValue look={look} width="w-auto" display={value == null ? <Muted>Eforsuz</Muted> : `${fmtSp(value)} Efor`}>
       {(close) => (
         <SpPicker
           size="sm"

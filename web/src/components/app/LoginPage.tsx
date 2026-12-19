@@ -119,7 +119,7 @@ function LoginForm() {
   }, [opts]);
 
   return (
-    <Shell title="Life Agile" description="Haftalık sprintlerle hayatı planla.">
+    <Shell title="Life Agile" description="Haftanı planla, hayatını düzenle.">
       <ErrorBox text={error ?? (urlError ? (ERRORS[urlError] ?? "Giriş başarısız.") : null)} />
       {opts?.google && (
         <>

@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { fmt, relativeTime } from "@/lib/dates";
+import { fmt, relativeTime, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -327,10 +327,10 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
     sid === null
       ? "Backlog"
       : sid === state.activeSprint?.id
-        ? `Sprint ${state.activeSprint.number}`
+        ? weekLabel(state.activeSprint, "short")
         : sid === state.plannedSprint?.id
-          ? `Sprint ${state.plannedSprint.number} (planlanan)`
-          : "Eski sprint";
+          ? `${weekLabel(state.plannedSprint, "short")} (planlanan)`
+          : "Geçmiş hafta";
 
   const mark = (status: MarkStatus) => block && void api.patch(`/api/blocks/${block.id}`, { status });
   const addItem = async (e: { preventDefault(): void }) => {
@@ -483,7 +483,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
           {!t.recurringRuleId && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <ArrowRightLeft /> Sprinti değiştir
+                <ArrowRightLeft /> Haftayı değiştir
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 {[null, state.activeSprint?.id, state.plannedSprint?.id]

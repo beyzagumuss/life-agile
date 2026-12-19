@@ -37,6 +37,8 @@ export interface CalendarEvent {
   attendeeIds: number[];
   /** Story points: counted for each attendee (an event takes time from the sprint). */
   sp: number | null;
+  /** Ordinary daily activity ("Günlük iş"): always zero SP, excluded from busy hours and metrics. */
+  ordinary: boolean;
   updatedAt: string;
 }
 
@@ -63,6 +65,24 @@ export interface EventRule {
   attendeeIds: number[];
   /** Default SP of each new occurrence. */
   sp: number | null;
+  ordinary: boolean;
+}
+
+/** Reusable preset name for ordinary daily activities ("Günlük iş"). */
+export interface OrdinaryPreset {
+  id: number;
+  name: string;
+  archived: boolean;
+}
+
+/** A person's birthday managed in Settings and shown on the calendar. */
+export interface Birthday {
+  id: number;
+  name: string;
+  month: number;
+  day: number;
+  year: number | null;
+  note: string;
 }
 
 export type HabitKind = "bad" | "good";
@@ -385,6 +405,10 @@ export interface Bootstrap {
   epics: Epic[];
   /** All bad habits, archived ones too (their logs still show). */
   habits: BadHabit[];
+  /** Reusable presets for ordinary daily activities ("Günlük iş"). */
+  ordinaryPresets: OrdinaryPreset[];
+  /** Birthdays shown on the calendar and managed in Settings. */
+  birthdays: Birthday[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Task[];
@@ -494,6 +518,8 @@ export type ServerEventType =
   | "calendarEvent.upsert"
   | "calendarEvent.delete"
   | "eventRules.changed"
+  | "ordinaryPresets.changed"
+  | "birthdays.changed"
   | "users.changed"
   | "focus.changed";
 

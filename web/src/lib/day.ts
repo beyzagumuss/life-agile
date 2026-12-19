@@ -82,7 +82,7 @@ export function useDayData(date: string) {
     for (const t of tasks)
       for (const b of t.blocks) {
         if (b.startTime) {
-          for (const s of projectTimedSpan({ date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime }, windowDays, 30)) {
+          for (const s of projectTimedSpan({ date: b.date, endDate: b.endDate, startTime: b.startTime, endTime: b.endTime }, windowDays, 60)) {
             out.push({ key: `b${b.id}`, kind: "part", start: b.startTime, end: b.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status: b.status, task: t, block: b });
           }
         } else if (onDay(b, date)) {
@@ -94,7 +94,7 @@ export function useDayData(date: string) {
       const mine = view === "all" || (view === "shared" ? e.attendeeIds.length > 1 : e.attendeeIds.includes(view));
       if (!mine) continue;
       if (e.startTime) {
-        for (const s of projectTimedSpan({ date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime }, windowDays, 30)) {
+        for (const s of projectTimedSpan({ date: e.date, endDate: e.endDate, startTime: e.startTime, endTime: e.endTime }, windowDays, 60)) {
           out.push({ key: `e${e.id}`, kind: "event", start: e.startTime, end: e.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status: e.status, event: e });
         }
       } else if (onDay(e, date)) {
@@ -106,7 +106,7 @@ export function useDayData(date: string) {
       if (!habit) continue;
       const status = habit.kind === "good" ? l.status : "planned";
       if (l.startTime) {
-        for (const s of projectTimedSpan({ date: l.date, endDate: l.endDate, startTime: l.startTime, endTime: l.endTime }, windowDays, 30)) {
+        for (const s of projectTimedSpan({ date: l.date, endDate: l.endDate, startTime: l.startTime, endTime: l.endTime }, windowDays, 60)) {
           out.push({ key: `h${l.id}`, kind: "habit", start: l.startTime, end: l.endTime, startMin: s.startMin, endMin: s.endMin, clipped: s.clipped, status, log: l, habit });
         }
       } else if (onDay(l, date)) {
@@ -192,8 +192,13 @@ export function useDayData(date: string) {
     setLogs((list) => list.map((x) => (x.id === l.id ? { ...x, ...patch } : x)));
     void api.patch(`/api/habit-logs/${l.id}`, patch);
   };
+  const moveEvent = (e: CalendarEvent, times: { date?: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
+    const patch = { date: times.date ?? date, endDate: times.endDate ?? null, startTime: times.startTime, endTime: times.endTime };
+    setEvents((list) => list.map((x) => (x.id === e.id ? { ...x, ...patch } : x)));
+    void api.patch(`/api/calendar-events/${e.id}`, patch);
+  };
 
-  return { items, timeItems, candidates, habitsToAdd, badHabits, myLogs, mark, takeTask, planHabit, logHabit, deleteLog, moveHabit };
+  return { items, timeItems, candidates, habitsToAdd, badHabits, myLogs, mark, takeTask, planHabit, logHabit, deleteLog, moveHabit, moveEvent };
 }
 
 export type DayData = ReturnType<typeof useDayData>;

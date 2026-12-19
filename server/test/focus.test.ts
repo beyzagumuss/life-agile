@@ -411,16 +411,14 @@ test("focus stats: hours, plan adherence, break kinds and the next block", () =>
   assert.equal(st.byWeekday[4], 90 * MIN);
 });
 
-test("focus api: stats are private until shared; sprint report shows hours", async () => {
+test("focus api: stats are always shared with partners; sprint report shows hours", async () => {
   const { db, call, bob } = setup();
   await call("POST", "/api/focus/sessions", { date: "2026-12-01", startTime: "09:00", endTime: "10:30" });
   const mine = await call("GET", "/api/focus/stats?from=2026-12-01&to=2026-12-01");
   assert.equal(mine.status, 200);
   assert.equal(mine.json.totals.workMs, 90 * MIN);
   assert.equal(mine.json.firstDate, "2026-12-01");
-  assert.equal((await call("GET", "/api/focus/stats?userId=1", undefined, bob)).status, 403);
-  assert.deepEqual((await call("PATCH", "/api/focus/prefs", { shareStats: true })).json, { shareStats: true, checkMin: 120 });
-  assert.deepEqual((await call("GET", "/api/focus/sharing", undefined, bob)).json, [1]);
+  assert.deepEqual((await call("GET", "/api/focus/sharing", undefined, bob)).json, [1, 2]);
   assert.equal((await call("GET", "/api/focus/stats?userId=1&from=2026-12-01&to=2026-12-01", undefined, bob)).json.totals.workMs, 90 * MIN);
   const sprintId = Number(
     db.prepare("INSERT INTO sprints (number, start_date, end_date, status) VALUES (1, '2026-11-30', '2026-12-06', 'active')").run().lastInsertRowid,
@@ -428,7 +426,4 @@ test("focus api: stats are private until shared; sprint report shows hours", asy
   const users = (await call("GET", `/api/sprints/${sprintId}/report`, undefined, bob)).json.focus.users;
   assert.equal(users.find((u: any) => u.userId === 1).workMs, 90 * MIN);
   assert.equal(users.find((u: any) => u.userId === 2).workMs, 0);
-  await call("PATCH", "/api/focus/prefs", { shareStats: false });
-  const hidden = (await call("GET", `/api/sprints/${sprintId}/report`, undefined, bob)).json.focus.users;
-  assert.equal(hidden.find((u: any) => u.userId === 1).workMs, null);
 });

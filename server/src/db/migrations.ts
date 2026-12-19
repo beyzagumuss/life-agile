@@ -547,4 +547,34 @@ export const MIGRATIONS: Migration[] = [
   );
   CREATE INDEX oauth_codes_expires ON oauth_codes(expires_at);
   `,
+  // 27: ordinary daily activities ("Günlük iş"): zero-SP non-metric calendar events + reusable presets.
+  `
+  ALTER TABLE calendar_events ADD COLUMN ordinary INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE event_rules ADD COLUMN ordinary INTEGER NOT NULL DEFAULT 0;
+  DROP VIEW v_calendar_events;
+  CREATE VIEW v_calendar_events AS
+    SELECT e.id, e.title, e.note, e.kind, e.ordinary, e.rule_id, e.occurrence_date, e.created_by, e.item_id,
+           i.date, i.end_date, i.start_time, i.end_time, i.status, i.sp, i.created_at, i.updated_at
+    FROM calendar_events e JOIN calendar_items i ON i.id = e.item_id;
+  CREATE TABLE ordinary_presets (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  INSERT INTO ordinary_presets (name) VALUES ('Yemek yemek'), ('Yemek hazırlamak'), ('Duş'), ('Yol');
+  `,
+  // 28: birthdays managed in Settings and shown on Takvim & Bugün alongside holidays.
+  `
+  CREATE TABLE birthdays (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+    day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+    year INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX birthdays_md ON birthdays(month, day);
+  `,
 ];

@@ -3,7 +3,7 @@ import type { TaskHistoryEntry, TaskStatus } from "@shared/types.ts";
 import { ChevronDown, History } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { relativeTime, shortDate } from "@/lib/dates";
+import { relativeTime, shortDate, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -27,12 +27,12 @@ function useDescribe() {
     id == null
       ? "Backlog"
       : id === state.activeSprint?.id
-        ? `Sprint ${state.activeSprint.number}`
+        ? weekLabel(state.activeSprint, "short")
         : id === state.plannedSprint?.id
-          ? `Sprint ${state.plannedSprint.number}`
-          : "başka bir sprint";
+          ? weekLabel(state.plannedSprint, "short")
+          : "başka bir hafta";
   const epic = (id: unknown) => (id == null ? "yok" : (state.epics.find((e) => e.id === id)?.title ?? "silinmiş epik"));
-  const sp = (v: unknown) => (v == null ? "puansız" : `${fmtSp(v as number)} SP`);
+  const sp = (v: unknown) => (v == null ? "eforsuz" : `${fmtSp(v as number)} Efor`);
   const arrow = (a: string, b: string) => (
     <>
       <span className="text-muted-foreground">{a}</span> → {b}
@@ -52,7 +52,7 @@ function useDescribe() {
       case "status":
         return <>durumu değiştirdi: {arrow(STATUS_LABEL[o as TaskStatus], STATUS_LABEL[n as TaskStatus])}</>;
       case "sp":
-        return <>puanı değiştirdi: {arrow(sp(o), sp(n))}</>;
+        return <>eforu değiştirdi: {arrow(sp(o), sp(n))}</>;
       case "priority":
         return <>önceliği değiştirdi: {arrow(PRIORITY_LABEL[o ?? 0], PRIORITY_LABEL[n ?? 0])}</>;
       case "categoryId":

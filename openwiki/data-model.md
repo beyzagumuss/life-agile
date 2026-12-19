@@ -22,6 +22,13 @@ Dates are `YYYY-MM-DD` strings in the app time zone (`APP_TIMEZONE`, default Eur
 `oauth_clients`: `client_id` (PK), `client_secret_hash`, `client_name`, `redirect_uris` (JSON array), `created_by`, `created_at`.
 `oauth_codes`: `code_hash` (PK), `client_id`, `user_id`, `redirect_uri`, `code_challenge`, `code_challenge_method` (`S256`), `scope`, `expires_at`, `used_at`, `created_at`. Single-use 5-minute codes for MCP OAuth 2.1 ([mcp.md](mcp.md)).
 
+### v27: ordinary daily activities ("Günlük iş")
+- `calendar_events.ordinary` (INTEGER, default 0) and `event_rules.ordinary` (INTEGER, default 0): marks an ordinary daily activity (such as meals or prep). Always stores `sp = NULL` and is excluded from `busyHours` and `SprintReport` metrics. `v_calendar_events` is recreated with `ordinary`.
+- `ordinary_presets`: `id`, `name`, `archived`, `created_at`. Reusable quick-pick chips for ordinary activities (seeded with Yemek yemek, Yemek hazırlamak, Duş, Yol). One-off entries do not require a preset.
+
+### v28: birthdays
+- `birthdays`: `id`, `name`, `month` (1–12), `day` (1–31), `year` (nullable), `note`, `created_at`. Managed in Settings (`Ayarlar`) and shown on Takvim and Bugün alongside holidays.
+
 ### categories
 `id`, `name`, `color`, `archived`. Seed: Ev, İş, Sağlık, Finans, Sosyal, Kişisel.
 

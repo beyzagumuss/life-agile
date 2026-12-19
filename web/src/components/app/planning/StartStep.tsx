@@ -2,7 +2,7 @@ import { CalendarClock, Rocket } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { fmt, shortDate } from "@/lib/dates";
+import { fmt, shortDate, weekLabel } from "@/lib/dates";
 import { useHolidays } from "@/lib/holidays";
 import { useStore } from "@/lib/store";
 import { sumSp, UserAvatar, fmtSp } from "../common";
@@ -34,9 +34,9 @@ export function StartStep() {
     <div className="mx-auto max-w-xl space-y-4">
       <div className="space-y-4 rounded-lg border p-4">
         <div>
-          <h3 className="font-semibold">Sprint {planned.number}</h3>
+          <h3 className="font-semibold">{weekLabel(planned)}</h3>
           <p className="text-sm text-muted-foreground">
-            {shortDate(planned.startDate)} – {shortDate(planned.endDate)} · {tasks.length} görev · {fmtSp(sumSp(tasks))} SP
+            {shortDate(planned.startDate)} – {shortDate(planned.endDate)} · {tasks.length} görev · {fmtSp(sumSp(tasks))} Efor
           </p>
         </div>
         <GoalEditor sprint={planned} />
@@ -50,7 +50,7 @@ export function StartStep() {
                 <span className="font-medium">{u.name}</span>
                 <span className="text-xs text-muted-foreground">{availableDays(avail, u.id, holidays)} gün</span>
                 <span className="ml-auto tabular-nums">
-                  {fmtSp(sp)} SP planlandı · hedef {target}
+                  {fmtSp(sp)} Efor planlandı · hedef {target}
                 </span>
               </div>
             );
@@ -66,8 +66,8 @@ export function StartStep() {
             when={`${fmt(planned.startDate, "d MMMM EEEE")} 00:00`}
             hint={
               state.activeSprint
-                ? `Sprint ${state.activeSprint.number} o zamana kadar sürer. Devreden görevler board'da kalır; o arada bitenler Sprint ${state.activeSprint.number}'e sayılır.`
-                : "Sprint o gün kendiliğinden başlar."
+                ? `${weekLabel(state.activeSprint)} o zamana kadar sürer. Devreden görevler board'da kalır; o arada bitenler ${weekLabel(state.activeSprint, "short")} haftasına sayılır.`
+                : "Hafta o gün kendiliğinden başlar."
             }
             primary
             disabled={busy}
@@ -79,8 +79,8 @@ export function StartStep() {
             when="Hemen"
             hint={
               state.activeSprint
-                ? `Sprint ${state.activeSprint.number} şimdi kapanır. Sonradan eklenen bitmemiş görevler backloga döner.`
-                : "Sprint hemen başlar."
+                ? `${weekLabel(state.activeSprint)} şimdi kapanır. Sonradan eklenen bitmemiş görevler backloga döner.`
+                : "Yeni hafta hemen başlar."
             }
             disabled={busy}
             onClick={() => void run("/api/planning/finish")}
@@ -90,11 +90,11 @@ export function StartStep() {
         <>
           {state.activeSprint && (
             <p className="text-xs text-muted-foreground">
-              Sprint {state.activeSprint.number} kapanır. Sonradan eklenen bitmemiş görevler backloga döner.
+              {weekLabel(state.activeSprint)} kapanır. Sonradan eklenen bitmemiş görevler backloga döner.
             </p>
           )}
           <Button size="lg" className="w-full" onClick={() => void run("/api/planning/finish")} disabled={busy}>
-            <Rocket className="size-4" /> Sprinti başlat
+            <Rocket className="size-4" /> Haftayı başlat
           </Button>
         </>
       )}

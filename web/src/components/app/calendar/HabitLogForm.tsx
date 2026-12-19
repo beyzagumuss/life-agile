@@ -217,14 +217,14 @@ export function HabitLogForm({ draft, onClose }: { draft: HabitLogDraft; onClose
         <DialogDescription>{K.hint}</DialogDescription>
       </DialogHeader>
       <div className="space-y-4 p-4">
-        {editing && kind === "good" && (
+        {editing && kind === "good" && d.status === "planned" && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
             <span className="text-sm">
               <span className="text-muted-foreground">Bu kayıt · </span>
               {fmt(d.date, "d MMM EEE")} {timeLabel({ startTime: d.startTime, endTime: d.endTime })}
             </span>
             <div className="ml-auto">
-              <MarkButtons size="sm" status={d.status} onChange={(s) => void quickMark(s)} />
+              <MarkButtons size="sm" status="planned" onChange={(s) => void quickMark(s)} />
             </div>
           </div>
         )}

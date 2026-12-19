@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import { fmt } from "@/lib/dates";
+import { fmt, weekLabel } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { matchesView, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -158,7 +158,7 @@ export function GroomingStep() {
             Backlog ({backlog.length})
           </TabsTrigger>
           <TabsTrigger value="sprint" className="flex-1">
-            Yeni sprint ({sprintTasks.length - recurring.length})
+            Yeni hafta ({sprintTasks.length - recurring.length})
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -170,7 +170,7 @@ export function GroomingStep() {
           <div className="flex items-center gap-2">
             <h3 className="font-medium">Backlog</h3>
             <span className="text-xs text-muted-foreground">
-              {backlog.length} görev · {fmtSp(sumSp(backlog))} SP
+              {backlog.length} görev · {fmtSp(sumSp(backlog))} Efor
             </span>
             <div className="ml-auto">
               <SortToggle mode={mode} setMode={setMode} />
@@ -188,8 +188,8 @@ export function GroomingStep() {
           className={cn("space-y-4 rounded-lg border p-3 transition-colors", pane !== "sprint" && "hidden lg:block", drag.over === "sprint" && "border-primary bg-primary/5")}
         >
           <div className="flex items-center gap-2">
-            <h3 className="font-medium">Sprint {planned.number}</h3>
-            <span className="text-xs text-muted-foreground">{fmtSp(sumSp(sprintTasks))} SP</span>
+            <h3 className="font-medium">{weekLabel(planned)}</h3>
+            <span className="text-xs text-muted-foreground">{fmtSp(sumSp(sprintTasks))} Efor</span>
             <div className="ml-auto flex items-center gap-1.5">
               <Button
                 size="sm"
@@ -204,7 +204,7 @@ export function GroomingStep() {
             </div>
           </div>
           {carried.length > 0 && (
-            <Section title="Devreden" hint="geçen sprintten kalanlar">
+            <Section title="Devreden" hint="geçen haftadan kalanlar">
               {carried.map((t) => (
                 <div key={t.id}>{drag.wrap(t, <TaskRow task={t} action={toBacklog(t)} className="border-amber-500/40" />)}</div>
               ))}
@@ -250,7 +250,7 @@ export function GroomingStep() {
               <RecurringGroups tasks={recurring} />
             </Section>
           )}
-          {sprintTasks.length === 0 && <EmptyState title="Sprint henüz boş." />}
+          {sprintTasks.length === 0 && <EmptyState title="Bu hafta henüz boş." />}
         </section>
       </div>
       <div className="flex justify-end">

@@ -198,7 +198,7 @@ export function RetroStep() {
           Sprint verisi · Sprint {active.number}
           {report && (
             <span className="ml-auto text-xs font-normal text-muted-foreground">
-              {fmtSp(report.stats.totalDoneSp)} / {fmtSp(report.stats.totalPlannedSp)} SP · {report.open.count} açık iş · {report.missed.length} kaçan
+              {fmtSp(report.stats.totalDoneSp)} / {fmtSp(report.stats.totalPlannedSp)} Efor · {report.open.count} açık iş · {report.missed.length} kaçan
             </span>
           )}
         </button>

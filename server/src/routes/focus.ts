@@ -609,25 +609,20 @@ export function focusRoutes(db: DB): Hono<AppEnv> {
 
   app.get("/focus/prefs", (c) => {
     const r = db.prepare("SELECT * FROM focus_prefs WHERE user_id = ?").get(me(c)) as Row | undefined;
-    return c.json({ shareStats: !!r?.share_stats, checkMin: r?.check_min ?? checkMin(db, me(c)) });
+    return c.json({ shareStats: true, checkMin: r?.check_min ?? checkMin(db, me(c)) });
   });
 
   app.patch("/focus/prefs", async (c) => {
     const b = await body(c);
     db.prepare("INSERT OR IGNORE INTO focus_prefs (user_id) VALUES (?)").run(me(c));
     if ("checkMin" in b) db.prepare("UPDATE focus_prefs SET check_min = ? WHERE user_id = ?").run(v.int(b.checkMin, "checkMin", 30, 480, false), me(c));
-    if ("shareStats" in b) {
-      db.prepare("UPDATE focus_prefs SET share_stats = ? WHERE user_id = ?").run(b.shareStats ? 1 : 0, me(c));
-      logActivity(db, c, "focus.share", "focus", me(c), b.shareStats ? "odak analizini paylaşıma açtı" : "odak analizini paylaşıma kapattı");
-    }
     const r = db.prepare("SELECT * FROM focus_prefs WHERE user_id = ?").get(me(c)) as Row;
     emitFocus(me(c), liveOf(db, me(c)), me(c), c.get("clientId"));
-    return c.json({ shareStats: !!r.share_stats, checkMin: r.check_min });
+    return c.json({ shareStats: true, checkMin: r.check_min });
   });
 
   app.get("/focus/stats", (c) => {
     const userId = c.req.query("userId") ? v.int(Number(c.req.query("userId")), "userId", 1, 1e9, false)! : me(c);
-    if (userId !== me(c) && !sharesStats(db, userId)) throw new HttpError(403, "this person does not share focus stats");
     const to = v.date(c.req.query("to"), "to") ?? today();
     const from = v.date(c.req.query("from"), "from") ?? addDays(to, -27);
     if (to < from) throw new HttpError(400, "to before from");
@@ -643,8 +638,8 @@ export function focusRoutes(db: DB): Hono<AppEnv> {
   });
 
   app.get("/focus/sharing", (c) => {
-    const rows = db.prepare("SELECT user_id FROM focus_prefs WHERE share_stats = 1").all() as Row[];
-    return c.json(rows.map((r) => r.user_id as number));
+    const rows = db.prepare("SELECT id FROM users ORDER BY id").all() as Row[];
+    return c.json(rows.map((r) => r.id as number));
   });
 
   app.get("/focus/range", (c) => {

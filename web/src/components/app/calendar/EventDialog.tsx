@@ -148,7 +148,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
     <form onSubmit={save}>
       <DialogHeader className="space-y-1 border-b p-4 pr-12">
         <DialogTitle className="sr-only">{editing ? "Etkinlik" : "Yeni etkinlik"}</DialogTitle>
-        <DialogDescription className="sr-only">Etkinlikler sprintten bağımsızdır, SP'ye sayılmaz.</DialogDescription>
+        <DialogDescription className="sr-only">Etkinlikler sprintten bağımsızdır, efora sayılmaz.</DialogDescription>
         <input
           autoFocus={!editing}
           placeholder="Etkinlik adı (örn. Arkadaşlarla yemek)"
@@ -199,9 +199,9 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
               type="button"
               onClick={() => set({ sp: suggestedSp })}
               className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-primary/50 bg-primary/5 px-2.5 text-xs text-primary hover:bg-primary/10"
-              title="Süreye göre önerilen SP'yi uygula"
+              title="Süreye göre önerilen eforu uygula"
             >
-              <Sparkles className="size-3" /> {spLabel(suggestedSp)} SP öner
+              <Sparkles className="size-3" /> {spLabel(suggestedSp)} Efor öner
             </button>
           )}
           {!editing && (

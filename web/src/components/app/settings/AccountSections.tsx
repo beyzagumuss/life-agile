@@ -53,7 +53,7 @@ export function PasswordForm() {
   );
 }
 
-export function PeopleSection() {
+export function PeopleSection({ embedded = false }: { embedded?: boolean }) {
   const { state } = useStore();
   const [invites, setInvites] = useState<Invite[]>([]);
   const [link, setLink] = useState<string | null>(null);
@@ -81,9 +81,9 @@ export function PeopleSection() {
   };
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
+    <section className={embedded ? "space-y-4" : "space-y-3 rounded-lg border p-4"}>
       <div>
-        <h3 className="font-medium">Kişiler</h3>
+        {!embedded && <h3 className="font-medium">Kişiler</h3>}
         <p className="text-xs text-muted-foreground">
           {admin ? "Yeni kişiyi davet linkiyle ekle. Linki kendin gönder; 7 gün geçerli ve tek kullanımlık." : "Yeni kişileri yönetici davet eder."}
         </p>

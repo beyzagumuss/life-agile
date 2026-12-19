@@ -1,18 +1,20 @@
-// Settings: account (photo, password, theme), people and invites, notifications (Web Push), categories, source link.
+// Settings ("Ayarlar"): compact hub with slide-over sub-screens (full-screen on mobile, content-area on desktop).
 import type { NotificationPrefs } from "@shared/types.ts";
-import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Plus, Sparkles, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Archive, ArchiveRestore, Bell, BellOff, Cake, KeyRound, LogOut, Plus, Sparkles, Tag, UserCog, Users, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { ShareSwitch } from "../focus/FocusAnalysis";
 import { api, ApiError } from "@/lib/api";
 import { useStore } from "@/lib/store";
+import { UserAvatar } from "../common";
 import { PasswordForm, PeopleSection, SourceLink } from "./AccountSections";
 import { AvatarEditor } from "./AvatarEditor";
+import { BirthdaysContent, birthdayDaysLabel, daysUntilBirthday } from "./BirthdaysSection";
 import { McpTokensSection } from "./McpTokensSection";
+import { SettingsMenuRow, SettingsSlideOver } from "./SettingsSlideOver";
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -24,18 +26,6 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 
 const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const isStandalone = window.matchMedia("(display-mode: standalone)").matches;
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3 rounded-lg border p-4">
-      <div>
-        <h3 className="font-medium">{title}</h3>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -51,7 +41,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 const BEDTIMES = ["21:00", "21:30", "22:00", "22:30", "23:00", "23:30"];
 
-function Notifications() {
+function NotificationsContent() {
   const { state } = useStore();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [sub, setSub] = useState<PushSubscription | null>(null);
@@ -89,7 +79,8 @@ function Notifications() {
   };
 
   return (
-    <Section title="Bildirimler" hint="Push bildirimleri cihaz bazlıdır. Her telefonda ayrıca açın.">
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">Push bildirimleri cihaz bazlıdır. Her telefonda ayrıca açın.</p>
       {!supported ? (
         <p className="text-sm text-muted-foreground">
           {isIos && !isStandalone
@@ -115,7 +106,7 @@ function Notifications() {
         </div>
       )}
       {prefs && (
-        <div className="space-y-3 border-t pt-3">
+        <div className="space-y-3 rounded-lg border bg-card p-4">
           <Row label="Planlama hatırlatması" hint="Pazar 20:00, planlama başlamadıysa.">
             <Switch checked={prefs.planningReminder} onCheckedChange={(v) => update({ planningReminder: v })} />
           </Row>
@@ -160,58 +151,7 @@ function Notifications() {
           </Row>
         </div>
       )}
-    </Section>
-  );
-}
-
-function Categories() {
-  const { state } = useStore();
-  const [name, setName] = useState("");
-  const [color, setColor] = useState("#64748b");
-  const add = async (e: { preventDefault(): void }) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    await api.post("/api/categories", { name, color });
-    setName("");
-  };
-  return (
-    <Section title="Kategoriler" hint="Arşivlenen kategori yeni görevlerde görünmez, geçmiş veride kalır.">
-      <div className="space-y-1.5">
-        {state.categories.map((c) => (
-          <div key={c.id} className="flex items-center gap-2">
-            <input
-              type="color"
-              defaultValue={c.color}
-              onBlur={(e) => e.target.value !== c.color && void api.patch(`/api/categories/${c.id}`, { color: e.target.value })}
-              className="size-7 shrink-0 cursor-pointer rounded border bg-transparent"
-              aria-label="Renk"
-            />
-            <Input
-              defaultValue={c.name}
-              className={c.archived ? "h-8 opacity-50" : "h-8"}
-              onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && void api.patch(`/api/categories/${c.id}`, { name: e.target.value })}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8 shrink-0"
-              onClick={() => void api.patch(`/api/categories/${c.id}`, { archived: !c.archived })}
-              aria-label={c.archived ? "Arşivden çıkar" : "Arşivle"}
-            >
-              {c.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
-            </Button>
-          </div>
-        ))}
-      </div>
-      <form onSubmit={add} className="flex items-center gap-2 border-t pt-3">
-        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 shrink-0 rounded border bg-transparent" aria-label="Renk" />
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Yeni kategori" className="h-8" />
-        <Button type="submit" size="sm" variant="secondary">
-          <Plus className="size-4" /> Ekle
-        </Button>
-      </form>
-      <CategoryIdeas />
-    </Section>
+    </div>
   );
 }
 
@@ -223,7 +163,6 @@ interface CategoryIdea {
 
 const IDEA_COLORS = ["#0ea5e9", "#f97316", "#a855f7", "#14b8a6", "#eab308", "#ec4899"];
 
-/** Gemini looks at the tasks and suggests categories that do not exist yet (openwiki/suggest.md). Nothing is added by itself. */
 function CategoryIdeas() {
   const [ideas, setIdeas] = useState<CategoryIdea[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -254,7 +193,7 @@ function CategoryIdeas() {
   };
   return (
     <div className="space-y-2 border-t pt-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
           <Sparkles className="size-4 text-amber-500" /> {busy ? "Görevlere bakılıyor…" : "Kategori öner"}
         </Button>
@@ -296,8 +235,63 @@ function CategoryIdeas() {
   );
 }
 
+function CategoriesContent() {
+  const { state } = useStore();
+  const [name, setName] = useState("");
+  const [color, setColor] = useState("#64748b");
+  const add = async (e: { preventDefault(): void }) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await api.post("/api/categories", { name, color });
+    setName("");
+  };
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">Arşivlenen kategori yeni görevlerde görünmez, geçmiş veride kalır.</p>
+      <div className="space-y-1.5">
+        {state.categories.map((c) => (
+          <div key={c.id} className="flex items-center gap-2">
+            <input
+              type="color"
+              defaultValue={c.color}
+              onBlur={(e) => e.target.value !== c.color && void api.patch(`/api/categories/${c.id}`, { color: e.target.value })}
+              className="size-7 shrink-0 cursor-pointer rounded border bg-transparent"
+              aria-label="Renk"
+            />
+            <Input
+              defaultValue={c.name}
+              className={c.archived ? "h-8 opacity-50" : "h-8"}
+              onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && void api.patch(`/api/categories/${c.id}`, { name: e.target.value })}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0"
+              onClick={() => void api.patch(`/api/categories/${c.id}`, { archived: !c.archived })}
+              aria-label={c.archived ? "Arşivden çıkar" : "Arşivle"}
+            >
+              {c.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+            </Button>
+          </div>
+        ))}
+      </div>
+      <form onSubmit={add} className="flex items-center gap-2 border-t pt-3">
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="size-7 shrink-0 rounded border bg-transparent" aria-label="Renk" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Yeni kategori" className="h-8" />
+        <Button type="submit" size="sm" variant="secondary">
+          <Plus className="size-4" /> Ekle
+        </Button>
+      </form>
+      <CategoryIdeas />
+    </div>
+  );
+}
+
+type SubScreen = null | "account" | "categories" | "birthdays" | "notifications" | "people" | "mcp";
+
 export default function SettingsPage() {
   const { state } = useStore();
+  const [sub, setSub] = useState<SubScreen>(null);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("la.theme") ?? "system";
@@ -319,41 +313,151 @@ export default function SettingsPage() {
     window.location.href = "/giris";
   };
 
+  const today = state.today || new Date().toISOString().slice(0, 10);
+  const upcomingBirthdays = useMemo(
+    () =>
+      state.birthdays
+        .map((b) => ({ b, until: daysUntilBirthday(b.month, b.day, today) }))
+        .sort((a, b) => a.until - b.until)
+        .slice(0, 3),
+    [state.birthdays, today],
+  );
+  const activeCatCount = state.categories.filter((c) => !c.archived).length;
+
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <Section title="Odak" hint="Zaman sayfasındaki odak oturumları.">
-        <ShareSwitch />
-      </Section>
-      <Section title="Hesap">
+    <div className="mx-auto max-w-2xl space-y-5">
+      {/* Top profile + quick toggles */}
+      <section className="space-y-4 rounded-xl border bg-card p-4">
         <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <p className="text-sm font-medium">{state.me?.name}</p>
-            <p className="text-xs text-muted-foreground">{state.me?.email}</p>
+          <UserAvatar user={state.me ?? undefined} className="size-11" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{state.me?.name}</p>
+            <p className="truncate text-xs text-muted-foreground">{state.me?.email}</p>
           </div>
           <Button variant="outline" size="sm" onClick={logout}>
             <LogOut className="size-4" /> Çıkış
           </Button>
         </div>
-        <AvatarEditor />
-        <PasswordForm />
-        <Row label="Tema">
-          <Select value={theme} onValueChange={applyTheme}>
-            <SelectTrigger size="sm" className="w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="system">Sistem</SelectItem>
-              <SelectItem value="light">Açık</SelectItem>
-              <SelectItem value="dark">Koyu</SelectItem>
-            </SelectContent>
-          </Select>
-        </Row>
-      </Section>
-      <PeopleSection />
-      <McpTokensSection />
-      <Notifications />
-      <Categories />
+        <div className="space-y-3 border-t pt-3">
+          <Row label="Tema">
+            <Select value={theme} onValueChange={applyTheme}>
+              <SelectTrigger size="sm" className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="system">Sistem</SelectItem>
+                <SelectItem value="light">Açık</SelectItem>
+                <SelectItem value="dark">Koyu</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
+        </div>
+      </section>
+
+      {/* Group 1: General & Calendar */}
+      <div className="space-y-1.5">
+        <p className="px-1 text-xs font-medium text-muted-foreground">Genel ve takvim</p>
+        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+          <SettingsMenuRow
+            icon={<UserCog className="size-4" />}
+            title="Hesap ve güvenlik"
+            subtitle="Profil fotoğrafı ve şifre ayarları"
+            onClick={() => setSub("account")}
+          />
+          <SettingsMenuRow
+            icon={<Tag className="size-4" />}
+            title="Kategoriler"
+            subtitle={`${activeCatCount} aktif kategori`}
+            onClick={() => setSub("categories")}
+          />
+          <SettingsMenuRow
+            icon={<Cake className="size-4 text-pink-500" />}
+            title="Doğum günleri"
+            subtitle={state.birthdays.length === 0 ? "Henüz eklenmedi" : `${state.birthdays.length} kişi`}
+            extra={
+              upcomingBirthdays.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {upcomingBirthdays.map(({ b, until }) => (
+                    <span key={b.id} className="inline-flex items-center gap-1 rounded-full bg-pink-500/10 px-2 py-0.5 text-[11px] text-pink-700 dark:text-pink-300">
+                      🎂 {b.name} · {birthdayDaysLabel(until)}
+                    </span>
+                  ))}
+                </div>
+              )
+            }
+            onClick={() => setSub("birthdays")}
+          />
+          <SettingsMenuRow
+            icon={<Bell className="size-4" />}
+            title="Bildirimler"
+            subtitle="Push bildirimleri ve gün içi hatırlatmalar"
+            onClick={() => setSub("notifications")}
+          />
+        </div>
+      </div>
+
+      {/* Group 2: Team & Integrations */}
+      <div className="space-y-1.5">
+        <p className="px-1 text-xs font-medium text-muted-foreground">Ekip ve bağlantılar</p>
+        <div className="divide-y overflow-hidden rounded-xl border bg-card">
+          <SettingsMenuRow
+            icon={<Users className="size-4" />}
+            title="Kişiler ve davetler"
+            subtitle={state.users.map((u) => u.name).join(", ")}
+            onClick={() => setSub("people")}
+          />
+          <SettingsMenuRow
+            icon={<KeyRound className="size-4" />}
+            title="MCP erişimi"
+            subtitle="Claude, Cursor ve Antigravity bağlantıları"
+            onClick={() => setSub("mcp")}
+          />
+        </div>
+      </div>
+
       <SourceLink />
+
+      {/* Slide-over sub-screens */}
+      {sub === "account" && (
+        <SettingsSlideOver title="Hesap ve güvenlik" icon={<UserCog className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <div className="space-y-5 rounded-lg border bg-card p-4">
+            <AvatarEditor />
+            <div className="border-t pt-4">
+              <PasswordForm />
+            </div>
+          </div>
+        </SettingsSlideOver>
+      )}
+      {sub === "categories" && (
+        <SettingsSlideOver title="Kategoriler" icon={<Tag className="size-4 text-muted-foreground" />} badge={`(${activeCatCount})`} onClose={() => setSub(null)}>
+          <CategoriesContent />
+        </SettingsSlideOver>
+      )}
+      {sub === "birthdays" && (
+        <SettingsSlideOver
+          title="Doğum günleri"
+          icon={<Cake className="size-4 text-pink-500" />}
+          badge={`(${state.birthdays.length})`}
+          onClose={() => setSub(null)}
+        >
+          <BirthdaysContent />
+        </SettingsSlideOver>
+      )}
+      {sub === "notifications" && (
+        <SettingsSlideOver title="Bildirimler" icon={<Bell className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <NotificationsContent />
+        </SettingsSlideOver>
+      )}
+      {sub === "people" && (
+        <SettingsSlideOver title="Kişiler ve davetler" icon={<Users className="size-4 text-muted-foreground" />} badge={`(${state.users.length})`} onClose={() => setSub(null)}>
+          <PeopleSection embedded />
+        </SettingsSlideOver>
+      )}
+      {sub === "mcp" && (
+        <SettingsSlideOver title="MCP erişimi" icon={<KeyRound className="size-4 text-muted-foreground" />} onClose={() => setSub(null)}>
+          <McpTokensSection embedded />
+        </SettingsSlideOver>
+      )}
     </div>
   );
 }

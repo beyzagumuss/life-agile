@@ -35,7 +35,7 @@ export function ProgressBar({ e }: { e: EpicSummary }) {
       </div>
       <p className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
         <span>
-          {e.doneCount}/{e.taskCount} görev{bySp && ` · ${fmtSp(e.doneSp)}/${fmtSp(e.totalSp)} SP`}
+          {e.doneCount}/{e.taskCount} görev{bySp && ` · ${fmtSp(e.doneSp)}/${fmtSp(e.totalSp)} Efor`}
         </span>
         <span>%{pct}</span>
       </p>

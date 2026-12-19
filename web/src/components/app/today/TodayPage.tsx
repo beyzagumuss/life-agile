@@ -1,27 +1,29 @@
-// "Bugün" page (openwiki/today.md): list or time view of today. Client only (the motivation line is shared with Takvim).
-// Day items, the hour grid and its drag and drop are shared with the day wizards (lib/day.ts, DayTimeline.tsx).
-import { DndContext } from "@dnd-kit/core";
-import type { BadHabit, Task } from "@shared/types.ts";
-import { CalendarClock, CalendarPlus, CircleCheck, Clock, Flag, GripVertical, List, Plus, Sun } from "lucide-react";
-import { useState } from "react";
+// "Bugün" page (openwiki/today.md): list or time view of today.
+// Time view uses the same shared CalendarGrid component as Takvim.
+import type { BadHabit, MarkStatus, Task } from "@shared/types.ts";
+import { AlertCircle, CalendarClock, CalendarPlus, CircleCheck, Clock, Flag, GripVertical, List, Plus, Sun } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { api } from "@/lib/api";
 import { fmt, longDate, shortDate } from "@/lib/dates";
 import { onDay, useDayData } from "@/lib/day";
+import { useHolidays } from "@/lib/holidays";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { SlotPanel, type Slot } from "../calendar/CalendarDialogs";
+import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "../calendar/CalendarDialogs";
+import { CalendarGrid, type GridItem, type MovePatch } from "../calendar/CalendarGrid";
+import { isUnmarked, nowMinutes } from "../calendar/eventMeta";
 import { Assignees, CategoryDot, EmptyState, fmtSp, PageToolbar, SpBadge, ViewTabs } from "../common";
 import { usePanel } from "../DetailPanel";
 import { MotivationBanner } from "../MotivationBanner";
 import { useTaskDialog } from "../TaskDialog";
-import { DragBox, DragCard, ItemRow, TimeView, useDayDnd, useOpenItem } from "./DayTimeline";
+import { ItemRow, useOpenItem } from "./DayTimeline";
 
 type Mode = "list" | "time";
 const MODE_KEY = "la.todayMode";
 
-/** Time view (default) or list view; remembered on this device. */
 function useMode(): [Mode, (m: Mode) => void] {
   const [mode, setMode] = useState<Mode>(() => {
     try {
@@ -63,21 +65,138 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void 
 }
 
 export default function TodayPage() {
-  const { state } = useStore();
+  const { state, dispatch } = useStore();
   const { openTask, openNew } = useTaskDialog();
   const panel = usePanel();
   const today = state.today;
   const [mode, setMode] = useMode();
   const [slot, setSlot] = useState<Slot | null>(null);
+  const [showUnmarked, setShowUnmarked] = useState(false);
+  const [nowMin, setNowMin] = useState(nowMinutes);
   const day = useDayData(today);
   const { items, candidates, habitsToAdd } = day;
-  const dnd = useDayDnd(today, day);
+  const holidays = useHolidays(today, today);
   const open = useOpenItem();
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMin(nowMinutes()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Convert day.timeItems into shared GridItem[] (same shape as CalendarPage).
+  const gridItems = useMemo<GridItem[]>(
+    () =>
+      day.timeItems.map((it) => {
+        if (it.kind === "part") {
+          return {
+            key: it.key,
+            kind: "block",
+            date: today,
+            endDate: it.start ? null : it.block.endDate,
+            startTime: it.start,
+            endTime: it.end,
+            startMin: it.startMin,
+            endMin: it.endMin,
+            status: it.status,
+            block: it.block,
+            task: it.task,
+            segment: it.clipped,
+          };
+        }
+        if (it.kind === "event") {
+          return {
+            key: it.key,
+            kind: "event",
+            date: today,
+            endDate: it.start ? null : it.event.endDate,
+            startTime: it.start,
+            endTime: it.end,
+            startMin: it.startMin,
+            endMin: it.endMin,
+            status: it.status,
+            event: it.event,
+            segment: it.clipped,
+          };
+        }
+        return {
+          key: it.key,
+          kind: "habit",
+          date: today,
+          endDate: it.start ? null : it.log.endDate,
+          startTime: it.start,
+          endTime: it.end,
+          startMin: it.startMin,
+          endMin: it.endMin,
+          status: it.status,
+          log: it.log,
+          habit: it.habit,
+          segment: it.clipped,
+        };
+      }),
+    [day.timeItems, today],
+  );
+
+  const unmarked = useMemo(
+    () =>
+      gridItems.filter((i) => {
+        if (i.kind === "habit") return i.habit.kind === "good" && isUnmarked(i.log, state.today, nowMin);
+        if (i.kind === "event") return isUnmarked(i.event, state.today, nowMin);
+        return isUnmarked(i.block, state.today, nowMin);
+      }),
+    [gridItems, state.today, nowMin],
+  );
+  const unmarkedKeys = useMemo(() => new Set(unmarked.map((i) => i.key)), [unmarked]);
+
+  const openGridItem = (it: GridItem) => {
+    if (it.kind === "block") openTask(it.task.id, { blockId: it.block.id });
+    else if (it.kind === "habit") panel.open({ kind: "habit", draft: { ...it.log } });
+    else if (it.event.ordinary) panel.open({ kind: "ordinary", draft: { ...it.event } });
+    else panel.open({ kind: "event", draft: { ...it.event } });
+  };
+
+  const moveGridItem = (it: GridItem, patch: MovePatch) => {
+    if (it.kind === "block") {
+      const t = state.tasks[it.task.id];
+      if (t) {
+        const blocks = t.blocks.map((b) => (b.id === it.block.id ? { ...b, ...patch, endDate: patch.endDate ?? null } : b));
+        dispatch({ type: "task", task: { ...t, blocks } });
+      }
+      void api.patch(`/api/blocks/${it.block.id}`, patch);
+    } else if (it.kind === "habit") {
+      day.moveHabit(it.log, patch);
+    } else {
+      day.moveEvent(it.event, patch);
+    }
+  };
+
+  const markGridItem = (it: GridItem, status: MarkStatus) => {
+    if (it.kind === "block") {
+      const t = state.tasks[it.task.id];
+      if (t) {
+        const blocks = t.blocks.map((b) => (b.id === it.block.id ? { ...b, status } : b));
+        dispatch({ type: "task", task: { ...t, blocks } });
+      }
+      void api.patch(`/api/blocks/${it.block.id}`, { status });
+    } else if (it.kind === "habit") {
+      day.mark({ key: it.key, kind: "habit", start: it.startTime, end: it.endTime, status: it.status, log: it.log, habit: it.habit }, status);
+    } else {
+      day.mark({ key: it.key, kind: "event", start: it.startTime, end: it.endTime, status: it.status, event: it.event }, status);
+    }
+  };
+
+  const handleDropExternal = (kind: "task" | "habit", id: number, target: { date: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
+    if (kind === "task") {
+      const t = state.tasks[id];
+      if (t) void day.takeTask(t, target.startTime ? target : undefined);
+    } else {
+      const h = state.habits.find((x) => x.id === id);
+      if (h) void day.planHabit(h, target.startTime ? target : undefined);
+    }
+  };
 
   const dueOrLate = candidates.filter((t) => t.dueDate && t.dueDate <= today);
   const rest = candidates.filter((t) => !(t.dueDate && t.dueDate <= today));
 
-  // Today's SP: each task once.
   const todayTasks = [...new Set(items.flatMap((i) => (i.kind === "part" ? [i.task.id] : [])))].map((id) => state.tasks[id]).filter((t): t is Task => !!t);
   const plannedSp = todayTasks.reduce((s, t) => s + (t.sp ?? 0), 0);
   const doneSp = todayTasks
@@ -89,16 +208,17 @@ export default function TodayPage() {
     const next = t.blocks.filter((b) => b.status === "planned" && b.date > today).sort((a, b) => a.date.localeCompare(b.date))[0];
     const late = t.dueDate && t.dueDate < today;
     return (
-      <DragBox
+      <div
         key={t.id}
-        id={`task:${t.id}`}
-        disabled={mode !== "time"}
+        draggable={mode === "time"}
+        onDragStart={(e) => e.dataTransfer.setData("text/task-id", String(t.id))}
         role="button"
         tabIndex={0}
         onClick={() => openTask(t.id)}
         onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}
         className={cn(
           "flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent/40",
+          mode === "time" && "cursor-grab active:cursor-grabbing",
           panel.current?.kind === "task" && panel.current.id === t.id && "ring-2 ring-primary/60",
         )}
       >
@@ -136,16 +256,16 @@ export default function TodayPage() {
         >
           <CalendarPlus className="size-3.5" /> <span className="hidden sm:inline">Bugüne al</span>
         </Button>
-      </DragBox>
+      </div>
     );
   };
 
   const habitRow = (h: BadHabit) => (
-    <DragBox
+    <div
       key={h.id}
-      id={`goodhabit:${h.id}`}
-      disabled={mode !== "time"}
-      className="flex items-center gap-2 rounded-lg border border-dashed bg-card px-2.5 py-1.5"
+      draggable={mode === "time"}
+      onDragStart={(e) => e.dataTransfer.setData("text/habit-id", String(h.id))}
+      className={cn("flex items-center gap-2 rounded-lg border border-dashed bg-card px-2.5 py-1.5", mode === "time" && "cursor-grab active:cursor-grabbing")}
     >
       {mode === "time" && <GripVertical className="-ml-1 size-3.5 shrink-0 text-muted-foreground/60" aria-hidden />}
       <CircleCheck className="size-3.5 shrink-0" style={{ color: h.color }} />
@@ -160,7 +280,7 @@ export default function TodayPage() {
       >
         <CalendarPlus className="size-3.5" /> <span className="hidden sm:inline">Planla</span>
       </Button>
-    </DragBox>
+    </div>
   );
 
   return (
@@ -172,15 +292,20 @@ export default function TodayPage() {
               <Sun className="size-5 text-amber-500" /> {longDate(today)}
             </h2>
             <span className="text-sm text-muted-foreground">
-              {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} SP`}
+              {items.length} iş · {doneCount} işaretli{plannedSp > 0 && ` · ${fmtSp(doneSp)}/${fmtSp(plannedSp)} Efor`}
             </span>
+            {unmarked.length > 0 && (
+              <Button variant="outline" size="sm" className="h-8 border-amber-500/60 text-amber-700 dark:text-amber-400" onClick={() => setShowUnmarked(true)}>
+                <AlertCircle className="size-4" /> İşaretlenmemiş ({unmarked.length})
+              </Button>
+            )}
           </>
         }
         right={
           <>
             <ModeTabs mode={mode} onChange={setMode} />
             <ViewTabs />
-            <Button variant="outline" size="sm" className="h-8" onClick={() => openNew({ date: today, sprintId: state.activeSprint?.id ?? null })}>
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setSlot({ date: today, startTime: null, endTime: null })}>
               <Plus className="size-4" /> Ekle
             </Button>
           </>
@@ -189,64 +314,66 @@ export default function TodayPage() {
 
       <MotivationBanner />
 
-      <DndContext sensors={dnd.sensors} onDragStart={dnd.onDragStart} onDragMove={dnd.onDragMove} onDragEnd={dnd.onDragEnd} onDragCancel={dnd.onDragCancel}>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">Bugün</h3>
-            {items.length === 0 && mode === "list" ? (
-              <EmptyState title="Bugün için plan yok.">
-                <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
-              </EmptyState>
-            ) : mode === "time" ? (
-              <TimeView
-                items={day.timeItems}
-                date={today}
-                open={open}
-                mark={day.mark}
-                gridRef={dnd.gridRef}
-                fromRef={dnd.fromRef}
-                drag={dnd.drag}
-                onSlot={(s) => setSlot(s)}
-              />
-            ) : (
-              <div className="space-y-1.5">
-                {items.map((it) => (
-                  <ItemRow key={it.key} it={it} open={open} mark={day.mark} draggable={false} />
-                ))}
-              </div>
-            )}
-          </section>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Bugün</h3>
+          {items.length === 0 && mode === "list" ? (
+            <EmptyState title="Bugün için plan yok.">
+              <p className="text-xs text-muted-foreground">Sağdaki listeden "Bugüne al" ile görev ekleyin.</p>
+            </EmptyState>
+          ) : mode === "time" ? (
+            <CalendarGrid
+              dates={[today]}
+              items={gridItems}
+              unmarkedKeys={unmarkedKeys}
+              holidays={holidays}
+              nowMin={nowMin}
+              hourPx={52}
+              showDayHeader={false}
+              onOpenItem={openGridItem}
+              onMoveItem={moveGridItem}
+              onMarkItem={markGridItem}
+              onCreateSlot={(s) => setSlot(s)}
+              onDropExternal={handleDropExternal}
+              className="max-h-[calc(100dvh-14rem)]"
+            />
+          ) : (
+            <div className="space-y-1.5">
+              {items.map((it) => (
+                <ItemRow key={it.key} it={it} open={open} mark={day.mark} draggable={false} />
+              ))}
+            </div>
+          )}
+        </section>
 
-          <section className="space-y-2">
-            <h3 className="text-sm font-medium">Alabileceğin görevler</h3>
-            {candidates.length === 0 ? (
-              <EmptyState title="Açık görev yok." />
-            ) : (
-              <div className="space-y-3">
-                {dueOrLate.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-red-500">Son tarihi bugün veya geçmiş ({dueOrLate.length})</p>
-                    {dueOrLate.map(candidateRow)}
-                  </div>
-                )}
-                {rest.length > 0 && (
-                  <div className="space-y-1.5">
-                    {dueOrLate.length > 0 && <p className="text-xs font-medium text-muted-foreground">Diğerleri ({rest.length})</p>}
-                    {rest.map(candidateRow)}
-                  </div>
-                )}
-              </div>
-            )}
-            {habitsToAdd.length > 0 && (
-              <div className="space-y-1.5 pt-2">
-                <h3 className="text-sm font-medium">Alışkanlıklar</h3>
-                {habitsToAdd.map(habitRow)}
-              </div>
-            )}
-          </section>
-        </div>
-        <DragCard drag={dnd.drag} />
-      </DndContext>
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Alabileceğin görevler</h3>
+          {candidates.length === 0 ? (
+            <EmptyState title="Açık görev yok." />
+          ) : (
+            <div className="space-y-3">
+              {dueOrLate.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-red-500">Son tarihi bugün veya geçmiş ({dueOrLate.length})</p>
+                  {dueOrLate.map(candidateRow)}
+                </div>
+              )}
+              {rest.length > 0 && (
+                <div className="space-y-1.5">
+                  {dueOrLate.length > 0 && <p className="text-xs font-medium text-muted-foreground">Diğerleri ({rest.length})</p>}
+                  {rest.map(candidateRow)}
+                </div>
+              )}
+            </div>
+          )}
+          {habitsToAdd.length > 0 && (
+            <div className="space-y-1.5 pt-2">
+              <h3 className="text-sm font-medium">Alışkanlıklar</h3>
+              {habitsToAdd.map(habitRow)}
+            </div>
+          )}
+        </section>
+      </div>
 
       <Dialog open={!!slot} onOpenChange={(o) => !o && setSlot(null)}>
         <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
@@ -264,11 +391,32 @@ export default function TodayPage() {
                 setSlot(null);
                 panel.open({ kind: "event", draft: { ...s } });
               }}
+              onNewOrdinary={() => {
+                const s = slot;
+                setSlot(null);
+                panel.open({ kind: "ordinary", draft: { ...s } });
+              }}
               onNewHabit={(kind) => {
                 const s = slot;
                 setSlot(null);
                 panel.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
               }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showUnmarked} onOpenChange={setShowUnmarked}>
+        <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
+          {showUnmarked && (
+            <UnmarkedPanel
+              items={
+                unmarked.map((i) => ({
+                  ...i,
+                  date: i.kind === "block" ? i.block.date : i.kind === "event" ? i.event.date : i.log.date,
+                })) as UnmarkedItem[]
+              }
+              onChanged={() => setNowMin(nowMinutes())}
             />
           )}
         </DialogContent>

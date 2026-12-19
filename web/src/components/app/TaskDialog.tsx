@@ -7,6 +7,7 @@ import { WhenProp } from "./ItemFields";
 import { Button } from "@/components/ui/button";
 import { EventForm, type EventDraft } from "./calendar/EventDialog";
 import { HabitLogForm, type HabitLogDraft } from "./calendar/HabitLogForm";
+import { OrdinaryForm, type OrdinaryDraft } from "./calendar/OrdinaryForm";
 import { PanelProvider, PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle, usePanel, type PanelContent } from "./DetailPanel";
 import { EpicDetail } from "./epics/EpicDetail";
 import { Textarea } from "@/components/ui/textarea";
@@ -57,7 +58,10 @@ export function renderPanelContent(c: PanelContent, close: () => void): ReactNod
     case "newTask":
       return <NewTask draft={c.draft as TaskDraft} onClose={close} />;
     case "event":
+      if ((c.draft as { ordinary?: boolean }).ordinary) return <OrdinaryForm draft={c.draft as OrdinaryDraft} onClose={close} />;
       return <EventForm draft={c.draft as EventDraft} onClose={close} />;
+    case "ordinary":
+      return <OrdinaryForm draft={c.draft as OrdinaryDraft} onClose={close} />;
     case "habit":
       return <HabitLogForm draft={c.draft as HabitLogDraft} onClose={close} />;
     case "epic":

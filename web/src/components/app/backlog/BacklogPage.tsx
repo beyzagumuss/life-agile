@@ -84,7 +84,7 @@ export default function BacklogPage() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {tasks.length} görev · {fmtSp(sumSp(tasks))} SP ·{" "}
+        {tasks.length} görev · {fmtSp(sumSp(tasks))} Efor ·{" "}
         {mode === "smart" ? "Öncelik ve son tarihe göre sıralı." : "Sürükleyerek sırala."}
       </p>
       {tasks.length === 0 ? (

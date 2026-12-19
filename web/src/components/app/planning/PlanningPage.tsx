@@ -4,7 +4,7 @@ import type { PlanningStep } from "@shared/types.ts";
 import { CalendarClock, Check, Pencil, Rocket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { fmt, shortDate } from "@/lib/dates";
+import { fmt, shortDate, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { STEP_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -63,10 +63,10 @@ function ScheduledPlan() {
 
   const startNow = async () => {
     const ok = await ask({
-      title: `Sprint ${planned.number} şimdi başlasın mı?`,
+      title: `${weekLabel(planned)} şimdi başlasın mı?`,
       description: active
-        ? `Sprint ${active.number} şimdi kapanır. Sonradan eklenen bitmemiş görevler backloga döner.`
-        : "Sprint hemen başlar.",
+        ? `${weekLabel(active)} şimdi kapanır. Sonradan eklenen bitmemiş görevler backloga döner.`
+        : "Yeni hafta hemen başlar.",
       confirmText: "Şimdi başlat",
       destructive: false,
     });
@@ -95,16 +95,16 @@ function ScheduledPlan() {
             <CalendarClock className="size-5" />
           </span>
           <div>
-            <h2 className="font-semibold">Sprint {planned.number} planlandı</h2>
+            <h2 className="font-semibold">{weekLabel(planned)} planlandı</h2>
             <p className="text-sm text-muted-foreground">
-              {shortDate(planned.startDate)} – {shortDate(planned.endDate)} · {tasks.length} görev · {fmtSp(sumSp(tasks))} SP
+              {shortDate(planned.startDate)} – {shortDate(planned.endDate)} · {tasks.length} görev · {fmtSp(sumSp(tasks))} Efor
             </p>
           </div>
         </div>
         {planned.goal && <p className="text-sm">🎯 {planned.goal}</p>}
         <p className="rounded-md bg-muted/60 p-3 text-sm">
           <b>{fmt(planned.startDate, "d MMMM EEEE")} 00:00</b>'da kendiliğinden başlar.
-          {active && ` O zamana kadar Sprint ${active.number} sürer; devreden görevler board'da kalır.`}
+          {active && ` O zamana kadar ${weekLabel(active)} sürer; devreden görevler board'da kalır.`}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -134,9 +134,9 @@ export default function PlanningPage() {
     return (
       <EmptyState title="Açık planlama yok.">
         <p className="max-w-sm text-sm text-muted-foreground">
-          Sprint bitimine doğru planlamayı başlatın. Önce retro, sonra grooming ve estimation yapılır.
+          Hafta bitimine doğru planlamayı başlatın. Önce değerlendirme, sonra görev seçimi ve puanlama yapılır.
         </p>
-        <Button onClick={start}>{state.activeSprint ? "Sprinti kapat ve planla" : "İlk sprinti planla"}</Button>
+        <Button onClick={start}>{state.activeSprint ? "Haftayı kapat ve planla" : "İlk haftayı planla"}</Button>
       </EmptyState>
     );
   }
@@ -159,7 +159,7 @@ export default function PlanningPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h2 className="font-semibold">Sprint {planned.number} planlaması</h2>
+          <h2 className="font-semibold">{weekLabel(planned)} planlaması</h2>
           <p className="text-sm text-muted-foreground">
             {shortDate(planned.startDate)} – {shortDate(planned.endDate)}
           </p>

@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { shortDate } from "@/lib/dates";
 import { useConfirm } from "../ConfirmDialog";
 
-export function McpTokensSection() {
+export function McpTokensSection({ embedded = false }: { embedded?: boolean }) {
   const confirm = useConfirm();
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null);
@@ -73,13 +73,15 @@ export function McpTokensSection() {
   );
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
+    <section className={embedded ? "space-y-4" : "space-y-3 rounded-lg border p-4"}>
       <div>
-        <h3 className="flex items-center gap-1.5 font-medium">
-          <KeyRound className="size-4" /> MCP Erişimi
-        </h3>
+        {!embedded && (
+          <h3 className="flex items-center gap-1.5 font-medium">
+            <KeyRound className="size-4" /> MCP Erişimi
+          </h3>
+        )}
         <p className="text-xs text-muted-foreground">
-          Claude, Cursor veya Antigravity gibi istemciler bu uç üzerinden görev, takvim, alışkanlık ve sprint verilerine erişir. Kalıcı silme ve sprint kapatma kapalıdır.
+          Claude, Cursor veya Antigravity gibi istemciler bu uç üzerinden görev, takvim, alışkanlık ve hafta verilerine erişir. Kalıcı silme ve hafta kapatma kapalıdır.
         </p>
       </div>
 

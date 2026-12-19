@@ -11,10 +11,13 @@ import {
   busyHours,
   createEvent,
   createEventRule,
+  createOrdinaryPreset,
+  deleteOrdinaryPreset,
   getEvent,
   getEventRule,
   listEventRules,
   listEvents,
+  listOrdinaryPresets,
   materializeEvents,
   syncFutureEvents,
   updateEvent,
@@ -71,7 +74,9 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     if (!title) throw new HttpError(400, "title required");
     const date = v.date(b.date, "date");
     if (!date) throw new HttpError(400, "date required");
-    const kind = KINDS.includes(b.kind) ? (b.kind as EventKind) : "other";
+    const ordinary = !!b.ordinary;
+    const kind = ordinary ? "other" : KINDS.includes(b.kind) ? (b.kind as EventKind) : "other";
+    const status = b.status && ["planned", "done", "missed"].includes(b.status) ? b.status : undefined;
     const input = {
       title,
       note: v.str(b.note ?? "", "note", 5000),
@@ -81,7 +86,9 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       startTime: v.time(b.startTime, "startTime"),
       endTime: v.time(b.endTime, "endTime"),
       attendeeIds: attendees(db, b.attendeeIds ?? [c.get("user").id]),
-      sp: v.points(b.sp, "sp"),
+      sp: ordinary ? null : v.points(b.sp, "sp"),
+      ordinary,
+      ...(status ? { status } : {}),
     };
     const userId = c.get("user").id;
     let created: number[];
@@ -127,6 +134,7 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
       patch.status = b.status;
     }
     if ("attendeeIds" in b) patch.attendeeIds = attendees(db, b.attendeeIds);
+    if ("ordinary" in b) patch.ordinary = !!b.ordinary;
     if ("sp" in b) patch.sp = v.points(b.sp, "sp");
     const ev = updateEvent(db, id, patch);
     emit(c, "calendarEvent.upsert", ev);
@@ -289,6 +297,23 @@ export function calendarRoutes(db: DB): Hono<AppEnv> {
     emit(c, "recurring.changed", listRules(db));
     logActivity(db, c, "create", "recurring", ruleId, `"${shortTitle(task)}" görevini tekrarlayana çevirdi`);
     return c.json({ rule: getRule(db, ruleId), linked }, 201);
+  });
+
+  // Reusable presets for ordinary daily activities ("Günlük iş").
+  app.get("/ordinary-presets", (c) => c.json(listOrdinaryPresets(db)));
+  app.post("/ordinary-presets", async (c) => {
+    const b = await body(c);
+    const name = v.str(b.name, "name", 80);
+    if (!name) throw new HttpError(400, "name required");
+    const preset = createOrdinaryPreset(db, name);
+    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db));
+    return c.json(preset, 201);
+  });
+  app.delete("/ordinary-presets/:id", (c) => {
+    const id = idParam(c);
+    if (!deleteOrdinaryPreset(db, id)) throw new HttpError(404, "not found");
+    emit(c, "ordinaryPresets.changed", listOrdinaryPresets(db));
+    return c.json({ ok: true });
   });
 
   return app;

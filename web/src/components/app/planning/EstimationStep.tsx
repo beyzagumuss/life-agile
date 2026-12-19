@@ -120,7 +120,7 @@ function RecurringRow({ ruleId, tasks }: { ruleId: number; tasks: Task[] }) {
         <Repeat className="size-3.5 text-muted-foreground" />
         <span>{rule?.title ?? tasks[0]?.title}</span>
         <span className="text-xs text-muted-foreground">
-          {tasks.length}× · toplam {fmtSp((sp ?? 0) * tasks.length)} SP
+          {tasks.length}× · toplam {fmtSp((sp ?? 0) * tasks.length)} Efor
         </span>
         <OwnerChip ids={tasks[0]?.assigneeIds ?? []} className="ml-auto sm:ml-2" />
       </div>
@@ -144,8 +144,8 @@ function CapacityPanel({ sprint }: { sprint: Sprint }) {
       </div>
       {team && (
         <p className="rounded-md bg-muted/60 px-3 py-2 text-xs">
-          <b>Birlikte</b> sprint başına ortalama <b>{fmtSp(team.all)} SP</b> bitirdiniz ({team.count} sprint) · son 3 sprint{" "}
-          {fmtSp(team.last3)} SP · en iyi {fmtSp(team.best)} SP
+          <b>Birlikte</b> sprint başına ortalama <b>{fmtSp(team.all)} Efor</b> bitirdiniz ({team.count} sprint) · son 3 sprint{" "}
+          {fmtSp(team.last3)} Efor · en iyi {fmtSp(team.best)} Efor
         </p>
       )}
       {state.users.map((u) => {
@@ -177,20 +177,20 @@ function CapacityPanel({ sprint }: { sprint: Sprint }) {
                   }}
                   onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
                 />
-                SP
+                Efor
               </label>
               {split && (split.event.planned > 0 || split.habit.planned > 0) && (
                 <span className="w-full text-xs text-muted-foreground">
-                  {[split.event.planned > 0 && `Etkinlikler: ${fmtSp(split.event.planned)} SP`, split.habit.planned > 0 && `Alışkanlıklar: ${fmtSp(split.habit.planned)} SP`]
+                  {[split.event.planned > 0 && `Etkinlikler: ${fmtSp(split.event.planned)} Efor`, split.habit.planned > 0 && `Alışkanlıklar: ${fmtSp(split.habit.planned)} Efor`]
                     .filter(Boolean)
                     .join(" · ")}{" "}
                   · görevlere kalan{" "}
-                  <b className="text-foreground">{fmtSp(Math.max(0, target - split.event.planned - split.habit.planned))} SP</b>
+                  <b className="text-foreground">{fmtSp(Math.max(0, target - split.event.planned - split.habit.planned))} Efor</b>
                 </span>
               )}
               {past && (
                 <span className="w-full text-xs text-muted-foreground">
-                  Geçmiş: ortalama <b className="text-foreground">{fmtSp(past.all)} SP</b> · son 3 sprint {fmtSp(past.last3)} · en iyi{" "}
+                  Geçmiş: ortalama <b className="text-foreground">{fmtSp(past.all)} Efor</b> · son 3 sprint {fmtSp(past.last3)} · en iyi{" "}
                   {fmtSp(past.best)}
                 </span>
               )}
@@ -199,7 +199,7 @@ function CapacityPanel({ sprint }: { sprint: Sprint }) {
                   className="w-full text-left text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                   onClick={() => void api.put(`/api/sprints/${sprint.id}/members/${u.id}`, { targetSp: suggestion })}
                 >
-                  Öneri: {suggestion} SP uygula
+                  Öneri: {suggestion} Efor uygula
                 </button>
               )}
             </div>
@@ -257,7 +257,7 @@ export function EstimationStep() {
       </div>
       <aside className="space-y-4 lg:sticky lg:top-16 lg:self-start">
         <section className="space-y-3 rounded-lg border p-3">
-          <h3 className="font-medium">Planlanan SP / hedef</h3>
+          <h3 className="font-medium">Planlanan Efor / hedef</h3>
           <GoalEditor sprint={planned} />
           <div className="[&>div]:grid-cols-1">
             <SpProgress sprint={planned} tasks={sprintTasks} mode="planned" />

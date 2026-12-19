@@ -2,10 +2,12 @@
 import type {
   Activity,
   BadHabit,
+  Birthday,
   Bootstrap,
   Category,
   Epic,
   FocusLive,
+  OrdinaryPreset,
   Presence,
   RecurringRule,
   ServerEvent,
@@ -26,6 +28,8 @@ export interface State {
   categories: Category[];
   epics: Epic[];
   habits: BadHabit[];
+  ordinaryPresets: OrdinaryPreset[];
+  birthdays: Birthday[];
   activeSprint: Sprint | null;
   plannedSprint: Sprint | null;
   tasks: Record<number, Task>;
@@ -51,6 +55,8 @@ type Action =
   | { type: "epic"; epic: Epic }
   | { type: "epicDelete"; id: number }
   | { type: "habits"; list: BadHabit[] }
+  | { type: "ordinaryPresets"; list: OrdinaryPreset[] }
+  | { type: "birthdays"; list: Birthday[] }
   | { type: "users"; list: User[] }
   | { type: "rules"; list: RecurringRule[] }
   | { type: "presence"; p: Presence }
@@ -67,6 +73,8 @@ const initial: State = {
   categories: [],
   epics: [],
   habits: [],
+  ordinaryPresets: [],
+  birthdays: [],
   activeSprint: null,
   plannedSprint: null,
   tasks: {},
@@ -95,6 +103,8 @@ function reducer(s: State, a: Action): State {
         categories: d.categories,
         epics: d.epics,
         habits: d.habits,
+        ordinaryPresets: d.ordinaryPresets ?? [],
+        birthdays: d.birthdays ?? [],
         activeSprint: d.activeSprint,
         plannedSprint: d.plannedSprint,
         tasks: Object.fromEntries(d.tasks.map((t) => [t.id, t])),
@@ -125,6 +135,10 @@ function reducer(s: State, a: Action): State {
       return { ...s, epics: s.epics.filter((e) => e.id !== a.id) };
     case "habits":
       return { ...s, habits: a.list };
+    case "ordinaryPresets":
+      return { ...s, ordinaryPresets: a.list };
+    case "birthdays":
+      return { ...s, birthdays: a.list };
     case "users":
       return { ...s, users: a.list, me: a.list.find((u) => u.id === s.me?.id) ?? s.me };
     case "rules":
@@ -226,6 +240,12 @@ export function StoreProvider({ page, children }: { page: string; children: Reac
           break;
         case "habit.changed":
           if (Array.isArray(ev.data)) dispatch({ type: "habits", list: ev.data });
+          break;
+        case "ordinaryPresets.changed":
+          if (Array.isArray(ev.data)) dispatch({ type: "ordinaryPresets", list: ev.data });
+          break;
+        case "birthdays.changed":
+          if (Array.isArray(ev.data)) dispatch({ type: "birthdays", list: ev.data });
           break;
         case "category.changed":
           if (Array.isArray(ev.data)) dispatch({ type: "categories", list: ev.data });

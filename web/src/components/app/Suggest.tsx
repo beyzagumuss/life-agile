@@ -101,4 +101,4 @@ export function SuggestLine({ applied = [], chips = [], basedOn = [] }: { applie
   );
 }
 
-export const spLabel = (sp: number) => `${fmtSp(sp)} SP`;
+export const spLabel = (sp: number) => `${fmtSp(sp)} Efor`;

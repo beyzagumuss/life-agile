@@ -26,7 +26,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
-import { fmt, relativeTime, shortDate } from "@/lib/dates";
+import { fmt, relativeTime, shortDate, weekLabel } from "@/lib/dates";
 import { PAGE_LABEL, STEP_LABEL } from "@/lib/strings";
 import { usePartner, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -191,7 +191,7 @@ function PlanningBanner({ page }: { page: string }) {
     return (
       <a href="/planlama" className="flex items-center justify-between gap-2 border-b bg-muted px-4 py-2 text-sm">
         <span>
-          Sprint {p.number} planlandı · <b>{fmt(p.startDate, "d MMM EEE")} 00:00</b>'da başlar
+          {weekLabel(p)} planlandı · <b>{fmt(p.startDate, "d MMM EEE")} 00:00</b>'da başlar
         </span>
         <span className="font-medium underline underline-offset-2">Planı gör →</span>
       </a>
@@ -203,7 +203,7 @@ function PlanningBanner({ page }: { page: string }) {
       className="flex items-center justify-between gap-2 border-b bg-primary px-4 py-2 text-sm text-primary-foreground"
     >
       <span>
-        Sprint {p.number} planlaması devam ediyor · <b>{STEP_LABEL[p.planningStep]}</b>
+        {weekLabel(p)} planlaması devam ediyor · <b>{STEP_LABEL[p.planningStep]}</b>
       </span>
       <span className="font-medium underline underline-offset-2">Katıl →</span>
     </a>
@@ -290,7 +290,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
   };
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh" style={{ ["--sidebar-w" as string]: collapsed ? "3.5rem" : "14rem" }}>
       {/* Desktop sidebar: full (224 px) or icons only (56 px). */}
       <aside
         className={cn(
@@ -322,7 +322,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
         <FocusSidebar collapsed={collapsed} />
         {sprint && !collapsed && (
           <div className="mt-4 rounded-md border p-2.5 text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">Sprint {sprint.number}</p>
+            <p className="font-medium text-foreground">{weekLabel(sprint)}</p>
             <p>
               {shortDate(sprint.startDate)} – {shortDate(sprint.endDate)}
             </p>

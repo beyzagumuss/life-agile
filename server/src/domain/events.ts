@@ -1,5 +1,5 @@
 // General calendar events (outside sprints) and repeating event rules. See openwiki/calendar.md.
-import type { CalendarEvent, EventKind, EventRule, MarkStatus, RecurringFreq } from "../../../shared/types.ts";
+import type { CalendarEvent, EventKind, EventRule, MarkStatus, OrdinaryPreset, RecurringFreq } from "../../../shared/types.ts";
 import type { DB } from "../db/db.ts";
 import { nowIso, tx } from "../db/db.ts";
 import { insertItem, updateItem } from "../db/items.ts";
@@ -34,6 +34,7 @@ export function mapEvent(r: Row): CalendarEvent {
     ruleId: r.rule_id ?? null,
     attendeeIds: ids(r.attendee_ids),
     sp: r.sp ?? null,
+    ordinary: !!r.ordinary,
     updatedAt: r.updated_at,
   };
 }
@@ -52,7 +53,26 @@ export function mapEventRule(r: Row): EventRule {
     active: !!r.active,
     attendeeIds: ids(r.attendee_ids),
     sp: r.sp ?? null,
+    ordinary: !!r.ordinary,
   };
+}
+
+export function listOrdinaryPresets(db: DB): OrdinaryPreset[] {
+  return (db.prepare("SELECT id, name, archived FROM ordinary_presets WHERE archived = 0 ORDER BY id").all() as Row[]).map((r) => ({
+    id: r.id,
+    name: r.name,
+    archived: !!r.archived,
+  }));
+}
+
+export function createOrdinaryPreset(db: DB, name: string): OrdinaryPreset {
+  const res = db.prepare("INSERT INTO ordinary_presets (name) VALUES (?)").run(name);
+  return { id: Number(res.lastInsertRowid), name, archived: false };
+}
+
+export function deleteOrdinaryPreset(db: DB, id: number): boolean {
+  const res = db.prepare("UPDATE ordinary_presets SET archived = 1 WHERE id = ?").run(id);
+  return res.changes > 0;
 }
 
 export function getEvent(db: DB, id: number): CalendarEvent | null {
@@ -87,20 +107,27 @@ export interface EventInput {
   attendeeIds: number[];
   /** SP of the event (each attendee spends it); for a rule, the default of each occurrence. */
   sp?: number | null;
+  /** Ordinary daily activity: always zero SP, excluded from busy hours and metrics. */
+  ordinary?: boolean;
+  /** Optional initial mark status (defaults to "planned"). */
+  status?: MarkStatus;
 }
 
 /** Events use the same span rules as task parts (cleanSpan in blocks.ts). */
 export const cleanEventSpan = cleanSpan;
 
 export function createEvent(db: DB, input: EventInput, userId: number, ruleId: number | null = null): CalendarEvent {
+  const ordinary = !!input.ordinary;
+  const kind: EventKind = ordinary ? "other" : input.kind;
+  const sp = ordinary ? null : input.sp;
   const span = ruleId ? cleanTimes(input.startTime, input.endTime) : null;
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(input.date, input.endDate, input.startTime, input.endTime);
   const now = nowIso();
   return tx(db, () => {
-    const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end, sp: input.sp }, now);
+    const itemId = insertItem(db, "event", { date: input.date, endDate, startTime: start, endTime: end, status: input.status ?? "planned", sp }, now);
     const res = db
-      .prepare("INSERT INTO calendar_events (item_id, title, note, kind, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(itemId, input.title, input.note, input.kind, ruleId, ruleId ? input.date : null, userId);
+      .prepare("INSERT INTO calendar_events (item_id, title, note, kind, ordinary, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(itemId, input.title, input.note, kind, ordinary ? 1 : 0, ruleId, ruleId ? input.date : null, userId);
     const id = Number(res.lastInsertRowid);
     setAttendees(db, "calendar_event_attendees", id, input.attendeeIds);
     return getEvent(db, id)!;
@@ -115,11 +142,14 @@ export function updateEvent(
   const prev = getEvent(db, id);
   if (!prev) return null;
   const next = { ...prev, ...patch };
+  const ordinary = !!next.ordinary;
+  const kind: EventKind = ordinary ? "other" : next.kind;
+  const sp = ordinary ? null : (next.sp ?? null);
   const span = prev.ruleId ? cleanTimes(next.startTime, next.endTime) : null;
   const { endDate, start, end } = span ? { endDate: null, ...span } : cleanEventSpan(next.date, next.endDate, next.startTime, next.endTime);
   tx(db, () => {
-    db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ? WHERE id = ?").run(next.title, next.note, next.kind, id);
-    updateItem(db, "event", id, { date: next.date, endDate, startTime: start, endTime: end, status: next.status, sp: next.sp ?? null });
+    db.prepare("UPDATE calendar_events SET title = ?, note = ?, kind = ?, ordinary = ? WHERE id = ?").run(next.title, next.note, kind, ordinary ? 1 : 0, id);
+    updateItem(db, "event", id, { date: next.date, endDate, startTime: start, endTime: end, status: next.status, sp });
     if (patch.attendeeIds) setAttendees(db, "calendar_event_attendees", id, patch.attendeeIds);
   });
   return getEvent(db, id);
@@ -132,14 +162,17 @@ export interface EventRuleInput extends Omit<EventInput, "date"> {
 }
 
 export function createEventRule(db: DB, input: EventRuleInput, userId: number): EventRule {
+  const ordinary = !!input.ordinary;
+  const kind: EventKind = ordinary ? "other" : input.kind;
+  const sp = ordinary ? null : (input.sp ?? null);
   const { start, end } = cleanTimes(input.startTime, input.endTime);
   return tx(db, () => {
     const res = db
       .prepare(
-        `INSERT INTO event_rules (title, note, kind, freq, weekdays_mask, start_time, end_time, start_date, created_by, sp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO event_rules (title, note, kind, ordinary, freq, weekdays_mask, start_time, end_time, start_date, created_by, sp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.title, input.note, input.kind, input.freq, input.weekdaysMask, start, end, input.startDate, userId, input.sp ?? null);
+      .run(input.title, input.note, kind, ordinary ? 1 : 0, input.freq, input.weekdaysMask, start, end, input.startDate, userId, sp);
     const id = Number(res.lastInsertRowid);
     setAttendees(db, "event_rule_attendees", id, input.attendeeIds);
     return getEventRule(db, id)!;
@@ -161,15 +194,15 @@ export function materializeEvents(db: DB, from: string, to: string, onlyRuleId?:
     // Check first, so a skipped occurrence leaves no item row behind.
     const exists = db.prepare("SELECT 1 FROM calendar_events WHERE rule_id = ? AND occurrence_date = ?");
     const insert = db.prepare(
-      "INSERT INTO calendar_events (item_id, title, note, kind, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, NULL)",
+      "INSERT INTO calendar_events (item_id, title, note, kind, ordinary, rule_id, occurrence_date, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
     );
     for (const rule of rules) {
       for (let i = 0; i <= days; i++) {
         const date = addDays(from, i);
         if (date < rule.startDate || !ruleHitsDay(rule, weekdayIndex(date))) continue;
         if (exists.get(rule.id, date)) continue;
-        const itemId = insertItem(db, "event", { date, startTime: rule.startTime, endTime: rule.endTime, sp: rule.sp }, now);
-        const id = Number(insert.run(itemId, rule.title, rule.note, rule.kind, rule.id, date).lastInsertRowid);
+        const itemId = insertItem(db, "event", { date, startTime: rule.startTime, endTime: rule.endTime, sp: rule.ordinary ? null : rule.sp }, now);
+        const id = Number(insert.run(itemId, rule.title, rule.note, rule.kind, rule.ordinary ? 1 : 0, rule.id, date).lastInsertRowid);
         setAttendees(db, "calendar_event_attendees", id, rule.attendeeIds);
         created.push(id);
       }
@@ -246,7 +279,7 @@ export function busyHours(db: DB, userId: number, from: string, to: string): num
     .prepare(
       `SELECT e.date, e.end_date, e.start_time, e.end_time FROM v_calendar_events e
        JOIN calendar_event_attendees a ON a.event_id = e.id AND a.user_id = ?
-       WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed' AND e.sp IS NULL`,
+       WHERE e.date <= ? AND coalesce(e.end_date, e.date) >= ? AND e.status != 'missed' AND e.sp IS NULL AND e.ordinary = 0`,
     )
     .all(userId, to, from) as { date: string; end_date: string | null; start_time: string | null; end_time: string | null }[];
   const minutes = rows.reduce(

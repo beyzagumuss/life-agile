@@ -353,8 +353,8 @@ export function sprintFocus(db: DB, viewerId: number, from: string, to: string, 
   };
 }
 
-export function sharesStats(db: DB, userId: number): boolean {
-  return !!(db.prepare("SELECT share_stats FROM focus_prefs WHERE user_id = ?").get(userId) as Row | undefined)?.share_stats;
+export function sharesStats(_db: DB, _userId: number): boolean {
+  return true;
 }
 
 export function firstFocusDate(db: DB, userId: number): string | null {
