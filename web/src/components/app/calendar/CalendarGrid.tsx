@@ -596,11 +596,14 @@ export function CalendarGrid({
     setDrag(null);
   };
 
-  // Document-level pointer listeners while dragging from all-day cards (pointer capture is on gridRef, fallback here).
+  // Stable ref for window drag listeners so we attach/detach only when a drag starts or ends.
+  const dragHandlersRef = useRef({ move: handlePointerMove, up: finishDrag });
+  dragHandlersRef.current = { move: handlePointerMove, up: finishDrag };
+  const isDragging = drag !== null;
   useEffect(() => {
-    if (!drag) return;
-    const onMoveWin = (e: PointerEvent) => handlePointerMove(e);
-    const onUpWin = () => finishDrag();
+    if (!isDragging) return;
+    const onMoveWin = (e: PointerEvent) => dragHandlersRef.current.move(e);
+    const onUpWin = () => dragHandlersRef.current.up();
     window.addEventListener("pointermove", onMoveWin);
     window.addEventListener("pointerup", onUpWin);
     window.addEventListener("pointercancel", onUpWin);
@@ -609,7 +612,7 @@ export function CalendarGrid({
       window.removeEventListener("pointerup", onUpWin);
       window.removeEventListener("pointercancel", onUpWin);
     };
-  });
+  }, [isDragging]);
 
   const onDrop = (e: React.DragEvent, allDayDate?: string) => {
     e.preventDefault();

@@ -22,11 +22,11 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { fmt, relativeTime, weekLabel } from "@/lib/dates";
+import { relativeTime, weekLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { MarkButtons, timeLabel } from "./calendar/CalendarDialogs";
+import { MarkBanner } from "./calendar/CalendarDialogs";
 import { CategoryDot, EpicMark, UserAvatar } from "./common";
 import { TaskFocusButton } from "./focus/FocusWidget";
 import { DueProp, PeopleProp, SpProp } from "./ItemFields";
@@ -518,15 +518,7 @@ export function TaskView({ id, blockId, onClose }: { id: number; blockId?: numbe
         {/* The calendar part this view was opened from: asks done / not done while it is still planned.
             After marking, the line goes away; the Takvim badge shows the result in color. */}
         {block && block.status === "planned" && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-            <span className="text-sm">
-              <span className="text-muted-foreground">Bu parça · </span>
-              {fmt(block.date, "d MMM EEE")} {timeLabel(block)}
-            </span>
-            <div className="ml-auto">
-              <MarkButtons size="sm" status="planned" onChange={mark} />
-            </div>
-          </div>
+          <MarkBanner label="Bu parça" date={block.date} startTime={block.startTime} endTime={block.endTime} onMark={mark} />
         )}
 
         {/* Other properties as badges, edited on click. */}

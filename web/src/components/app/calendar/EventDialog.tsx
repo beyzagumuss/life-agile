@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import { PanelDescription as DialogDescription, PanelFooter as DialogFooter, PanelHeader as DialogHeader, PanelTitle as DialogTitle } from "../DetailPanel";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { fmt } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { WEEKDAY_SHORT } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { MarkButtons, timeLabel } from "./CalendarDialogs";
+import { MarkBanner } from "./CalendarDialogs";
 import { EVENT_KINDS } from "./eventMeta";
 import { spLabel } from "../common";
 import { useConfirm } from "../ConfirmDialog";
@@ -176,15 +175,7 @@ export function EventForm({ draft, onClose }: { draft: EventDraft; onClose: () =
       </DialogHeader>
       <div className="space-y-4 p-4">
         {editing && d.status === "planned" && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-            <span className="text-sm">
-              <span className="text-muted-foreground">Bu etkinlik · </span>
-              {fmt(d.date, "d MMM EEE")} {timeLabel({ startTime: d.startTime, endTime: d.endTime })}
-            </span>
-            <div className="ml-auto">
-              <MarkButtons size="sm" status="planned" onChange={(s) => void quickMark(s)} />
-            </div>
-          </div>
+          <MarkBanner label="Bu etkinlik" date={d.date} startTime={d.startTime} endTime={d.endTime} onMark={(s) => void quickMark(s)} />
         )}
         <div className="flex flex-wrap gap-1.5">
           <WhenProp

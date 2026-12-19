@@ -1,24 +1,21 @@
 // "Bugün" page (openwiki/today.md): list or time view of today.
-// Time view uses the same shared CalendarGrid component as Takvim.
+// Shares CalendarGrid, SideTaskList, SlotDialog, and UnmarkedDialog with Takvim.
 import type { BadHabit, MarkStatus, Task } from "@shared/types.ts";
-import { AlertCircle, CalendarClock, CalendarPlus, CircleCheck, Clock, Flag, GripVertical, List, Plus, Sun } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, CalendarPlus, CircleCheck, Clock, GripVertical, List, Plus, Sun } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { fmt, longDate, shortDate } from "@/lib/dates";
+import { longDate } from "@/lib/dates";
 import { onDay, useDayData } from "@/lib/day";
 import { useHolidays } from "@/lib/holidays";
 import { useStore } from "@/lib/store";
-import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "../calendar/CalendarDialogs";
+import { SlotDialog, UnmarkedDialog, type Slot } from "../calendar/CalendarDialogs";
 import { CalendarGrid, type GridItem, type MovePatch } from "../calendar/CalendarGrid";
-import { isUnmarked, nowMinutes } from "../calendar/eventMeta";
-import { Assignees, CategoryDot, EmptyState, fmtSp, PageToolbar, SpBadge, ViewTabs } from "../common";
-import { usePanel } from "../DetailPanel";
+import { SideTaskList } from "../calendar/SideTaskList";
+import { computeUnmarked, useNowMinute, useOpenGridItem } from "../calendar/useCalendarPage";
+import { EmptyState, fmtSp, PageToolbar, ViewTabs } from "../common";
 import { MotivationBanner } from "../MotivationBanner";
-import { useTaskDialog } from "../TaskDialog";
 import { ItemRow, useOpenItem } from "./DayTimeline";
 
 type Mode = "list" | "time";
@@ -66,24 +63,17 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void 
 
 export default function TodayPage() {
   const { state, dispatch } = useStore();
-  const { openTask, openNew } = useTaskDialog();
-  const panel = usePanel();
   const today = state.today;
   const [mode, setMode] = useMode();
   const [slot, setSlot] = useState<Slot | null>(null);
   const [showUnmarked, setShowUnmarked] = useState(false);
-  const [nowMin, setNowMin] = useState(nowMinutes);
+  const nowMin = useNowMinute();
+  const openGridItem = useOpenGridItem();
   const day = useDayData(today);
   const { items, candidates, habitsToAdd } = day;
   const holidays = useHolidays(today, today);
-  const open = useOpenItem();
+  const openListItem = useOpenItem();
 
-  useEffect(() => {
-    const t = setInterval(() => setNowMin(nowMinutes()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-
-  // Convert day.timeItems into shared GridItem[] (same shape as CalendarPage).
   const gridItems = useMemo<GridItem[]>(
     () =>
       day.timeItems.map((it) => {
@@ -136,23 +126,8 @@ export default function TodayPage() {
     [day.timeItems, today],
   );
 
-  const unmarked = useMemo(
-    () =>
-      gridItems.filter((i) => {
-        if (i.kind === "habit") return i.habit.kind === "good" && isUnmarked(i.log, state.today, nowMin);
-        if (i.kind === "event") return isUnmarked(i.event, state.today, nowMin);
-        return isUnmarked(i.block, state.today, nowMin);
-      }),
-    [gridItems, state.today, nowMin],
-  );
+  const unmarked = useMemo(() => computeUnmarked(gridItems, state.today, nowMin), [gridItems, state.today, nowMin]);
   const unmarkedKeys = useMemo(() => new Set(unmarked.map((i) => i.key)), [unmarked]);
-
-  const openGridItem = (it: GridItem) => {
-    if (it.kind === "block") openTask(it.task.id, { blockId: it.block.id });
-    else if (it.kind === "habit") panel.open({ kind: "habit", draft: { ...it.log } });
-    else if (it.event.ordinary) panel.open({ kind: "ordinary", draft: { ...it.event } });
-    else panel.open({ kind: "event", draft: { ...it.event } });
-  };
 
   const moveGridItem = (it: GridItem, patch: MovePatch) => {
     if (it.kind === "block") {
@@ -194,71 +169,12 @@ export default function TodayPage() {
     }
   };
 
-  const dueOrLate = candidates.filter((t) => t.dueDate && t.dueDate <= today);
-  const rest = candidates.filter((t) => !(t.dueDate && t.dueDate <= today));
-
   const todayTasks = [...new Set(items.flatMap((i) => (i.kind === "part" ? [i.task.id] : [])))].map((id) => state.tasks[id]).filter((t): t is Task => !!t);
   const plannedSp = todayTasks.reduce((s, t) => s + (t.sp ?? 0), 0);
   const doneSp = todayTasks
     .filter((t) => t.status === "done" || t.blocks.filter((b) => onDay(b, today)).every((b) => b.status === "done"))
     .reduce((s, t) => s + (t.sp ?? 0), 0);
   const doneCount = items.filter((i) => i.status !== "planned").length;
-
-  const candidateRow = (t: Task) => {
-    const next = t.blocks.filter((b) => b.status === "planned" && b.date > today).sort((a, b) => a.date.localeCompare(b.date))[0];
-    const late = t.dueDate && t.dueDate < today;
-    return (
-      <div
-        key={t.id}
-        draggable={mode === "time"}
-        onDragStart={(e) => e.dataTransfer.setData("text/task-id", String(t.id))}
-        role="button"
-        tabIndex={0}
-        onClick={() => openTask(t.id)}
-        onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}
-        className={cn(
-          "flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent/40",
-          mode === "time" && "cursor-grab active:cursor-grabbing",
-          panel.current?.kind === "task" && panel.current.id === t.id && "ring-2 ring-primary/60",
-        )}
-      >
-        {mode === "time" && <GripVertical className="-ml-1 size-3.5 shrink-0 text-muted-foreground/60" aria-hidden />}
-        <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm">{t.title}</p>
-          <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-            {t.priority >= 2 && (
-              <span className={cn("flex items-center gap-0.5", t.priority === 3 ? "text-red-500" : "text-amber-500")}>
-                <Flag className="size-3" /> {PRIORITY_LABEL[t.priority]}
-              </span>
-            )}
-            {t.dueDate && <span className={cn(late && "font-medium text-red-500")}>Son: {shortDate(t.dueDate)}</span>}
-            {next && (
-              <span className="flex items-center gap-0.5">
-                <CalendarClock className="size-3" /> {fmt(next.date, "EEE")} planlı
-              </span>
-            )}
-            {!next && t.blocks.length === 0 && <span>takvimde yok</span>}
-          </p>
-        </div>
-        <SpBadge sp={t.sp} />
-        <Assignees ids={t.assigneeIds} className="hidden sm:flex" />
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 shrink-0 px-2"
-          aria-label="Bugüne al"
-          onClick={(e) => {
-            e.stopPropagation();
-            void day.takeTask(t);
-          }}
-          title={next ? "Planlı günü bugüne taşı" : "Bugüne tüm gün olarak ekle"}
-        >
-          <CalendarPlus className="size-3.5" /> <span className="hidden sm:inline">Bugüne al</span>
-        </Button>
-      </div>
-    );
-  };
 
   const habitRow = (h: BadHabit) => (
     <div
@@ -333,14 +249,14 @@ export default function TodayPage() {
               onOpenItem={openGridItem}
               onMoveItem={moveGridItem}
               onMarkItem={markGridItem}
-              onCreateSlot={(s) => setSlot(s)}
+              onCreateSlot={setSlot}
               onDropExternal={handleDropExternal}
               className="max-h-[calc(100dvh-14rem)]"
             />
           ) : (
             <div className="space-y-1.5">
               {items.map((it) => (
-                <ItemRow key={it.key} it={it} open={open} mark={day.mark} draggable={false} />
+                <ItemRow key={it.key} it={it} open={openListItem} mark={day.mark} draggable={false} />
               ))}
             </div>
           )}
@@ -351,20 +267,27 @@ export default function TodayPage() {
           {candidates.length === 0 ? (
             <EmptyState title="Açık görev yok." />
           ) : (
-            <div className="space-y-3">
-              {dueOrLate.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-red-500">Son tarihi bugün veya geçmiş ({dueOrLate.length})</p>
-                  {dueOrLate.map(candidateRow)}
-                </div>
+            <SideTaskList
+              tasks={candidates}
+              today={today}
+              draggable={mode === "time"}
+              futureOnlyAfterToday
+              renderAction={(t, hasNext) => (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0 px-2"
+                  aria-label="Bugüne al"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void day.takeTask(t);
+                  }}
+                  title={hasNext ? "Planlı günü bugüne taşı" : "Bugüne tüm gün olarak ekle"}
+                >
+                  <CalendarPlus className="size-3.5" /> <span className="hidden sm:inline">Bugüne al</span>
+                </Button>
               )}
-              {rest.length > 0 && (
-                <div className="space-y-1.5">
-                  {dueOrLate.length > 0 && <p className="text-xs font-medium text-muted-foreground">Diğerleri ({rest.length})</p>}
-                  {rest.map(candidateRow)}
-                </div>
-              )}
-            </div>
+            />
           )}
           {habitsToAdd.length > 0 && (
             <div className="space-y-1.5 pt-2">
@@ -375,52 +298,8 @@ export default function TodayPage() {
         </section>
       </div>
 
-      <Dialog open={!!slot} onOpenChange={(o) => !o && setSlot(null)}>
-        <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
-          {slot && (
-            <SlotPanel
-              slot={slot}
-              onClose={() => setSlot(null)}
-              onNewTask={() => {
-                const s = slot;
-                setSlot(null);
-                openNew({ date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime, sprintId: state.activeSprint?.id ?? null });
-              }}
-              onNewEvent={() => {
-                const s = slot;
-                setSlot(null);
-                panel.open({ kind: "event", draft: { ...s } });
-              }}
-              onNewOrdinary={() => {
-                const s = slot;
-                setSlot(null);
-                panel.open({ kind: "ordinary", draft: { ...s } });
-              }}
-              onNewHabit={(kind) => {
-                const s = slot;
-                setSlot(null);
-                panel.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showUnmarked} onOpenChange={setShowUnmarked}>
-        <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
-          {showUnmarked && (
-            <UnmarkedPanel
-              items={
-                unmarked.map((i) => ({
-                  ...i,
-                  date: i.kind === "block" ? i.block.date : i.kind === "event" ? i.event.date : i.log.date,
-                })) as UnmarkedItem[]
-              }
-              onChanged={() => setNowMin(nowMinutes())}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <SlotDialog slot={slot} sprintId={state.activeSprint?.id ?? null} onClose={() => setSlot(null)} />
+      <UnmarkedDialog open={showUnmarked} items={unmarked} onClose={() => setShowUnmarked(false)} />
     </div>
   );
 }

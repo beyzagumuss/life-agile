@@ -1,7 +1,7 @@
 // Settings: own password, people and invite links (admin), source link (AGPL-3.0). See openwiki/requirements.md (Accounts).
 import type { Invite } from "@shared/types.ts";
 import { Copy, ExternalLink, KeyRound, Trash2, UserPlus } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ export function PasswordForm() {
   useEffect(() => {
     void api.get<{ hasPassword: boolean }>("/api/me/password").then((r) => setHas(r.hasPassword));
   }, []);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: { preventDefault(): void; currentTarget: HTMLFormElement }) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     if (f.get("password") !== f.get("again")) return toast.error("Şifreler aynı değil.");
@@ -68,7 +68,7 @@ export function PeopleSection({ embedded = false }: { embedded?: boolean }) {
       () => toast.success("Link kopyalandı."),
       () => toast.error("Kopyalanamadı. Linki elle seç."),
     );
-  const create = async (e: FormEvent<HTMLFormElement>) => {
+  const create = async (e: { preventDefault(): void; currentTarget: HTMLFormElement }) => {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);

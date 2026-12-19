@@ -41,6 +41,49 @@ export function birthdayDaysLabel(d: number): string {
   return `${d} gün sonra`;
 }
 
+function DayMonthSelect({
+  day,
+  month,
+  onDayChange,
+  onMonthChange,
+  triggerClass,
+}: {
+  day: string;
+  month: string;
+  onDayChange: (v: string) => void;
+  onMonthChange: (v: string) => void;
+  triggerClass?: string;
+}) {
+  return (
+    <>
+      <Select value={day} onValueChange={onDayChange}>
+        <SelectTrigger size="sm" className={cn("w-20", triggerClass)} aria-label="Gün">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+            <SelectItem key={d} value={String(d)}>
+              {d}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={month} onValueChange={onMonthChange}>
+        <SelectTrigger size="sm" className={cn("w-28", triggerClass)} aria-label="Ay">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {MONTHS.map((m, i) => (
+            <SelectItem key={m} value={String(i + 1)}>
+              {m}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </>
+  );
+}
+
 function BirthdayRow({ b, until, onDelete }: { b: Birthday; until: number; onDelete: () => void }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(b.name);
@@ -68,30 +111,7 @@ function BirthdayRow({ b, until, onDelete }: { b: Birthday; until: number; onDel
     return (
       <form onSubmit={save} className="flex flex-wrap items-center gap-2 bg-muted/30 p-3">
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Kişi adı" className="h-8 min-w-36 flex-1 bg-background" />
-        <Select value={day} onValueChange={setDay}>
-          <SelectTrigger size="sm" className="w-20 bg-background" aria-label="Gün">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-              <SelectItem key={d} value={String(d)}>
-                {d}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={month} onValueChange={setMonth}>
-          <SelectTrigger size="sm" className="w-28 bg-background" aria-label="Ay">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTHS.map((m, i) => (
-              <SelectItem key={m} value={String(i + 1)}>
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <DayMonthSelect day={day} month={month} onDayChange={setDay} onMonthChange={setMonth} triggerClass="bg-background" />
         <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
           Vazgeç
         </Button>
@@ -193,30 +213,7 @@ export function BirthdaysContent() {
         <p className="text-xs font-medium text-muted-foreground">Yeni doğum günü ekle</p>
         <div className="flex flex-wrap gap-2">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Kişi adı (örn. Annem, Ali)" className="h-9 min-w-40 flex-1" />
-          <Select value={day} onValueChange={setDay}>
-            <SelectTrigger size="sm" className="h-9 w-20" aria-label="Gün">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                <SelectItem key={d} value={String(d)}>
-                  {d}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={month} onValueChange={setMonth}>
-            <SelectTrigger size="sm" className="h-9 w-28" aria-label="Ay">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MONTHS.map((m, i) => (
-                <SelectItem key={m} value={String(i + 1)}>
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <DayMonthSelect day={day} month={month} onDayChange={setDay} onMonthChange={setMonth} triggerClass="h-9" />
           <Button type="submit" disabled={!name.trim() || busy}>
             <Plus className="size-4" /> Ekle
           </Button>

@@ -4,12 +4,15 @@ import type { BadHabit, CalendarEvent, HabitKind, HabitLog, MarkStatus, Task, Ta
 import { CalendarHeart, Check, CircleCheck, Coffee, ListPlus, Plus, Search, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { longDate, shortDate } from "@/lib/dates";
+import { fmt, longDate, shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { CategoryDot, SpBadge } from "../common";
+import { usePanel } from "../DetailPanel";
+import { useTaskDialog } from "../TaskDialog";
+import type { GridItem } from "./CalendarGrid";
 import { BLOCK_STATUS_LABEL, kindMeta } from "./eventMeta";
 
 export const timeLabel = (x: { startTime: string | null; endTime: string | null }) =>
@@ -44,6 +47,33 @@ export function MarkButtons({
           Geri al
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Shared top quick-mark bar shown in TaskView, EventForm, OrdinaryForm, and HabitLogForm while status is "planned". */
+export function MarkBanner({
+  label,
+  date,
+  startTime,
+  endTime,
+  onMark,
+}: {
+  label: string;
+  date: string;
+  startTime: string | null;
+  endTime: string | null;
+  onMark: (s: MarkStatus) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+      <span className="text-sm">
+        <span className="text-muted-foreground">{label} · </span>
+        {fmt(date, "d MMM EEE")} {timeLabel({ startTime, endTime })}
+      </span>
+      <div className="ml-auto">
+        <MarkButtons size="sm" status="planned" onChange={onMark} />
+      </div>
     </div>
   );
 }
@@ -219,5 +249,82 @@ export function UnmarkedPanel({ items, onChanged }: { items: UnmarkedItem[]; onC
         })}
       </div>
     </div>
+  );
+}
+
+/** Shared Dialog wrapper for SlotPanel used by CalendarPage and TodayPage. */
+export function SlotDialog({
+  slot,
+  sprintId,
+  onClose,
+}: {
+  slot: Slot | null;
+  sprintId: number | null;
+  onClose: () => void;
+}) {
+  const { openNew } = useTaskDialog();
+  const detail = usePanel();
+  return (
+    <Dialog open={!!slot} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
+        {slot && (
+          <SlotPanel
+            slot={slot}
+            onClose={onClose}
+            onNewTask={() => {
+              const s = slot;
+              onClose();
+              openNew({ date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime, sprintId });
+            }}
+            onNewEvent={() => {
+              const s = slot;
+              onClose();
+              detail.open({ kind: "event", draft: { ...s } });
+            }}
+            onNewOrdinary={() => {
+              const s = slot;
+              onClose();
+              detail.open({ kind: "ordinary", draft: { ...s } });
+            }}
+            onNewHabit={(kind) => {
+              const s = slot;
+              onClose();
+              detail.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
+            }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Shared Dialog wrapper for UnmarkedPanel used by CalendarPage and TodayPage. */
+export function UnmarkedDialog({
+  open,
+  items,
+  onClose,
+  onChanged,
+}: {
+  open: boolean;
+  items: GridItem[];
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
+        {open && (
+          <UnmarkedPanel
+            items={
+              items.map((i) => ({
+                ...i,
+                date: i.kind === "block" ? i.block.date : i.kind === "event" ? i.event.date : i.log.date,
+              })) as UnmarkedItem[]
+            }
+            onChanged={() => onChanged?.()}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

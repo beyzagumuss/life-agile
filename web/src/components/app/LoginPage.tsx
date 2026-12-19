@@ -1,5 +1,5 @@
 // Public auth pages: login (/giris), first-run setup (/kurulum) and invite accept (/davet?t=token).
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -87,7 +87,7 @@ function safeNext(): string {
 function useSubmit(run: (form: FormData) => Promise<string | null>) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (e: { preventDefault(): void; currentTarget: HTMLFormElement }) => {
     e.preventDefault();
     setBusy(true);
     const err = await run(new FormData(e.currentTarget));

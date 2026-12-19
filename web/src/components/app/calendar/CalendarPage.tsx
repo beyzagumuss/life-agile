@@ -1,38 +1,22 @@
-// Week calendar, 24 hours. Uses shared CalendarGrid (same component as Bugün's Zaman view). See openwiki/calendar.md.
+// Week calendar, 24 hours. Uses shared CalendarGrid, SideTaskList, SlotDialog, and UnmarkedDialog. See openwiki/calendar.md.
 import type { CalendarEvent, MarkStatus, Task } from "@shared/types.ts";
-import { AlertCircle, CalendarClock, ChevronLeft, ChevronRight, Flag, GripVertical, PanelRight, Plus } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, PanelRight, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { addDays, fmt, shortDate, weekDates, weekStart } from "@/lib/dates";
+import { addDays, fmt, weekDates, weekStart } from "@/lib/dates";
 import { useHolidays } from "@/lib/holidays";
 import { useCalendarItems } from "@/lib/items";
 import { isActiveWork, matchesView, useStore, type ViewFilter } from "@/lib/store";
-import { PRIORITY_LABEL } from "@/lib/strings";
-import { cn } from "@/lib/utils";
 import { projectTimedSpan } from "@/lib/visualDay";
-import { Assignees, CategoryDot, PageToolbar, SpBadge, ViewTabs } from "../common";
-import { usePanel } from "../DetailPanel";
+import { PageToolbar, ViewTabs } from "../common";
+import { useMedia, usePanel } from "../DetailPanel";
 import { MotivationBanner } from "../MotivationBanner";
 import { compareTasks } from "../TaskCard";
-import { useTaskDialog } from "../TaskDialog";
-import { SlotPanel, UnmarkedPanel, type Slot, type UnmarkedItem } from "./CalendarDialogs";
+import { SlotDialog, UnmarkedDialog, type Slot } from "./CalendarDialogs";
 import { CalendarGrid, type GridItem, type MovePatch } from "./CalendarGrid";
-import { isUnmarked, nowMinutes } from "./eventMeta";
-
-type Panel = { type: "slot"; slot: Slot } | { type: "unmarked" };
-
-function useIsMobile(): boolean {
-  const [m, setM] = useState(() => window.matchMedia("(max-width: 767px)").matches);
-  useEffect(() => {
-    const q = window.matchMedia("(max-width: 767px)");
-    const on = () => setM(q.matches);
-    q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
-  }, []);
-  return m;
-}
+import { SideTaskList } from "./SideTaskList";
+import { computeUnmarked, useNowMinute, useOpenGridItem } from "./useCalendarPage";
 
 function eventMatchesView(e: CalendarEvent, view: ViewFilter): boolean {
   if (view === "all") return true;
@@ -42,14 +26,15 @@ function eventMatchesView(e: CalendarEvent, view: ViewFilter): boolean {
 
 export default function CalendarPage() {
   const { state, dispatch } = useStore();
-  const { openTask, openNew } = useTaskDialog();
   const detail = usePanel();
-  const mobile = useIsMobile();
+  const mobile = useMedia("(max-width: 767px)");
   const baseWeek = state.activeSprint?.startDate ?? weekStart(state.today);
   const [week, setWeek] = useState(baseWeek);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const [showUnmarked, setShowUnmarked] = useState(false);
   const [fetchedTasks, setFetchedTasks] = useState<Task[]>([]);
-  const [nowMin, setNowMin] = useState(nowMinutes);
+  const nowMin = useNowMinute();
+  const openItem = useOpenGridItem();
 
   const dates = weekDates(week);
   // Fetch through next Monday so Sunday's 00:00–03:00 spillover appears at the bottom of Sunday's column.
@@ -75,11 +60,6 @@ export default function CalendarPage() {
   const step = (dir: 1 | -1) => setWeek(addDays(week, 7 * dir));
   const goNow = () => setWeek(baseWeek);
   const v = state.versions;
-
-  useEffect(() => {
-    const t = setInterval(() => setNowMin(nowMinutes()), 60_000);
-    return () => clearInterval(t);
-  }, []);
 
   useEffect(() => {
     void api.get<Task[]>(`/api/calendar?from=${dates[0]}&to=${fetchTo}`).then(setFetchedTasks);
@@ -174,21 +154,7 @@ export default function CalendarPage() {
     return out;
   }, [tasksById, events, habitLogs, state.habits, state.view, week]);
 
-  const unmarked = useMemo(
-    () =>
-      items.filter((i) => {
-        if (i.kind === "habit")
-          return (
-            i.habit.kind === "good" &&
-            (!i.segment || items.find((x) => x.kind === "habit" && x.log.id === i.log.id) === i) &&
-            isUnmarked(i.log, state.today, nowMin)
-          );
-        if (i.kind === "event")
-          return (!i.segment || items.find((x) => x.kind === "event" && x.event.id === i.event.id) === i) && isUnmarked(i.event, state.today, nowMin);
-        return (!i.segment || items.find((x) => x.kind === "block" && x.block.id === i.block.id) === i) && isUnmarked(i.block, state.today, nowMin);
-      }),
-    [items, state.today, nowMin],
-  );
+  const unmarked = useMemo(() => computeUnmarked(items, state.today, nowMin), [items, state.today, nowMin]);
   const unmarkedKeys = useMemo(() => new Set(unmarked.map((i) => i.key)), [unmarked]);
 
   const sprintFor = (date: string): number | null => {
@@ -207,13 +173,6 @@ export default function CalendarPage() {
         matchesView(t, state.view),
     )
     .sort(compareTasks);
-
-  const openItem = (it: GridItem) => {
-    if (it.kind === "block") openTask(it.task.id, { blockId: it.block.id });
-    else if (it.kind === "habit") detail.open({ kind: "habit", draft: { ...it.log } });
-    else if (it.event.ordinary) detail.open({ kind: "ordinary", draft: { ...it.event } });
-    else detail.open({ kind: "event", draft: { ...it.event } });
-  };
 
   const moveLocal = (it: GridItem, patch: MovePatch) => {
     if (it.kind === "block") {
@@ -252,15 +211,11 @@ export default function CalendarPage() {
   };
 
   const handleDropExternal = (kind: "task" | "habit", id: number, target: { date: string; endDate?: string | null; startTime: string | null; endTime: string | null }) => {
-    if (kind === "task") {
-      void api.post(`/api/tasks/${id}/blocks`, target);
-    } else {
-      void api.post("/api/habit-logs", { habitId: id, ...target, status: "planned" });
-    }
+    if (kind === "task") void api.post(`/api/tasks/${id}/blocks`, target);
+    else void api.post("/api/habit-logs", { habitId: id, ...target, status: "planned" });
   };
 
   const weekLabelText = `${fmt(dates[0], "d MMM")} – ${fmt(dates[6], "d MMM yyyy")}`;
-  const closePanel = () => setPanel(null);
 
   return (
     <div className="flex h-[calc(100dvh-10rem)] flex-col gap-3 md:h-[calc(100dvh-6rem-1px)]">
@@ -281,7 +236,7 @@ export default function CalendarPage() {
             </div>
             <span className="text-sm font-medium">{weekLabelText}</span>
             {unmarked.length > 0 && (
-              <Button variant="outline" size="sm" className="h-8 border-amber-500/60 text-amber-700 dark:text-amber-400" onClick={() => setPanel({ type: "unmarked" })}>
+              <Button variant="outline" size="sm" className="h-8 border-amber-500/60 text-amber-700 dark:text-amber-400" onClick={() => setShowUnmarked(true)}>
                 <AlertCircle className="size-4" /> İşaretlenmemiş ({unmarked.length})
               </Button>
             )}
@@ -294,7 +249,7 @@ export default function CalendarPage() {
               variant="outline"
               size="sm"
               className="h-8"
-              onClick={() => setPanel({ type: "slot", slot: { date: dates.includes(state.today) ? state.today : dates[0], startTime: null, endTime: null } })}
+              onClick={() => setSlot({ date: dates.includes(state.today) ? state.today : dates[0], startTime: null, endTime: null })}
             >
               <Plus className="size-4" /> Ekle
             </Button>
@@ -303,7 +258,7 @@ export default function CalendarPage() {
                 variant={sidePanel ? "secondary" : "outline"}
                 size="icon"
                 className="hidden size-8 lg:inline-flex"
-                onClick={() => toggleSidePanel()}
+                onClick={toggleSidePanel}
                 aria-pressed={sidePanel}
                 title={sidePanel ? "Haftanın görevlerini gizle" : "Haftanın görevlerini göster"}
               >
@@ -325,122 +280,26 @@ export default function CalendarPage() {
           onOpenItem={openItem}
           onMoveItem={moveLocal}
           onMarkItem={markLocal}
-          onCreateSlot={(slot) => setPanel({ type: "slot", slot })}
+          onCreateSlot={setSlot}
           onDropExternal={handleDropExternal}
         />
 
-        {!mobile &&
-          sidePanel &&
-          !detail.current &&
-          (() => {
-            const dueOrLate = sideTasks.filter((t) => t.dueDate && t.dueDate <= state.today);
-            const rest = sideTasks.filter((t) => !(t.dueDate && t.dueDate <= state.today));
-            const renderSideTask = (t: Task) => {
-              const next = t.blocks.filter((b) => b.status === "planned" && b.date >= state.today).sort((a, b) => a.date.localeCompare(b.date))[0];
-              const late = !!t.dueDate && t.dueDate < state.today;
-              return (
-                <div
-                  key={t.id}
-                  draggable
-                  role="button"
-                  tabIndex={0}
-                  onDragStart={(e) => e.dataTransfer.setData("text/task-id", String(t.id))}
-                  onClick={() => openTask(t.id)}
-                  onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}
-                  className="flex cursor-grab items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent/40 active:cursor-grabbing"
-                >
-                  <GripVertical className="-ml-1 size-3.5 shrink-0 text-muted-foreground/60" aria-hidden />
-                  <CategoryDot category={state.categories.find((c) => c.id === t.categoryId)} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">{t.title}</p>
-                    <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                      {t.priority >= 2 && (
-                        <span className={cn("flex items-center gap-0.5", t.priority === 3 ? "text-red-500" : "text-amber-500")}>
-                          <Flag className="size-3" /> {PRIORITY_LABEL[t.priority]}
-                        </span>
-                      )}
-                      {t.dueDate && <span className={cn(late && "font-medium text-red-500")}>Son: {shortDate(t.dueDate)}</span>}
-                      {next ? (
-                        <span className="flex items-center gap-0.5">
-                          <CalendarClock className="size-3" /> {fmt(next.date, "EEE")} planlı
-                        </span>
-                      ) : t.blocks.length > 0 ? (
-                        <span>{t.blocks.length} parça</span>
-                      ) : (
-                        <span>takvimde yok</span>
-                      )}
-                      {t.progress > 0 && <span className="tabular-nums">%{t.progress}</span>}
-                    </p>
-                  </div>
-                  <SpBadge sp={t.sp} />
-                  <Assignees ids={t.assigneeIds} />
-                </div>
-              );
-            };
-            return (
-              <aside className="hidden min-h-0 w-72 shrink-0 flex-col gap-2 lg:flex">
-                <h3 className="text-sm font-medium">Haftanın görevleri</h3>
-                {sideTasks.length === 0 && <p className="text-xs text-muted-foreground">Açık görev yok.</p>}
-                <div className="thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-                  {dueOrLate.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="text-xs font-medium text-red-500">Son tarihi bugün veya geçmiş ({dueOrLate.length})</p>
-                      {dueOrLate.map(renderSideTask)}
-                    </div>
-                  )}
-                  {rest.length > 0 && (
-                    <div className="space-y-1.5">
-                      {dueOrLate.length > 0 && <p className="text-xs font-medium text-muted-foreground">Diğerleri ({rest.length})</p>}
-                      {rest.map(renderSideTask)}
-                    </div>
-                  )}
-                </div>
-              </aside>
-            );
-          })()}
+        {!mobile && sidePanel && !detail.current && (
+          <aside className="hidden min-h-0 w-72 shrink-0 flex-col gap-2 lg:flex">
+            <h3 className="text-sm font-medium">Haftanın görevleri</h3>
+            {sideTasks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Açık görev yok.</p>
+            ) : (
+              <div className="thin-scroll min-h-0 flex-1 overflow-y-auto pr-1">
+                <SideTaskList tasks={sideTasks} today={state.today} showProgress />
+              </div>
+            )}
+          </aside>
+        )}
       </div>
 
-      <Dialog open={!!panel} onOpenChange={(o) => !o && closePanel()}>
-        <DialogContent className="thin-scroll max-h-[92dvh] gap-0 overflow-y-auto p-0 sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
-          {panel?.type === "slot" && (
-            <SlotPanel
-              slot={panel.slot}
-              onClose={closePanel}
-              onNewTask={() => {
-                const s = panel.slot;
-                closePanel();
-                openNew({ date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime, sprintId: sprintFor(s.date) });
-              }}
-              onNewEvent={() => {
-                const s = panel.slot;
-                closePanel();
-                detail.open({ kind: "event", draft: { ...s } });
-              }}
-              onNewOrdinary={() => {
-                const s = panel.slot;
-                closePanel();
-                detail.open({ kind: "ordinary", draft: { ...s } });
-              }}
-              onNewHabit={(kind) => {
-                const s = panel.slot;
-                closePanel();
-                detail.open({ kind: "habit", draft: { kind, date: s.date, endDate: s.endDate ?? null, startTime: s.startTime, endTime: s.endTime } });
-              }}
-            />
-          )}
-          {panel?.type === "unmarked" && (
-            <UnmarkedPanel
-              items={
-                unmarked.map((i) => ({
-                  ...i,
-                  date: i.kind === "block" ? i.block.date : i.kind === "event" ? i.event.date : i.log.date,
-                })) as UnmarkedItem[]
-              }
-              onChanged={() => setNowMin(nowMinutes())}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <SlotDialog slot={slot} sprintId={slot ? sprintFor(slot.date) : null} onClose={() => setSlot(null)} />
+      <UnmarkedDialog open={showUnmarked} items={unmarked} onClose={() => setShowUnmarked(false)} />
     </div>
   );
 }

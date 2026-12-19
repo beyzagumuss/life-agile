@@ -1,7 +1,7 @@
 // Settings section for personal MCP API tokens. See openwiki/mcp.md.
 import type { ApiToken } from "@shared/types.ts";
 import { ChevronDown, ChevronRight, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,7 @@ export function McpTokensSection({ embedded = false }: { embedded?: boolean }) {
       () => toast.error("Kopyalanamadı. Metni elle seç."),
     );
 
-  const create = async (e: FormEvent<HTMLFormElement>) => {
+  const create = async (e: { preventDefault(): void; currentTarget: HTMLFormElement }) => {
     e.preventDefault();
     const form = e.currentTarget;
     const f = new FormData(form);
