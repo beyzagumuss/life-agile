@@ -14,9 +14,10 @@ import PlanningPage from "./planning/PlanningPage";
 import RecurringPage from "./recurring/RecurringPage";
 import SettingsPage from "./settings/SettingsPage";
 import VisionPage from "./vision/VisionPage";
+import WorkItemsPage from "./work/WorkItemsPage";
 import { ConfirmProvider } from "./ConfirmDialog";
 
-const PAGES: Record<string, () => React.ReactElement> = {
+const PAGES: Record<string, React.ComponentType> = {
   board: BoardPage,
   calendar: CalendarPage,
   today: TodayPage,
@@ -27,6 +28,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   planning: PlanningPage,
   dashboard: DashboardPage,
   time: TimePage,
+  "work-items": WorkItemsPage,
   settings: SettingsPage,
 };
 

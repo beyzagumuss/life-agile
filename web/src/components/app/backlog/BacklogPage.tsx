@@ -38,12 +38,16 @@ export function SortToggle({ mode, setMode }: { mode: SortMode; setMode: (m: Sor
   );
 }
 
-export default function BacklogPage() {
+export default function BacklogPage({ workOnly = false }: { workOnly?: boolean }) {
   const { state, patchTask } = useStore();
   const { openNew } = useTaskDialog();
   const [mode, setMode] = useSortMode();
   const [category, setCategory] = useState("all");
-  const tasks = useTasks((t) => t.sprintId === null && !t.cancelledAt && (category === "all" || String(t.categoryId) === category), [category]);
+  const tasks = useTasks(
+    (t) => t.sprintId === null && !t.cancelledAt && (!workOnly || t.isWork) && (category === "all" || String(t.categoryId) === category),
+    [category, workOnly],
+  );
+  const draft = workOnly ? { sprintId: null, isWork: true } : { sprintId: null };
   const target = state.plannedSprint ?? state.activeSprint;
 
   const toSprint = (t: Task) =>
@@ -79,7 +83,7 @@ export default function BacklogPage() {
           </SelectContent>
         </Select>
         <SortToggle mode={mode} setMode={setMode} />
-        <Button size="sm" className="ml-auto" onClick={() => openNew({ sprintId: null })}>
+        <Button size="sm" className="ml-auto" onClick={() => openNew(draft)}>
           <Plus className="size-4" /> Görev
         </Button>
       </div>
@@ -88,8 +92,8 @@ export default function BacklogPage() {
         {mode === "smart" ? "Öncelik ve son tarihe göre sıralı." : "Sürükleyerek sırala."}
       </p>
       {tasks.length === 0 ? (
-        <EmptyState title="Backlog boş.">
-          <Button variant="outline" size="sm" onClick={() => openNew({ sprintId: null })}>
+        <EmptyState title={workOnly ? "İş backlog'u boş." : "Backlog boş."}>
+          <Button variant="outline" size="sm" onClick={() => openNew(draft)}>
             İlk görevi ekle
           </Button>
         </EmptyState>

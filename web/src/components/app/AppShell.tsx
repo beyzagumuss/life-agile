@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Briefcase,
   PanelLeftClose,
   PanelLeftOpen,
   Repeat,
@@ -48,6 +49,7 @@ const NAV = [
   { page: "backlog", href: "/backlog", icon: ListTodo },
   { page: "recurring", href: "/tekrarlayan", icon: Repeat },
   { page: "dashboard", href: "/dashboard", icon: BarChart3 },
+  { page: "work-items", href: "/is", icon: Briefcase },
   { page: "time", href: "/zaman", icon: Timer },
   { page: "settings", href: "/ayarlar", icon: Settings },
 ];
@@ -294,6 +296,7 @@ export function AppShell({ page, children }: { page: string; children: ReactNode
 
   const visibleNav = NAV.filter((n) => {
     if (n.page === "time" && !state.uiFeatures.focus) return false;
+    if (n.page === "work-items" && !state.uiFeatures.work) return false;
     if (n.page === "recurring" && !state.uiFeatures.recurring && !state.uiFeatures.habits) return false;
     return true;
   });

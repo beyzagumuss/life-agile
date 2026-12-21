@@ -625,4 +625,11 @@ export const MIGRATIONS: Migration[] = [
   migration32,
   // 33: Vision Board infinite canvas tables (vision_images and vision_items).
   migration33,
+  // 34: work tracking add-on: a work flag on tasks, epics and recurring rules.
+  `
+  ALTER TABLE tasks ADD COLUMN is_work INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE epics ADD COLUMN is_work INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE recurring_rules ADD COLUMN is_work INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX tasks_is_work ON tasks(is_work) WHERE is_work = 1;
+  `,
 ];
