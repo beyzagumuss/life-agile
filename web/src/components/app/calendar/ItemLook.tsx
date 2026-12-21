@@ -5,7 +5,7 @@ import { Briefcase, Check, CircleCheck, Coffee, TriangleAlert, X, type LucideIco
 import { daysBetween, timeToMinutes } from "@/lib/dates";
 import type { State as AppState } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { CategoryDot, EpicTag, UserAvatar } from "../common";
+import { CategoryDot, EpicTag, UserAvatar, WORK_NOTCH } from "../common";
 import { kindMeta } from "./eventMeta";
 
 /** Timed items of 8 hours or more (total span across days) render as a background band. */
@@ -141,6 +141,7 @@ export function timedClass(l: Look): string {
     l.ordinary && "border border-border/70 bg-muted/50 text-muted-foreground shadow-none",
     l.people.length > 1 ? "@[64px]:pr-9" : l.people.length ? "@[64px]:pr-5" : "",
     l.status !== "planned" && "opacity-60",
+    l.work && !l.routine && WORK_NOTCH,
   );
 }
 

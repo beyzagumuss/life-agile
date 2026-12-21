@@ -67,21 +67,23 @@ export default function BacklogPage({ workOnly = false }: { workOnly?: boolean }
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <ViewTabs />
-        <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger size="sm" className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Tüm kategoriler</SelectItem>
-            {state.categories
-              .filter((c) => !c.archived)
-              .map((c) => (
-                <SelectItem key={c.id} value={String(c.id)}>
-                  <CategoryDot category={c} /> {c.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
+        {!workOnly && (
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger size="sm" className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tüm kategoriler</SelectItem>
+              {state.categories
+                .filter((c) => !c.archived)
+                .map((c) => (
+                  <SelectItem key={c.id} value={String(c.id)}>
+                    <CategoryDot category={c} /> {c.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        )}
         <SortToggle mode={mode} setMode={setMode} />
         <Button size="sm" className="ml-auto" onClick={() => openNew(draft)}>
           <Plus className="size-4" /> Görev

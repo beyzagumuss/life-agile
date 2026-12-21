@@ -150,6 +150,14 @@ export function AssigneePicker({ value, onChange }: { value: number[]; onChange:
 }
 
 /** Epic mark: a small square in the epic color (a category is a round dot). */
+export const WORK_NOTCH =
+  "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-amber-600 before:content-['']";
+export const WORK_TINT = "bg-[color-mix(in_oklab,var(--color-amber-500)_6%,var(--card))]";
+
+export function isWorkShown(task: { isWork?: boolean }, features: { work: boolean }): boolean {
+  return !!task.isWork && features.work;
+}
+
 export function WorkMark({ task, className }: { task: { isWork?: boolean }; className?: string }) {
   const { state } = useStore();
   if (!task.isWork || !state.uiFeatures.work) return null;

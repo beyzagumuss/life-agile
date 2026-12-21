@@ -8,7 +8,7 @@ import { useMemo, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, OwnerChip, OwnerStrip, SpBadge } from "../common";
+import { Assignees, CategoryDot, isWorkShown, OwnerChip, OwnerStrip, SpBadge, WORK_TINT } from "../common";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { ProgressLine, TaskMeta } from "../TaskCard";
 import { useTaskDialog } from "../TaskDialog";
@@ -45,7 +45,12 @@ export function TaskRow({
   return (
     <div
       {...hoverProps(`task:${task.id}`)}
-      className={cn("relative flex items-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-3", mark && "ring-2", className)}
+      className={cn(
+        "relative flex items-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-3",
+        isWorkShown(task, state.uiFeatures) && WORK_TINT,
+        mark && "ring-2",
+        className,
+      )}
       style={markStyle(mark)}
     >
       <OwnerStrip ids={task.assigneeIds} />
