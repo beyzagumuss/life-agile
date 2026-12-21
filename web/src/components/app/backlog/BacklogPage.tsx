@@ -1,6 +1,6 @@
 import type { Task } from "@shared/types.ts";
 import { ArrowRight, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -43,10 +43,18 @@ export default function BacklogPage({ workOnly = false }: { workOnly?: boolean }
   const { openNew } = useTaskDialog();
   const [mode, setMode] = useSortMode();
   const [category, setCategory] = useState("all");
-  const tasks = useTasks(
-    (t) => t.sprintId === null && !t.cancelledAt && (!workOnly || t.isWork) && (category === "all" || String(t.categoryId) === category),
+  const viewTasks = useTasks(
+    (t) => !workOnly && t.sprintId === null && !t.cancelledAt && (category === "all" || String(t.categoryId) === category),
     [category, workOnly],
   );
+  const myWork = useMemo(
+    () =>
+      workOnly && state.me
+        ? Object.values(state.tasks).filter((t) => t.sprintId === null && !t.cancelledAt && t.isWork && t.assigneeIds.includes(state.me!.id))
+        : [],
+    [workOnly, state.tasks, state.me],
+  );
+  const tasks = workOnly ? myWork : viewTasks;
   const draft = workOnly ? { sprintId: null, isWork: true } : { sprintId: null };
   const target = state.plannedSprint ?? state.activeSprint;
 
@@ -66,7 +74,7 @@ export default function BacklogPage({ workOnly = false }: { workOnly?: boolean }
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <ViewTabs />
+        {!workOnly && <ViewTabs />}
         {!workOnly && (
           <Select value={category} onValueChange={setCategory}>
             <SelectTrigger size="sm" className="w-36">

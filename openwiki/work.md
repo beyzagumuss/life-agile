@@ -27,9 +27,11 @@ The İş add-on lets a user track company work on its own page. Work tasks stay 
 
 | Tab | Content |
 |---|---|
-| Bu hafta | Summary (done tasks, done SP, focus time on work tasks in the active sprint) and the board with work tasks only (`BoardPage workOnly`) |
-| Backlog | Work tasks in the backlog (`BacklogPage workOnly`), without the category filter |
+| Bu hafta | Summary (done tasks, done SP, focus time on work tasks in the active sprint) and the board with work tasks only (`BoardPage workOnly`), without the person/group view tabs and the "Gelecek tekrarlar" switch |
+| Backlog | Work tasks in the backlog (`BacklogPage workOnly`), without the view tabs and the category filter |
 | Projeler | Work epics with progress (`EpicsPage workOnly`) |
+
+Bu hafta, Backlog and the summary show only work tasks assigned to the current user, in every group. The selected view (`state.view`) does not apply on the İş page.
 
 - "İşe odak" adds the `work` segments of focus sessions whose `taskId` is a work task of the sprint (from `/api/focus/range`). Shown only when focus is on.
 - A task made on the İş page starts as a work task.
@@ -40,9 +42,6 @@ The İş add-on lets a user track company work on its own page. Work tasks stay 
 
 - Task view, new-task form and recurring rule form: an "İş" badge choice (`taskFields().work`).
 - Epic form: "İş projesi" switch.
-- Work tasks look different only while the add-on is on (`isWorkShown`, `WORK_NOTCH`, `WORK_TINT` in `common.tsx`). Each place uses one mark only:
-  - Board cards and the calendar side list: a 3 px amber notch on the left edge.
-  - Backlog rows: the light amber background (the left edge shows the owner color).
-  - Calendar and Bugün time items: the amber notch on the left edge (not on long routine bands).
+- Work tasks look different only while the add-on is on (`isWorkShown` and `WORK_NOTCH` in `common.tsx`). Every place uses the same mark: a 3 px amber notch on the left edge of calendar and Bugün time items (not on long routine bands), Board cards, the calendar side list and Backlog rows. On a Backlog row the notch takes the place of the owner color strip; the owner stays visible in the avatars.
   - A briefcase mark (`WorkMark`, `Look.work`) before the title or in the task meta line.
 - Calendar, Bugün, Board, Backlog, planning and Dashboard show work tasks with all other tasks.
