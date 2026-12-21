@@ -121,8 +121,13 @@ export default function BoardPage({ workOnly = false }: { workOnly?: boolean }) 
   );
 
   const sprintTasks = useMemo(
-    () => (sprint ? Object.values(state.tasks).filter((t) => isActiveWork(t, state) && (!workOnly || t.isWork)) : []),
-    [state.tasks, sprint, state.plannedSprint, workOnly],
+    () =>
+      sprint
+        ? Object.values(state.tasks).filter(
+            (t) => isActiveWork(t, state) && (!workOnly || (t.isWork && !!state.me && t.assigneeIds.includes(state.me.id))),
+          )
+        : [],
+    [state.tasks, sprint, state.plannedSprint, workOnly, state.me],
   );
   // Recurring: per rule, the open occurrences up to today; when none is today, the next open one.
   // "Gelecek tekrarlar" shows all of them (openwiki/requirements.md, Board).
@@ -141,12 +146,12 @@ export default function BoardPage({ workOnly = false }: { workOnly?: boolean }) 
   const visible = useMemo(
     () =>
       sprintTasks
-        .filter((t) => matchesView(t, state.view))
+        .filter((t) => workOnly || matchesView(t, state.view))
         .filter((t) => showFuture || !t.recurringRuleId || !t.date || t.date <= state.today || t.status !== "todo" || nextRecurring.has(t.id))
         // Missed recurring occurrences are finished business; the calendar and dashboard still show them.
         .filter((t) => !(t.recurringRuleId && t.missedAt))
         .sort(compareTasks),
-    [sprintTasks, state.view, state.today, showFuture, nextRecurring],
+    [sprintTasks, state.view, state.today, showFuture, nextRecurring, workOnly],
   );
 
   if (!sprint) return <NoSprint />;
@@ -178,11 +183,15 @@ export default function BoardPage({ workOnly = false }: { workOnly?: boolean }) 
     <div className={cn("flex flex-col gap-3", workOnly ? "md:h-[calc(100dvh-14rem-1px)]" : "md:h-[calc(100dvh-6rem-1px)]")}>
       {!workOnly && <CompactSprintHeader sprint={sprint} tasks={sprintTasks.filter((t) => !t.cancelledAt)} />}
       <div className="flex flex-wrap items-center gap-2">
-        <ViewTabs />
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch checked={showFuture} onCheckedChange={setShowFuture} className="scale-90" />
-          Gelecek tekrarlar
-        </label>
+        {!workOnly && (
+          <>
+            <ViewTabs />
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Switch checked={showFuture} onCheckedChange={setShowFuture} className="scale-90" />
+              Gelecek tekrarlar
+            </label>
+          </>
+        )}
         <div className="ml-auto flex gap-2">
           {!state.plannedSprint && !workOnly && (
             <Button variant="outline" size="sm" onClick={startPlanning}>

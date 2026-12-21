@@ -91,8 +91,11 @@ export default function WorkItemsPage() {
   const { state, dispatch } = useStore();
   const [tab, setTab] = useTab();
   const sprintWork = useMemo(
-    () => (state.activeSprint ? Object.values(state.tasks).filter((t) => t.isWork && isActiveWork(t, state)) : []),
-    [state.tasks, state.activeSprint, state.plannedSprint, state.activeSprintIds],
+    () =>
+      state.activeSprint && state.me
+        ? Object.values(state.tasks).filter((t) => t.isWork && t.assigneeIds.includes(state.me!.id) && isActiveWork(t, state))
+        : [],
+    [state.tasks, state.activeSprint, state.plannedSprint, state.activeSprintIds, state.me],
   );
 
   if (!state.uiFeatures.work)
