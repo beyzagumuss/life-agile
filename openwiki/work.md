@@ -40,8 +40,8 @@ The İş add-on lets a user track company work on its own page. Work tasks stay 
 
 - Task view, new-task form and recurring rule form: an "İş" badge choice (`taskFields().work`).
 - Epic form: "İş projesi" switch.
-- Work tasks look different only while the add-on is on (`isWorkShown`, `WORK_NOTCH`, `WORK_TINT` in `common.tsx`):
-  - Board cards and the calendar side list: a 3 px amber notch on the left edge and a very light amber background.
+- Work tasks look different only while the add-on is on (`isWorkShown`, `WORK_NOTCH`, `WORK_TINT` in `common.tsx`). Each place uses one mark only:
+  - Board cards and the calendar side list: a 3 px amber notch on the left edge.
   - Backlog rows: the light amber background (the left edge shows the owner color).
   - Calendar and Bugün time items: the amber notch on the left edge (not on long routine bands).
   - A briefcase mark (`WorkMark`, `Look.work`) before the title or in the task meta line.

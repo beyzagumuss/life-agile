@@ -6,7 +6,7 @@ import { fmt, shortDate } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { PRIORITY_LABEL } from "@/lib/strings";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, EpicTag, isWorkShown, SpBadge, WORK_NOTCH, WORK_TINT, WorkMark } from "../common";
+import { Assignees, CategoryDot, EpicTag, isWorkShown, SpBadge, WORK_NOTCH, WorkMark } from "../common";
 import { usePanel } from "../DetailPanel";
 import { useTaskDialog } from "../TaskDialog";
 
@@ -49,7 +49,7 @@ export function SideTaskList({
         onKeyDown={(e) => e.key === "Enter" && openTask(t.id)}
         className={cn(
           "relative flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent/40",
-          isWorkShown(t, state.uiFeatures) && cn(WORK_TINT, WORK_NOTCH, "before:rounded-l-lg"),
+          isWorkShown(t, state.uiFeatures) && cn(WORK_NOTCH, "before:rounded-l-lg"),
           draggable && "cursor-grab active:cursor-grabbing",
           panel.current?.kind === "task" && panel.current.id === t.id && "ring-2 ring-primary/60",
         )}

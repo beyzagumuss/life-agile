@@ -4,7 +4,7 @@ import { shortDate } from "@/lib/dates";
 import { hoverProps, markStyle, PartnerTag, usePartnerMark } from "@/lib/hover";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Assignees, CategoryDot, EpicTag, isWorkShown, SpBadge, WORK_NOTCH, WORK_TINT, WorkMark } from "./common";
+import { Assignees, CategoryDot, EpicTag, isWorkShown, SpBadge, WORK_NOTCH, WorkMark } from "./common";
 import { usePanel } from "./DetailPanel";
 
 /** Partner ring color when the partner points at or opens this task. */
@@ -101,7 +101,7 @@ export function TaskCard({
       onKeyDown={(e) => e.key === "Enter" && onClick?.()}
       className={cn(
         "relative cursor-pointer rounded-lg border bg-card p-2 text-left shadow-xs transition-shadow select-none hover:shadow-sm",
-        isWorkShown(task, state.uiFeatures) && cn(WORK_TINT, WORK_NOTCH, "before:rounded-l-lg"),
+        isWorkShown(task, state.uiFeatures) && cn(WORK_NOTCH, "before:rounded-l-lg"),
         (task.status === "done" || task.cancelledAt) && "opacity-60",
         dragging && "rotate-1 shadow-lg",
         mark && "ring-2",
